@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using PropFlow.Modules.Administration.Domain.Permissions;
 using PropFlow.Modules.Administration.Domain.Roles;
 using PropFlow.Modules.Administration.Infrastructure.Persistence;
+using PropFlow.Modules.AiRecommendation.Application.UtilityConsumption;
 using PropFlow.Modules.Authentication.Domain.Users;
 using PropFlow.Modules.Authentication.Infrastructure.Persistence;
 using PropFlow.Modules.Communication.Application;
@@ -9,7 +10,7 @@ using PropFlow.Modules.Communication.Application;
 namespace PropFlow.Api.Composition;
 
 public sealed class ManagerNotificationRecipients(AuthenticationDbContext accounts, AdministrationDbContext administration)
-    : IManagerNotificationRecipients
+    : IManagerNotificationRecipients, IUtilityAlertRecipients
 {
     public async Task<IReadOnlyList<Guid>> GetUserIdsAsync(CancellationToken ct)
     {

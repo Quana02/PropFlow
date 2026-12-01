@@ -2,14 +2,23 @@
 @using PropFlow.Web.Client.Features.Facility.Components
 @using PropFlow.Web.Client.Features.Facility.Models
 @using PropFlow.Web.Client.Shared.Feedback
+@using PropFlow.Web.Client.Shared.Management
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Routing
 @implements IAsyncDisposable
 <PageTitle>@(StandaloneEditor?"Trình vẽ bãi đỗ — PropFlow":"Bãi đỗ xe — PropFlow")</PageTitle>
 <NavigationLock ConfirmExternalNavigation="dirty" OnBeforeInternalNavigation="BeforeNavigate" />
 <main class="parking-workspace @(StandaloneEditor?"parking-studio":"")" aria-busy="@busy">
-    @if(!StandaloneEditor){<header class="parking-heading"><div><small>KHÔNG GIAN VẬN HÀNH</small><h1>Quản lý bãi đỗ xe</h1><p>Từ sơ đồ của bạn đến từng ô đỗ dễ quản lý.</p></div><span class="parking-live-tag">Sơ đồ quản lý</span></header>}
-    @if(error is not null){<div class="parking-notice is-error" role="alert">@error</div>}
+    @if (!StandaloneEditor)
+    {
+        <ManagementPageHeader Icon="local_parking" Title="Quản lý bãi đỗ xe"
+                              Description="Mở sơ đồ, kiểm tra trạng thái ô đỗ và cập nhật giá niêm yết.">
+            <Actions><a class="pf-management-secondary" href="/operations/parking/purchases">
+                <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>Yêu cầu mua ô đỗ
+            </a></Actions>
+        </ManagementPageHeader>
+    }
+    @if(error is not null && !confirmPublish){<div class="parking-notice is-error" role="alert">@error</div>}
     @if(message is not null){<div class="parking-notice" role="status">@message</div>}
     @if (reviewingUnsavedRecognition)
     {
@@ -36,19 +45,27 @@
                     <button type="button" disabled="@busy" @onclick="Reload">Tải lại</button>
                     @if (area.Published is not null)
                     {
+                        @if (area.Spaces.Any(CanChangePrice))
+                        {
+                            <button type="button" disabled="@busy" @onclick="OpenBulkPrice">Đặt giá cho tất cả ô</button>
+                        }
                         <button type="button" class="danger" disabled="@busy" @onclick="() => confirmRemovePublished = true">Xóa sơ đồ đã xuất bản</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="danger" disabled="@busy" @onclick="() => confirmArchiveDraft = true">Xóa bản nháp</button>
                     }
                     <button type="button" disabled="@busy" class="@(!editing?"primary":"")" @onclick="ToggleMode">@(editing?"Về màn hình quản lý":"Chỉnh sửa sơ đồ")</button>
                 </div></header>
                 }
                 @if(!editing)
                 {
-                    @if(area.Spaces.Length>0){<div class="parking-stats"><div><small>Tổng số ô</small><strong>@area.Spaces.Length</strong></div><div><small>Trống</small><strong>@CountListing(ParkingListingStatus.Available)</strong></div><div><small>Đang xử lý</small><strong>@CountListing(ParkingListingStatus.Processing)</strong></div><div><small>Đã mua</small><strong>@CountListing(ParkingListingStatus.Sold)</strong></div></div>}
+                    @if(area.Spaces.Length>0){<div class="parking-stats"><div><small>Tổng số ô</small><strong>@area.Spaces.Length</strong></div><div><small>Trống</small><strong>@CountListing(ParkingListingStatus.Available)</strong></div><div><small>Đang xử lý</small><strong>@(CountListing(ParkingListingStatus.Processing) + CountListing(ParkingListingStatus.Reserved))</strong></div><div><small>Đã mua</small><strong>@CountListing(ParkingListingStatus.Sold)</strong></div></div>}
                     else if(area.Published is not null){<div class="parking-stats parking-drawing-stats"><div><small>Bản vẽ thủ công đã xuất bản</small><strong>@area.Published.Shapes.Count(s=>s.Kind!="TRACE") đối tượng</strong><span>Đường vẽ, ký hiệu và vật cản được giữ riêng để tiếp tục chỉnh sửa.</span></div></div>}
                     @if(area.Published is null){<div class="parking-panel parking-empty"><h3>Bãi đỗ chưa có sơ đồ đang sử dụng</h3><p>Mở trình vẽ để vẽ thủ công, kiểm tra và xuất bản.</p><button class="primary" @onclick="ToggleMode" disabled="@busy">Mở trình vẽ</button></div>}
                     else
                     {
-                        <div class="parking-map-row" inert="@(busy?"":null)"><section class="parking-panel parking-map"><div class="parking-map-head">@if(area.Spaces.Length>0){<ParkingListingLegend />}else{<strong>Sơ đồ thủ công</strong>}<div class="parking-buttons"><button @onclick='()=>CanvasAction("zoom-in")' aria-label="Phóng to">+</button><button @onclick='()=>CanvasAction("zoom-out")' aria-label="Thu nhỏ">−</button><button @onclick='()=>CanvasAction("fit")'>Vừa khung</button><button @onclick='()=>CanvasAction("tool","pan")'>Kéo bản đồ</button><button @onclick='()=>CanvasAction("tool","select")'>Chọn ô</button></div></div>
+                        <div class="parking-map-row" inert="@(busy ? "" : null)"><section class="parking-panel parking-map"><div class="parking-map-head"><ParkingListingLegend Drawing="area.Published" ShowStatuses="@(area.Spaces.Length > 0)" /></div>
                             <ParkingCanvas @key="CanvasKey" @ref="canvas" Drawing="area.Published" Spaces="area.Spaces" ShowListings="true" Selected="SelectShape" Failure="CanvasFailure" />
                         </section><aside class="parking-panel parking-inspector"><h3>@(area.Spaces.Length>0?"Thông tin ô đỗ":"Chỉnh sửa bản vẽ")</h3>
                             @if (selectedShape is not null && SelectedSpace is { } space)
@@ -59,13 +76,22 @@
                                     <dt>Giá niêm yết</dt><dd>@ParkingListingPresentation.Price(space.PriceVnd)</dd>
                                     <dt>Trạng thái hiển thị</dt><dd>@ParkingListingPresentation.Label(space.ListingStatus)</dd>
                                 </dl>
+                                @if (space.ListingStatus is ParkingListingStatus.Available or ParkingListingStatus.Processing)
+                                {
+                                    <button type="button" class="primary" disabled="@(busy || !space.IsForSale && (space.PriceVnd is null or <= 0))"
+                                            @onclick="() => SetSpaceSale(space, !space.IsForSale)">@(space.IsForSale ? "Ngừng mở bán" : "Mở bán ô đỗ")</button>
+                                }
+                                @if (CanChangePrice(space))
+                                {
                                 <details class="parking-space-settings" @key="space.Id">
                                     <summary>Chỉnh thông tin hiển thị</summary>
                                     <label for="parking-listing-price">Giá niêm yết (VND)</label>
-                                    <input id="parking-listing-price" inputmode="numeric" maxlength="18" @bind="listingPrice" placeholder="Chưa niêm yết" disabled="@busy" />
-                                    <label>Trạng thái hiển thị<PropFlowSelect Id="parking-listing-status" AriaLabel="Trạng thái hiển thị" @bind-Value="listingStatus" Options="ListingOptions" Disabled="busy" /></label>
+                                    <input id="parking-listing-price" @ref="listingPriceInput" type="text" inputmode="numeric"
+                                           @bind="listingPrice" @bind:event="oninput" placeholder="Chưa niêm yết" disabled="@busy" />
+                                    <PropFlowMoneyBehavior Input="@(() => listingPriceInput)" />
                                     <button type="button" class="primary" @onclick="SaveListing" disabled="@busy">Lưu thông tin ô</button>
                                 </details>
+                                }
                                 <div class="parking-space-settings">
                                     <label>Trạng thái vận hành<PropFlowSelect Id="parking-space-state" AriaLabel="Trạng thái vận hành" @bind-Value="selectedState" Options="StateOptions" Disabled="busy" /></label>
                                     <label>Ghi chú<textarea maxlength="500" rows="3" @bind="stateNote" placeholder="Ghi chú cho lần cập nhật này" disabled="@busy"></textarea></label>
@@ -100,6 +126,14 @@
                             </section>
                             <aside class="parking-inspector parking-studio-inspector" aria-label="Thuộc tính bản vẽ">
                                 <div class="parking-inspector-heading"><h2>Thuộc tính</h2><button type="button" class="parking-inspector-toggle" @onclick="()=>inspectorOpen=false" aria-label="Đóng thuộc tính">×</button></div>
+                                @if (UnreviewedSpaceCount is > 0 and var pending)
+                                {
+                                    <section class="parking-review-needed" aria-label="Đối chiếu ô đỗ">
+                                        <h3>@pending ô đỗ cần đối chiếu</h3>
+                                        <p>So sánh các ô viền cam với bản gốc và sửa bố trí nếu cần.</p>
+                                        <button type="button" disabled="@busy" @onclick="() => confirmCandidates = true">Xác nhận các ô đã đối chiếu</button>
+                                    </section>
+                                }
                                     @if(working.RecognitionReview is {} review)
                                     {
                                         <details class="parking-quality-details" open="@(review.Issues.Length>0)"><summary>Kiểm tra bản dựng (@review.Issues.Length)</summary><section class="parking-quality-review" aria-label="Đối chiếu nét nguồn">
@@ -130,7 +164,7 @@
                                 <details class="parking-import"><summary>Ảnh/PDF tham khảo và nhận diện AI · tùy chọn</summary><p>Không cần tải tệp để vẽ thủ công. Nếu dùng nhận diện, kết quả sẽ thay bản nháp sau khi bạn xác nhận.</p><div class="parking-upload-fields"><label>Chọn sơ đồ<InputFile @key="uploadKey" OnChange="ChooseFile" accept="image/png,image/jpeg,application/pdf" disabled="@busy"/></label><label>Trang PDF<input type="number" min="1" max="1000" @bind="pdfPage" disabled="@(busy||pendingFile?.ContentType!="application/pdf")"/></label><button class="primary" disabled="@(busy||pendingFile is null)" @onclick="Import">Tải tệp và nhận diện</button></div><small>PNG/JPG/PDF · tối đa 8 MB. Sơ đồ đang quản lý không đổi cho đến khi xuất bản.</small></details>
                                 @if(area.DraftSource is {ContentType: not "application/pdf"} && sourceUrl is not null){<button type="button" @onclick="()=>compareOriginal=!compareOriginal" aria-pressed="@compareOriginal" disabled="@busy">@(compareOriginal?"Ẩn nền gốc":"Chồng bản gốc")</button>}
                                 <details class="parking-ai-review"><summary>Đối chiếu nhận diện</summary>
-                                    @if(working.Digitization is not null){<div class="parking-source-summary"><strong>Sơ đồ đối tượng có thể chỉnh sửa</strong><span>@working.Shapes.Count(x=>x.Kind=="SPACE") ô đỗ riêng biệt</span><small>Chọn một ô để kéo, đổi kích thước, xoay hoặc xóa. Ô viền cam cần đối chiếu với bản thiết kế.</small><div class="parking-buttons"><button type="button" disabled="@(busy||!working.Shapes.Any(x=>x.Kind=="SPACE"&&x.NeedsReview))" @onclick="()=>confirmCandidates=true">Xác nhận các ô đã đối chiếu</button></div></div>}
+                                    @if(working.Digitization is not null){<div class="parking-source-summary"><strong>Sơ đồ đối tượng có thể chỉnh sửa</strong><span>@working.Shapes.Count(x=>x.Kind=="SPACE") ô đỗ riêng biệt</span><small>Chọn một ô để kéo, đổi kích thước, xoay hoặc xóa.</small></div>}
                                 </details>
                                 @if(area.DraftSource is not null){<details class="parking-reference"><summary>Đối chiếu bản gốc · @area.DraftSource.FileName · trang @area.DraftSource.Page</summary><button type="button" @onclick="RecognizeAgain" disabled="@busy">Dựng lại sơ đồ đối tượng</button>
                         @if(sourceUrl is not null){@if(area.DraftSource.ContentType=="application/pdf"){<iframe src="@(sourceUrl+"#page="+area.DraftSource.Page)" title="Sơ đồ PDF gốc"></iframe>}else{<img src="@sourceUrl" alt="Sơ đồ bãi đỗ gốc để đối chiếu"/>}}
@@ -165,13 +199,61 @@
         </PropFlowConfirmationDialog>
     </div>
 }
-@if(confirmPublish){<PropFlowConfirmationDialog Title="Xuất bản sơ đồ bãi đỗ?" Message="Bản nháp sẽ trở thành sơ đồ đang quản lý. Trạng thái các ô được giữ theo mã đối tượng; ô mới bắt đầu ở trạng thái Trống." Tone="DialogTone.Confirm" ConfirmText="Xuất bản" CancelText="Kiểm tra lại" Busy="busy" OnConfirm="Publish" OnCancel="CancelPublish"/>}
+@if (confirmPublish)
+{
+    var pending = UnreviewedSpaceCount;
+    var publishMessage = pending > 0
+        ? $"Còn {pending} ô đỗ cần đối chiếu. Về bản vẽ, kiểm tra các ô viền cam và chọn ‘Xác nhận các ô đã đối chiếu’."
+        : reviewingUnsavedRecognition
+            ? "Bản AI đang mở sẽ được lưu thành bản nháp của bãi, sau đó hệ thống kiểm tra để xuất bản."
+            : "Bản nháp sẽ trở thành sơ đồ đang quản lý. Trạng thái các ô được giữ theo mã đối tượng. Ô mới bắt đầu ở trạng thái Trống.";
+    <PropFlowConfirmationDialog Title="@(PublishBlocked ? "Chưa thể xuất bản sơ đồ" : "Xuất bản sơ đồ bãi đỗ?")"
+                                Message="@(error is null ? publishMessage : null)"
+                                Tone="DialogTone.Confirm" ConfirmText="@(reviewingUnsavedRecognition ? "Lưu nháp và xuất bản" : "Xuất bản")"
+                                CancelText="@(PublishBlocked ? "Về bản vẽ" : "Kiểm tra lại")"
+                                Busy="busy" ConfirmDisabled="PublishBlocked" OnConfirm="Publish" OnCancel="CancelPublish">
+        @if (error is not null)
+        {
+            <p class="parking-publish-error" role="alert">@error</p>
+        }
+        @if (publishIssueIds.Length > 0)
+        {
+            <button type="button" class="parking-publish-issue" disabled="@busy" @onclick="SelectPublishIssue">Chọn ô bị chồng</button>
+        }
+    </PropFlowConfirmationDialog>
+}
 @if (confirmRemovePublished && area?.Published is not null)
 {
     <PropFlowConfirmationDialog Title="Xóa sơ đồ đã xuất bản?"
                                 Message="@($"Sơ đồ của bãi đỗ {area.Name} sẽ được gỡ khỏi màn hình quản lý. Bạn vẫn có thể mở bản nháp để chỉnh sửa và xuất bản lại.")"
                                 Tone="DialogTone.Danger" ConfirmText="Xóa sơ đồ" Busy="busy"
                                 OnConfirm="RemovePublishedDrawing" OnCancel="() => confirmRemovePublished = false" />
+}
+@if (confirmArchiveDraft && area is { Published: null } draftToArchive)
+{
+    <PropFlowConfirmationDialog Title="Xóa bản nháp bãi đỗ?"
+                                Message="@($"Bản nháp {draftToArchive.Name} và tệp tham khảo sẽ được gỡ khỏi danh sách quản lý.")"
+                                Tone="DialogTone.Danger" ConfirmText="Xác nhận xóa bản nháp" CancelText="Giữ bản nháp" Busy="busy"
+                                OnConfirm="ArchiveDraft" OnCancel="() => confirmArchiveDraft = false" />
+}
+@if (confirmBulkPrice && area is { } pricingArea)
+{
+    <PropFlowConfirmationDialog Title="Đặt giá cho tất cả ô đỗ"
+                                Message="@($"Giá mới sẽ thay giá niêm yết của {pricingArea.Spaces.Count(CanChangePrice)} ô đủ điều kiện trong {pricingArea.Name}.")"
+                                Tone="DialogTone.Confirm" ConfirmText="Áp dụng giá" CancelText="Hủy" Busy="busy" FocusContent="true"
+                                OnConfirm="SaveBulkPrice" OnCancel="() => confirmBulkPrice = false">
+        <label class="parking-price-field" for="parking-bulk-price">
+            Giá mỗi ô (VND)
+            <input id="parking-bulk-price" @ref="bulkPriceInput" type="text" inputmode="numeric"
+                   @bind="bulkPrice" @bind:event="oninput" placeholder="Ví dụ 1.500.000" disabled="@busy"
+                   aria-invalid="@(bulkPriceError is not null)" aria-describedby="@(bulkPriceError is null ? null : "parking-bulk-price-error")" />
+            <PropFlowMoneyBehavior Input="@(() => bulkPriceInput)" />
+        </label>
+        @if (bulkPriceError is not null)
+        {
+            <p id="parking-bulk-price-error" role="alert" class="parking-price-error">@bulkPriceError</p>
+        }
+    </PropFlowConfirmationDialog>
 }
 @if(discardAction is not null){<PropFlowConfirmationDialog Title="Bạn có thay đổi chưa lưu" Message="Các chỉnh sửa chưa lưu sẽ được bỏ. Bạn có muốn tiếp tục?" Tone="DialogTone.Danger" ConfirmText="Bỏ thay đổi và tiếp tục" CancelText="Ở lại" OnConfirm="Discard" OnCancel="CancelDiscard"/>}
 @if(confirmCandidates){<PropFlowConfirmationDialog Title="Đã đối chiếu các ô với bản gốc?" Message="Xác nhận rằng bạn đã kiểm tra ô thật, loại các vùng nhầm bên trong hình minh họa và sửa các ô còn thiếu. Mỗi ô vẫn là một đối tượng riêng trong bản vẽ." Tone="DialogTone.Confirm" ConfirmText="Tôi đã kiểm tra" CancelText="Kiểm tra lại" OnConfirm="ConfirmCandidates" OnCancel="()=>confirmCandidates=false"/>}

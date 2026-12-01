@@ -73,6 +73,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PropFlow.Modules.AiChatbot.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PropFlow.Modules.Communication.Contracts", "src\Modules\Communication.Contracts\PropFlow.Modules.Communication.Contracts.csproj", "{0187B33F-454E-480F-80F2-948455367263}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PropFlow.Modules.RemoteOnlineSign", "src\Modules\RemoteOnlineSign\PropFlow.Modules.RemoteOnlineSign.csproj", "{77FD380D-33BB-4BBE-B143-D1809EED1C6B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -207,6 +209,10 @@ Global
 		{0187B33F-454E-480F-80F2-948455367263}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0187B33F-454E-480F-80F2-948455367263}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0187B33F-454E-480F-80F2-948455367263}.Release|Any CPU.Build.0 = Release|Any CPU
+		{77FD380D-33BB-4BBE-B143-D1809EED1C6B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{77FD380D-33BB-4BBE-B143-D1809EED1C6B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{77FD380D-33BB-4BBE-B143-D1809EED1C6B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{77FD380D-33BB-4BBE-B143-D1809EED1C6B}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -245,5 +251,6 @@ Global
 		{4771EF99-CBC2-4A2C-BFE4-39F593723013} = {2A0E91FB-51BF-420E-8AF9-06E1DFE4433E}
 		{329363AA-151F-40C6-8EFF-7042CCF7998D} = {2A0E91FB-51BF-420E-8AF9-06E1DFE4433E}
 		{0187B33F-454E-480F-80F2-948455367263} = {2A0E91FB-51BF-420E-8AF9-06E1DFE4433E}
+		{77FD380D-33BB-4BBE-B143-D1809EED1C6B} = {2A0E91FB-51BF-420E-8AF9-06E1DFE4433E}
 	EndGlobalSection
 EndGlobal

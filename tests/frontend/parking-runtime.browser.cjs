@@ -7,17 +7,24 @@ let host,browser,socket,port,debugPort,sequence=0,hostOutput='';const pending=ne
 const sourceFixture=process.env.PARKING_GEOMETRY_FIXTURE?JSON.parse(fs.readFileSync(process.env.PARKING_GEOMETRY_FIXTURE,'utf8')):null;
 const expectedSpaces=sourceFixture?sourceFixture.shapes.filter(s=>s.kind==='SPACE').length:2;
 const listingRole=process.env.PARKING_LISTING_ROLE;
+const publishFeedback=process.env.PARKING_PUBLISH_FEEDBACK_ONLY==='1';
+const publishAiPreview=process.env.PARKING_PUBLISH_AI_PREVIEW_ONLY==='1';
+const residentPurchase=process.env.PARKING_RESIDENT_PURCHASE_ONLY==='1';
 const fakes=`(()=>{
  const sourceFixture=${JSON.stringify(sourceFixture)};
  const listingRole=${JSON.stringify(listingRole || '')};
+ const publishFeedback=${publishFeedback};
+ const publishAiPreview=${publishAiPreview};
+ const residentPurchase=${residentPurchase};
  const native=fetch.bind(window),id='083485b5-2dcc-45cb-bae4-92fec9b89625',areas=[],requests=[];window.parkingTest={areas,requests,holdRecognition:${process.env.PARKING_FEEDBACK_ONLY==='1'}};
  const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII='),x=>x.charCodeAt(0));
  const shape=(kind,label,x,y,w,h)=>({id:crypto.randomUUID(),kind,label,x,y,width:w,height:h,rotation:0});
  if(listingRole){
-  const shapes=[shape('SPACE','P-01',100,100,100,180),shape('SPACE','P-02',240,100,100,180),shape('SPACE','P-03',380,100,100,180),shape('WALL','Tường',100,70,380,10)];
-  const drawing={width:600,height:400,shapes,infiniteCanvas:true};
-  const spaces=shapes.slice(0,3).map((item,i)=>({id:item.id,number:i+1,status:'AVAILABLE',listingStatus:['AVAILABLE','PROCESSING','SOLD'][i],priceVnd:[12500000,15000000,17000000][i]}));
+  const shapes=[shape('SPACE','P-01',100,100,100,180),shape('SPACE','P-02',240,100,100,180),shape('SPACE','P-03',380,100,100,180),shape('WALL','Tường',100,70,380,10),shape('ENTRANCE','',20,130,60,40),shape('LABEL','Tầng hầm B1',220,305,150,20)];
+  const drawing={width:10000,height:9000,shapes,infiniteCanvas:false};
+  const spaces=shapes.slice(0,3).map((item,i)=>({id:item.id,number:i+1,status:'AVAILABLE',listingStatus:['AVAILABLE','PROCESSING','SOLD'][i],priceVnd:[12500000,15000000,17000000][i],isForSale:residentPurchase&&i===0}));
   areas.push({id,name:'Bãi đỗ B1',version:crypto.randomUUID(),draft:drawing,published:drawing,spaces,publishedAt:new Date().toISOString()});
+  areas.push({id:crypto.randomUUID(),name:'B2 bản nháp',version:crypto.randomUUID(),draft:drawing,published:null,spaces:[]});
  }
  window.fetch=async(input,init)=>{
   const url=new URL(typeof input==='string'?input:input.url,location.href),p=url.pathname,method=init?.method||'GET';
@@ -29,9 +36,20 @@ const fakes=`(()=>{
   else if(p.includes('/current')&&p.includes('building'))value={id,name:'Test condominium',timeZoneId:'Asia/Ho_Chi_Minh'};
   else if(p==='/api/v1/resident/parking-areas')value=areas.filter(area=>area.published).map(area=>({id:area.id,name:area.name}));
   else if(p.startsWith('/api/v1/resident/parking-areas/')){
-   const area=areas.find(item=>p.endsWith(item.id));
-   value={id:area.id,name:area.name,drawing:area.published,spaces:area.spaces.map(({status,...space})=>space.listingStatus==='SOLD'?{...space,priceVnd:null}:space)};
+   const area=areas.find(item=>p.split('/')[5]===item.id);
+   if(p.endsWith('/purchases')&&method==='POST'){
+    const payload=JSON.parse(await new Response(init.body).text());
+    const space=area.spaces.find(item=>item.id===payload.spaceId);
+    if(!space?.isForSale||space.listingStatus!=='AVAILABLE'||space.priceVnd!==payload.expectedPriceVnd){status=409;value={title:'Ô không thể giữ chỗ.'};}
+    else{
+     space.listingStatus='RESERVED';space.isForSale=false;
+     parkingTest.purchase={id:crypto.randomUUID(),areaId:area.id,spaceId:space.id,spaceLabel:'P-01',residentName:'Cư dân thử',apartmentId:crypto.randomUUID(),priceVnd:space.priceVnd,status:'REQUESTED',expiresAt:new Date(Date.now()+172800000).toISOString(),canCancel:true};
+     value=parkingTest.purchase;
+    }
+   }
+   else value={id:area.id,name:area.name,drawing:area.published,spaces:area.spaces.map(({status,...space})=>space.listingStatus==='SOLD'?{...space,priceVnd:null}:space)};
   }
+  else if(p==='/api/v1/resident/parking-purchases')value=parkingTest.purchase?[parkingTest.purchase]:[];
   else if(p.startsWith('/api/v1/parking-areas')){
    const parts=p.split('/'),area=areas.find(x=>x.id===parts[4]);
    let body;if(init?.body&&!(p.endsWith('/import'))){try{body=JSON.parse(await new Response(init.body).text());}catch{}}
@@ -43,6 +61,7 @@ const fakes=`(()=>{
      const localPreview=parkingTest.recognitionFailure==='local';
      const partial=parkingTest.recognitionFailure==='partial'||localPreview;
      const shapes=localPreview&&sourceFixture?sourceFixture.shapes:partial?[shape('RECT','Mặt nước',100,100,100,180)]:[{...shape('SPACE','P-005',100,100,100,180),needsReview:true},{...shape('SPACE','P-006',185,100,100,180),needsReview:true}];
+     if(publishAiPreview)shapes.push({...shape('SPACE','P-01',210,100,100,180),needsReview:true});
      const issues=partial?[]:[{code:'overlap',message:'Ô P-005 và P-006 chồng nhau.',shapeIds:shapes.map(item=>item.id)}];
      const reviewDrawing={...(localPreview&&sourceFixture?sourceFixture:area.draft),shapes,recognitionReview:{checkedObjects:shapes.length,sourceCheckedObjects:shapes.length,refinedObjects:0,unreadRegions:0,stale:false,issues}};
      area.draftSource={id:crypto.randomUUID(),fileName:'parking.png',contentType:'image/png',page:1};
@@ -51,16 +70,30 @@ const fakes=`(()=>{
     }
    }
    if(parts.length===4&&method==='GET')value=areas.map(a=>({id:a.id,name:a.name,published:!!a.published,total:a.spaces.length,available:a.spaces.filter(x=>x.status==='AVAILABLE').length,inUse:a.spaces.filter(x=>x.status==='IN_USE').length,maintenance:a.spaces.filter(x=>x.status==='MAINTENANCE').length}));
-   else if(parts.length===4&&method==='POST'){value={id:crypto.randomUUID(),name:body.name,version:crypto.randomUUID(),draft:{width:1600,height:1000,shapes:[],infiniteCanvas:true,scale:{start:{x:0,y:0},end:{x:100,y:0},length:1,unit:"m",confirmed:true}},published:null,spaces:[],draftSource:null,publishedSource:null,publishedAt:null};areas.push(value);}
+   else if(parts.length===4&&method==='POST'){
+    const shapes=publishFeedback?[{...shape('SPACE','P-005',100,100,100,180),needsReview:true},shape('SPACE','P-006',185,100,100,180)]:[];
+    value={id:crypto.randomUUID(),name:body.name,version:crypto.randomUUID(),draft:{width:1600,height:1000,shapes,infiniteCanvas:true,scale:{start:{x:0,y:0},end:{x:100,y:0},length:1,unit:"m",confirmed:true}},published:null,spaces:[],draftSource:null,publishedSource:null,publishedAt:null};areas.push(value);
+   }
    else if(!area){status=404;value={title:'Không tìm thấy bãi đỗ'};}
    else if(parts[5]==='sources')return new Response(png,{headers:{'Content-Type':'image/png'}});
    else if(parts[5]==='history')value=[];
+   else if(parts[5]==='draft'&&method==='DELETE'){
+    if(url.searchParams.get('expectedVersion')!==area.version||area.published){status=409;value={title:'Bãi đỗ không thể xóa bản nháp.'};}
+    else{areas.splice(areas.indexOf(area),1);return new Response(null,{status:204});}
+   }
    else if(parts[5]==='draft'){area.draft=structuredClone(body.drawing);area.name=body.name;area.version=crypto.randomUUID();value=area;}
-   else if(parts[5]==='publish'){area.published=structuredClone(area.draft);area.spaces=area.published.shapes.filter(x=>x.kind==='SPACE').map(x=>area.spaces.find(s=>s.id===x.id)||{id:x.id,status:'AVAILABLE'});area.version=crypto.randomUUID();area.publishedAt=new Date().toISOString();area.publishedSource=area.draftSource;value=area;}
+   else if(parts[5]==='publish'){
+    const [first,second]=area.draft.shapes;
+    if(publishFeedback&&second&&first.x+first.width>second.x){status=400;value={title:'Ô đỗ P-005 và P-006 đang chồng lên nhau.',code:'parking_drawing_invalid',status,errors:{shapeIds:[first.id,second.id]}};}
+    else{area.published=structuredClone(area.draft);area.spaces=area.published.shapes.filter(x=>x.kind==='SPACE').map(x=>area.spaces.find(s=>s.id===x.id)||{id:x.id,status:'AVAILABLE'});area.version=crypto.randomUUID();area.publishedAt=new Date().toISOString();area.publishedSource=area.draftSource;value=area;}
+   }
    else if(parts[5]==='published'&&method==='DELETE'){
     if(url.searchParams.get('expectedVersion')!==area.version){status=409;value={title:'Bãi đỗ đã được cập nhật ở phiên khác.'};}
     else if(area.spaces.some(s=>s.status!=='AVAILABLE')){status=409;value={title:'Chuyển các ô đang sử dụng hoặc bảo trì về Trống trước khi xóa sơ đồ.'};}
     else{area.published=null;area.publishedSource=null;area.publishedAt=null;area.spaces=[];area.version=crypto.randomUUID();value=area;}
+   }
+   else if(parts[5]==='spaces'&&parts[6]==='prices'){
+    area.spaces.filter(space=>!['SOLD','RESERVED'].includes(space.listingStatus)).forEach(space=>space.priceVnd=body.priceVnd);area.version=crypto.randomUUID();value=area;
    }
    else if(parts[5]==='spaces'){
     const space=area.spaces.find(x=>x.id===parts[6]);
@@ -94,13 +127,32 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
  async function field(selector,value){await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('change',{bubbles:true}));})()`);await wait(80);}
  if(listingRole){
   await until("document.querySelectorAll('.parking-canvas .kind-space').length===3");
+  const mapFrame=()=>evaluate("document.querySelector('.published-map svg').getAttribute('viewBox')");
+  const originalFrame=await mapFrame();
+  assert.ok(Number(originalFrame.split(' ')[2])<650,'Fits actual geometry even for a drawing with a large saved sheet');
+  assert.equal(await evaluate("document.querySelector('.kind-entrance text').textContent"),'Lối vào');
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.kind-label text')).visibility"),'visible');
+  assert.match(await evaluate("document.querySelector('.parking-symbol-legend').innerText"),/Lối vào/);
+  assert.match(await evaluate("document.querySelector('.parking-symbol-legend').innerText"),/Tường \/ vật cản/);
+  assert.equal(await evaluate("document.querySelector('.published-map svg').dispatchEvent(new WheelEvent('wheel',{deltaY:350,cancelable:true,bubbles:true}))"),true);
+  assert.equal(await mapFrame(),originalFrame);
   const info=listingRole==='RESIDENT'?'.resident-parking-info':'.parking-inspector';
   const text=()=>evaluate(`document.querySelector('${info}')?.innerText ?? ''`);
   const select=(selector,key='Enter')=>evaluate(`document.querySelector('${selector}').dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true}))`);
   const pointer=selector=>evaluate(`(()=>{const body=document.querySelector('${selector} .parking-body'),r=body.getBoundingClientRect();body.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));})()`);
   await pointer('.listing-available');await until(`document.querySelector('${info}')?.innerText.includes('P-01')`);
   assert.match(await text(),/STT ô đỗ\s+1/);assert.match(await text(),/12[.\s]500[.\s]000/);
+  if(residentPurchase){
+   await click('Gửi yêu cầu mua');await click('Gửi yêu cầu');
+   await until("document.querySelector('.listing-reserved')&&document.querySelector('.resident-parking-info')?.innerText.includes('Đang giữ chỗ')");
+   assert.equal(await evaluate("parkingTest.purchase.priceVnd"),12500000);
+   assert.equal(await evaluate("[...document.querySelectorAll('.resident-parking-info button')].some(b=>b.innerText==='Gửi yêu cầu mua')"),false);
+   await evaluate("document.querySelector('a[href=\"/resident/parking/purchases\"]').click()");
+   await until("document.querySelector('.purchase-row')?.innerText.includes('Chờ Manager duyệt')");
+   console.log(JSON.stringify({passed:true,residentCanRequestParking:true,reservationVisible:true,purchaseListVisible:true}));return;
+  }
   await select('.listing-processing',' ');await until(`document.querySelector('${info}')?.innerText.includes('P-02')`);
+  assert.equal(await mapFrame(),originalFrame);
   assert.match(await text(),/STT ô đỗ\s+2/);assert.match(await text(),/Đang xử lý/);
   await pointer('.listing-sold');await select('.listing-sold');await select('.kind-wall');
   if(listingRole==='RESIDENT'){
@@ -109,23 +161,78 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
    assert.equal(await evaluate("document.querySelector('.listing-sold').hasAttribute('tabindex')"),false);
    assert.equal(await evaluate("parkingTest.requests.some(r=>r.path.startsWith('/api/v1/parking-areas'))"),false);
   }else{
+   const priceValue=selector=>evaluate(`document.querySelector(${JSON.stringify(selector)}).value`);
+   const enterPrice=async(selector,value)=>{
+    await evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)});input.focus();input.select();})()`);
+    await send('Input.insertText',{text:value},session);
+   };
    await until(`document.querySelector('${info}')?.innerText.includes('P-03')`);
    assert.match(await text(),/17[.\s]000[.\s]000/);
+   await select('.listing-available');
+   await until("document.querySelector('.parking-inspector')?.innerText.includes('P-01')");
    await evaluate("document.querySelector('.parking-space-settings').open=true");
-   await field('#parking-listing-price','18000000');
+   assert.equal(await priceValue('#parking-listing-price'),'12.500.000');
+   await enterPrice('#parking-listing-price','18000000');
+   assert.equal(await priceValue('#parking-listing-price'),'18.000.000');
    await click('Lưu thông tin ô');
    await until(`document.querySelector('${info}')?.innerText.includes('18.000.000')`);
    assert.ok(await evaluate("parkingTest.requests.some(r=>r.method==='PUT'&&r.path.endsWith('/listing'))"));
+   await click('Đặt giá cho tất cả ô');
+   await until("!!document.querySelector('dialog[open] #parking-bulk-price')");
+   await click('Áp dụng giá');
+   await until("!!document.querySelector('dialog[open] .parking-price-error')");
+   await enterPrice('#parking-bulk-price','9999999999999999999');
+   assert.equal(await priceValue('#parking-bulk-price'),'9.999.999.999.999.999.999');
+   await click('Áp dụng giá');
+   assert.equal(await evaluate("parkingTest.requests.some(r=>r.method==='PUT'&&r.path.endsWith('/prices'))"),false);
+   await enterPrice('#parking-bulk-price','828282828');
+   assert.equal(await priceValue('#parking-bulk-price'),'828.282.828');
+   await click('Áp dụng giá');
+   await until("parkingTest.areas[0].spaces.slice(0,2).every(space=>space.priceVnd===828282828)&&parkingTest.areas[0].spaces[2].priceVnd===17000000&&!document.querySelector('dialog[open]')");
+   assert.equal(await mapFrame(),originalFrame);
   }
   const palette=await evaluate("['available','processing','sold'].map(state=>getComputedStyle(document.querySelector('.listing-'+state+' .parking-body')).fill)");
   assert.deepEqual(palette,['rgb(220, 252, 231)','rgb(254, 243, 199)','rgb(254, 226, 226)']);
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false},session);
   await until("document.documentElement.scrollWidth<=innerWidth+2");
-  console.log(JSON.stringify({passed:true,role:listingRole,accessibleSelection:true,prices:true,statusColors:palette,mobile:true}));return;
+  if(listingRole==='MANAGER'){
+   await evaluate("[...document.querySelectorAll('.parking-lot')].find(button=>button.textContent.includes('B2 bản nháp')).click()");
+   await click('Xóa bản nháp');
+   await click('Giữ bản nháp');
+   assert.equal(await evaluate("parkingTest.areas.length"),2);
+   await click('Xóa bản nháp');
+   await click('Xác nhận xóa bản nháp');
+   await until("document.querySelectorAll('.parking-lot').length===1");
+   assert.equal(await evaluate("parkingTest.areas[0].name"),'Bãi đỗ B1');
+  }
+  console.log(JSON.stringify({passed:true,role:listingRole,accessibleSelection:true,lockedMap:true,legends:true,bulkPrices:listingRole==='MANAGER',draftDeletion:listingRole==='MANAGER',statusColors:palette,mobile:true}));return;
  }
  await until("!!document.querySelector('#parking-new')");await field('#parking-new','Bãi đỗ kiểm thử');await click('+ Tạo bãi đỗ');await until("!!document.querySelector('.parking-canvas svg')");
+ if(publishFeedback){
+  await click('Xuất bản sơ đồ');
+  await until("document.querySelector('dialog[open]')?.innerText.includes('Còn 1 ô đỗ cần đối chiếu')");
+  assert.ok(await evaluate("document.querySelector('dialog[open] .pf-dialog__primary').disabled"));
+  assert.equal(await evaluate("parkingTest.requests.filter(r=>r.path.endsWith('/publish')).length"),0);
+  await click('Về bản vẽ');
+  await click('Xác nhận các ô đã đối chiếu');await click('Tôi đã kiểm tra');
+  await until("document.querySelectorAll('.parking-canvas .needs-review').length===0");
+  await click('Xuất bản sơ đồ');await click('Xuất bản');
+  const reason='Ô đỗ P-005 và P-006 đang chồng lên nhau.';
+  await until(`document.body.innerText.includes(${JSON.stringify(reason)})`);
+  assert.ok(await evaluate(`document.querySelector('dialog[open] [role=alert]')?.textContent.includes(${JSON.stringify(reason)})`),'API reason must be visible in the active dialog');
+  assert.ok(await evaluate("document.querySelector('dialog[open] .pf-dialog__primary').disabled"));
+  assert.ok(await evaluate('parkingTest.areas[0].draft.shapes.length===2&&parkingTest.areas[0].published===null'));
+  await click('Chọn ô bị chồng');
+  await until("document.querySelectorAll('.kind-space.is-selected').length===2");
+  await evaluate("[...document.querySelectorAll('.parking-canvas .kind-space')].at(-1).dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+  await click('Xóa');await until("document.querySelectorAll('.parking-canvas .kind-space').length===1");
+  await click('Xuất bản sơ đồ');await click('Xuất bản');
+  await until("!!document.querySelector('.published-map')");
+  assert.equal(await evaluate('parkingTest.areas[0].published.shapes.length'),1);
+  console.log(JSON.stringify({passed:true,unreviewedSpacesBlockedLocally:true,publishErrorVisible:true,republishAfterCorrection:true}));return;
+ }
  const localReview=process.env.PARKING_LOCAL_REVIEW_ONLY==='1';
- const partialReview=localReview||process.env.PARKING_PARTIAL_REVIEW_ONLY==='1';
+ const partialReview=localReview||publishAiPreview||process.env.PARKING_PARTIAL_REVIEW_ONLY==='1';
  if(partialReview||process.env.PARKING_OVERLAP_REVIEW_ONLY==='1'){
   const actualLocal=localReview&&sourceFixture;
   const localKind=sourceFixture?.shapes.find(shape=>shape.kind==='CROSSWALK')?.kind||sourceFixture?.shapes.find(shape=>shape.kind!=='TRACE')?.kind;
@@ -166,7 +273,24 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
    await click('Chọn đối tượng cần kiểm tra');await until("document.querySelectorAll('.kind-space.is-selected').length===2");
   }
   await click('Xuất bản sơ đồ');
-  await until("document.querySelector('[role=alert]')?.textContent.includes('lưu nháp trước khi xuất bản')");
+  if(publishAiPreview){
+   await until("document.querySelector('dialog[open]')?.innerText.includes('Còn 1 ô đỗ cần đối chiếu')");
+   assert.ok(await evaluate("document.querySelector('dialog[open] .pf-dialog__primary').disabled"));
+   await click('Về bản vẽ');
+   await click('Xác nhận các ô đã đối chiếu');await click('Tôi đã kiểm tra');
+   await until("document.querySelectorAll('.parking-canvas .needs-review').length===0");
+   await click('Xuất bản sơ đồ');
+   assert.ok(await evaluate("[...document.querySelectorAll('dialog[open] button')].some(button=>button.textContent.trim()==='Lưu nháp và xuất bản'&&!button.disabled)"),'An editable AI preview should offer an explicit save-and-publish confirmation');
+   assert.equal(await evaluate("parkingTest.requests.some(r=>r.path.endsWith('/publish')||r.path.endsWith('/draft'))"),false);
+   await click('Lưu nháp và xuất bản');
+   await until("!!document.querySelector('.published-map')");
+   const calls=await evaluate("parkingTest.requests.filter(r=>r.path.endsWith('/publish')||r.path.endsWith('/draft')).map(r=>[r.method,r.path.split('/').at(-1)])");
+   assert.deepEqual(calls,[['PUT','draft'],['POST','publish']]);
+   assert.deepEqual(await evaluate("parkingTest.areas[0].published.shapes.map(shape=>[shape.kind,shape.needsReview??false])"),[['RECT',false],['SPACE',false]]);
+   console.log(JSON.stringify({passed:true,aiPreviewSavedAndPublished:true}));return;
+  }
+  await until("!!document.querySelector('dialog[open]')");
+  await click(await evaluate("document.querySelector('dialog[open] .pf-dialog__secondary').textContent.trim()"));
   assert.equal(await evaluate("parkingTest.requests.some(r=>r.path.endsWith('/publish')||r.path.endsWith('/draft'))"),false);
   await click('Về bản nháp đã lưu');await until(`document.querySelectorAll('${selector}').length===0`);
   console.log(JSON.stringify({passed:true,localReview,partialReview,resultSelectable:true,publishBlocked:true,savedDraftPreserved:true}));return;

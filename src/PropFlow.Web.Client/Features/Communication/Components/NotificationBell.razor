@@ -1,5 +1,6 @@
 @using Microsoft.AspNetCore.SignalR.Client
 @using Microsoft.Extensions.Logging
+@using Microsoft.JSInterop
 @using PropFlow.Web.Client.Features.Finance.Services
 @using PropFlow.Web.Client.Features.Resident.Portal.Services
 @using PropFlow.Web.Client.Features.ServiceRequests.Services
@@ -7,10 +8,11 @@
 @inject ResidentNotificationConnectionFactory ConnectionFactory
 @inject NavigationManager Navigation
 @inject ILogger<NotificationBell> Logger
+@inject IJSRuntime JS
 @implements IAsyncDisposable
 
-<div class="notification-bell" @onkeydown="HandleKey">
-    <button type="button" class="notification-trigger" aria-label="@BellLabel" aria-expanded="@open"
+<div class="notification-bell" @ref="bell" @onkeydown="HandleKey">
+    <button type="button" class="notification-trigger" aria-label="@BellLabel" aria-expanded="@(open ? "true" : "false")"
             aria-controls="@(open ? panelId : null)" @ref="trigger" @onclick="ToggleAsync">
         <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
         @if (Notices.HasNewNotices)
@@ -92,9 +94,12 @@
     private RealtimeReconciliationPulse? reconciliation;
     private HubConnection? connection;
     private Task? connectionStart;
+    private Task? outsideClickStart;
+    private DotNetObjectReference<NotificationBell>? outsideClickReceiver;
+    private IJSObjectReference? outsideClickListener;
     private readonly string panelId = $"notification-panel-{Guid.NewGuid():N}";
-    private ElementReference trigger;
-    private bool open, writing, unreadOnly;
+    private ElementReference bell, trigger;
+    private bool open, writing, unreadOnly, disposed;
     private string BellLabel => Notices.UnreadCount == 0 ? "Thông báo" : $"Thông báo, {Notices.UnreadCount} chưa đọc";
 
     protected override void OnInitialized()
@@ -108,9 +113,30 @@
 
     protected override Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && Connect) connectionStart = Task.WhenAll(StartAsync(), Notices.ReloadAsync());
-        return Task.CompletedTask;
+        if (!firstRender) return Task.CompletedTask;
+        if (Connect) connectionStart = Task.WhenAll(StartAsync(), Notices.ReloadAsync());
+        return outsideClickStart = ListenForOutsideClickAsync();
     }
+
+    private async Task ListenForOutsideClickAsync()
+    {
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./Features/Communication/Components/NotificationBell.razor.js?v=1");
+            if (disposed) return;
+            outsideClickReceiver = DotNetObjectReference.Create(this);
+            outsideClickListener = await module.InvokeAsync<IJSObjectReference>("listen", bell, outsideClickReceiver);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    [JSInvokable]
+    public Task DismissFromOutsideAsync() => InvokeAsync(() =>
+    {
+        if (disposed || !open) return;
+        open = false;
+        StateHasChanged();
+    });
 
     private async Task StartAsync()
     {
@@ -188,8 +214,20 @@
 
     public async ValueTask DisposeAsync()
     {
+        disposed = true;
         Notices.Changed -= Refresh;
         await cancellation.CancelAsync();
+        try
+        {
+            if (outsideClickStart is not null) await outsideClickStart;
+            if (outsideClickListener is not null)
+            {
+                await using var listener = outsideClickListener;
+                await listener.InvokeVoidAsync("dispose");
+            }
+        }
+        catch (JSDisconnectedException) { }
+        finally { outsideClickReceiver?.Dispose(); }
         if (reconciliation is not null) await reconciliation.DisposeAsync();
         if (connectionStart is not null) await connectionStart;
         if (connection is not null) await connection.DisposeAsync();

@@ -14,9 +14,10 @@ public sealed record UtilityInsightPage(UtilityInsightView[] Items, int Page, in
 
 public sealed class UtilityInsightsApi(AuthenticatedApiClient api)
 {
+    public const string InvestigationMode = "GEMINI_INVESTIGATION";
     private static string Path(Guid apartment, DateOnly month) => $"api/v1/utility-insights/apartments/{apartment}?month={month:yyyy-MM-dd}";
-    public Task<ApiResult<UtilityInsightPage>> ListAsync(DateOnly month, int page, string? search, CancellationToken ct) =>
-        api.SendAsync<UtilityInsightPage>(HttpMethod.Get, $"api/v1/utility-insights?month={month:yyyy-MM-dd}&page={page}&pageSize=20&search={Uri.EscapeDataString(search ?? "")}", ct: ct);
+    public Task<ApiResult<UtilityInsightPage>> ListAsync(DateOnly month, int page, string? search, CancellationToken ct, bool needsReview = false) =>
+        api.SendAsync<UtilityInsightPage>(HttpMethod.Get, $"api/v1/utility-insights?month={month:yyyy-MM-dd}&page={page}&pageSize=20&search={Uri.EscapeDataString(search ?? "")}&needsReview={needsReview}", ct: ct);
     public Task<ApiResult<UtilityInsightView>> GetAsync(Guid apartment, DateOnly month, CancellationToken ct) =>
         api.SendAsync<UtilityInsightView>(HttpMethod.Get, Path(apartment, month), ct: ct);
     public Task<ApiResult<UtilityInsightView[]>> ResidentAsync(CancellationToken ct) =>

@@ -496,6 +496,10 @@ namespace PropFlow.Modules.Billing.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("note");
 
+                    b.Property<Guid?>("SourceParkingPurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_parking_purchase_id");
+
                     b.Property<Guid?>("SourceServiceRequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_service_request_id");
@@ -550,6 +554,10 @@ namespace PropFlow.Modules.Billing.Infrastructure.Persistence.Migrations
                     b.HasIndex("InvoiceNumber")
                         .IsUnique();
 
+                    b.HasIndex("SourceParkingPurchaseId")
+                        .IsUnique()
+                        .HasFilter("source_parking_purchase_id IS NOT NULL");
+
                     b.HasIndex("Status");
 
                     b.HasIndex("SourceServiceRequestId", "SourceServiceRequestRound")
@@ -558,7 +566,7 @@ namespace PropFlow.Modules.Billing.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ApartmentUnitId", "BillingPeriodStart", "BillingPeriodEnd", "Type")
                         .IsUnique()
-                        .HasFilter("invoice_type <> 'SERVICE_REQUEST'");
+                        .HasFilter("invoice_type NOT IN ('SERVICE_REQUEST','PARKING_PURCHASE')");
 
                     b.ToTable("invoices", "billing", t =>
                         {
@@ -711,6 +719,58 @@ namespace PropFlow.Modules.Billing.Infrastructure.Persistence.Migrations
                     b.HasIndex("Status", "NextAttemptAt");
 
                     b.ToTable("pricing_change_outbox", "billing");
+                });
+
+            modelBuilder.Entity("PropFlow.Shared.Messaging.OutboxEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid").HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer").HasColumnName("attempts");
+
+                    b.Property<Guid>("CorrelationId")
+                        .HasColumnType("uuid").HasColumnName("correlation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone").HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone").HasColumnName("delivered_at");
+
+                    b.Property<string>("LastErrorType")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)").HasColumnName("last_error_type");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)").HasColumnName("name");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone").HasColumnName("next_attempt_at");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb").HasColumnName("payload");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid").HasColumnName("source_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)").HasColumnName("status");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer").HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.ToTable("utility_reading_outbox", "billing");
                 });
 
             modelBuilder.Entity("PropFlow.Modules.Billing.Domain.FeeRateRules.FeeRateRule", b =>

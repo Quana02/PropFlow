@@ -1,6 +1,16 @@
 .parking-listing-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; font-size: .875rem; }
 .parking-listing-legend span { display: inline-flex; align-items: center; gap: .4rem; }
 .parking-listing-legend span::before { content: ""; width: .65rem; height: .65rem; border-radius: 50%; background: var(--parking-status); }
+
+.parking-symbol-legend { display: flex; flex-wrap: wrap; gap: .3rem .85rem; font-size: .8rem; }
+.parking-symbol-legend span { display: inline-flex; align-items: center; gap: .35rem; }
+.parking-symbol-legend i { display: inline-grid; place-items: center; width: 1.05rem; height: 1rem; font: 700 1rem/1 'Segoe UI', sans-serif; }
+.parking-symbol-legend .entry, .parking-symbol-legend .green { color: #059669; }
+.parking-symbol-legend .exit, .parking-symbol-legend .no-parking { color: #d97706; }
+.parking-symbol-legend .gate { color: var(--pf-info, #0284c7); }
+.parking-symbol-legend .hatch, .parking-symbol-legend .crosswalk { border: 1px solid currentColor; border-radius: 2px; }
+.parking-symbol-legend .hatch { background: repeating-linear-gradient(135deg, transparent 0 2px, currentColor 2px 3px); }
+.parking-symbol-legend .crosswalk { background: repeating-linear-gradient(90deg, transparent 0 2px, currentColor 2px 3px); }
 .available { --parking-status: #22c55e; }
 .processing { --parking-status: #eab308; }
 .sold { --parking-status: #ef4444; }

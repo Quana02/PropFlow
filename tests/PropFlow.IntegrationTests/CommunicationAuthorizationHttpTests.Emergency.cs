@@ -28,9 +28,16 @@ public sealed partial class CommunicationAuthorizationHttpTests
             Call<EmergencyCallView>(owner, HttpMethod.Post, Emergency, start));
         var call = started[0];
         Assert.Equal(call.Id, started[1].Id);
-        Assert.Equal("CONNECTING", call.Status);
+        Assert.Equal("RINGING", call.Status);
         var recipients = new[] { owner.Id, manager.Id }.Order().ToArray();
         Assert.Equal(recipients, Assert.Single(realtime.Events, item => item.Kind == "call").Users);
+        var answerPath = $"{Emergency}/{call.Id}/answer";
+        var answer = new AnswerEmergencyCall(managerHub.ConnectionId!, call.Revision, true);
+        await Deny(HttpMethod.Post, answerPath, answer);
+        await Reject(owner, HttpMethod.Post, answerPath, HttpStatusCode.Forbidden, answer);
+        await Reject(unassigned, HttpMethod.Post, answerPath, HttpStatusCode.NotFound, answer);
+        await Reject(manager, HttpMethod.Post, answerPath, HttpStatusCode.BadRequest, answer with { Accept = null });
+        Assert.Equal("CONNECTING", (await Call<EmergencyCallView>(manager, HttpMethod.Post, answerPath, answer)).Status);
         await residentHub.InvokeAsync("MediaConnected", call.Id, call.Revision);
         await managerHub.InvokeAsync("MediaConnected", call.Id, call.Revision);
         var path = $"{Emergency}/{call.Id}/end";
@@ -66,6 +73,8 @@ public sealed partial class CommunicationAuthorizationHttpTests
         var managerHub = await Connect(manager, "emergency-calls");
         var otherTab = await Connect(manager, "emergency-calls");
         var call = await Call<EmergencyCallView>(owner, HttpMethod.Post, Emergency, new StartEmergencyCall(Guid.NewGuid(), residentHub.ConnectionId));
+        await Call<EmergencyCallView>(manager, HttpMethod.Post, $"{Emergency}/{call.Id}/answer",
+            new AnswerEmergencyCall(managerHub.ConnectionId!, call.Revision, true));
         var path = $"{Emergency}/{call.Id}/retry";
         await Deny(HttpMethod.Post, path);
         await Reject(other, HttpMethod.Post, path, HttpStatusCode.NotFound);

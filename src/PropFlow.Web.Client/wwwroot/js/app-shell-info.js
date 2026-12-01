@@ -1,25 +1,15 @@
-export function initialize(icon, temperature, description, date, clock, period) {
-  const zone = "Asia/Ho_Chi_Minh";
-  const weekdayFormatter = new Intl.DateTimeFormat("vi-VN", { timeZone: zone, weekday: "long" });
-  const dayFormatter = new Intl.DateTimeFormat("vi-VN", { timeZone: zone, day: "numeric" });
-  const monthFormatter = new Intl.DateTimeFormat("vi-VN", { timeZone: zone, month: "numeric" });
-  const yearFormatter = new Intl.DateTimeFormat("vi-VN", { timeZone: zone, year: "numeric" });
-  const hourFormatter = new Intl.DateTimeFormat("vi-VN", {
-    timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h12"
-  });
+export function scrollContentToStart(content) {
+  content.scrollTop = 0;
+}
+
+export function initialize(icon, temperature, description, date, clock, period, header, profile) {
+  const defaultZone = "Asia/Ho_Chi_Minh";
+  let zone, dateFormatter, hourFormatter;
   let disposed = false;
   let weatherRequest;
 
   function capitalize(text) {
     return text.charAt(0).toUpperCase() + text.slice(1);
-  }
-
-  function formatDate(now) {
-    const weekday = capitalize(weekdayFormatter.format(now));
-    const day = dayFormatter.format(now);
-    const month = monthFormatter.format(now);
-    const year = yearFormatter.format(now);
-    return `${weekday}, ${day} Tháng ${month}, ${year}`;
   }
 
   function formatTimeParts(now) {
@@ -36,8 +26,17 @@ export function initialize(icon, temperature, description, date, clock, period) 
   }
 
   function updateClock() {
+    const nextZone = header?.querySelector("[data-building-time-zone]")?.dataset.buildingTimeZone ?? defaultZone;
+    if (nextZone !== zone) {
+        zone = nextZone;
+        let timeZone = zone;
+        try { new Intl.DateTimeFormat("vi-VN", { timeZone }); }
+        catch (error) { if (!(error instanceof RangeError)) throw error; timeZone = defaultZone; }
+        dateFormatter = new Intl.DateTimeFormat("vi-VN", { timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+        hourFormatter = new Intl.DateTimeFormat("vi-VN", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h12" });
+    }
     const now = new Date();
-    date.textContent = formatDate(now);
+    date.textContent = capitalize(dateFormatter.format(now));
     const { time, period: dayPeriod } = formatTimeParts(now);
     clock.textContent = time;
     if (period) period.textContent = dayPeriod;
@@ -81,15 +80,37 @@ export function initialize(icon, temperature, description, date, clock, period) 
         }
     }
 
+    const summary = profile?.querySelector("summary");
+    const closeOutside = event => {
+        if (profile?.open && !profile.contains(event.target)) profile.open = false;
+    };
+    const closeOnLink = event => {
+        if (event.target.closest("a")) profile.open = false;
+    };
+    const closeOnEscape = event => {
+        if (event.key !== "Escape" || !profile?.open) return;
+        profile.open = false;
+        summary?.focus();
+    };
+    document.addEventListener("click", closeOutside);
+    profile?.addEventListener("click", closeOnLink);
+    profile?.addEventListener("keydown", closeOnEscape);
+
     updateClock();
-    updateWeather();
     const clockTimer = window.setInterval(updateClock, 15_000);
-    const weatherTimer = window.setInterval(updateWeather, 20 * 60_000);
+    let weatherTimer;
+    if (icon && temperature && description) {
+        updateWeather();
+        weatherTimer = window.setInterval(updateWeather, 20 * 60_000);
+    }
 
     return {
         dispose() {
             disposed = true;
             weatherRequest?.abort();
+            document.removeEventListener("click", closeOutside);
+            profile?.removeEventListener("click", closeOnLink);
+            profile?.removeEventListener("keydown", closeOnEscape);
             window.clearInterval(clockTimer);
             window.clearInterval(weatherTimer);
         }

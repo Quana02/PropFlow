@@ -301,7 +301,8 @@ public sealed class DropdownUiTests
             "ResidentDashboard.razor"));
 
         Assert.Equal(4, source.Split("SelectRequestFilter(RequestFilter.", StringSplitOptions.None).Length - 1);
-        Assert.Contains("@foreach (var request in FilteredRequests)", source, StringComparison.Ordinal);
+        Assert.Contains("@foreach (var request in PageRequests)", source, StringComparison.Ordinal);
+        Assert.Contains("<TablePagination Page=\"CurrentRequestPage\" TotalPages=\"RequestPageCount\"", source, StringComparison.Ordinal);
         Assert.Contains("RequestFilter.Waiting =>", source, StringComparison.Ordinal);
         Assert.Contains("RequestFilter.InProgress =>", source, StringComparison.Ordinal);
         Assert.Contains("RequestFilter.Completed =>", source, StringComparison.Ordinal);

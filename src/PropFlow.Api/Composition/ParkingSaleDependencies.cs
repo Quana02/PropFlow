@@ -1,0 +1,77 @@
+using PropFlow.Modules.Administration.Contracts;
+using PropFlow.Modules.Billing.Infrastructure.Finance;
+using PropFlow.Modules.Payments.Contracts;
+using PropFlow.Modules.PropertyAssets.Application.Parking;
+using PropFlow.Modules.PropertyAssets.Contracts;
+using PropFlow.Modules.PropertyAssets.Domain.Parking;
+using PropFlow.Modules.PropertyAssets.Infrastructure.Parking;
+using PropFlow.Modules.RemoteOnlineSign.Application;
+using PropFlow.Modules.Residents.Contracts;
+
+namespace PropFlow.Api.Composition;
+
+public sealed class ParkingSaleDependencies(IResidentResidenceSource residences, IResidentAccountScope residents,
+    ICurrentBuildingTimeZone timezone, IMaintenanceStaffDirectory staff, RemoteContractService signing,
+    ParkingPurchaseBilling billing, IConfirmedPaymentSource payments, TimeProvider clock) : IParkingSaleDependencies
+{
+    private async Task<DateOnly> DateAsync(DateTimeOffset now, CancellationToken ct) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(await timezone.GetAsync(ct))).DateTime);
+
+    public async Task<ParkingBuyer?> GetBuyerAsync(Guid userId, CancellationToken ct)
+    {
+        var residence = await residences.FindActiveAsync(userId, await DateAsync(clock.GetUtcNow(), ct), ct);
+        if (residence is null || !(await residents.GetByAccountIdsAsync([userId], ct)).TryGetValue(userId, out var person)
+            || !person.IsActive || person.ResidentId != residence.ResidentId) return null;
+        return new(residence.ResidentId, residence.ApartmentUnitId, person.FullName);
+    }
+
+    public async Task<ParkingStaffOption[]> StaffAsync(CancellationToken ct) =>
+        (await staff.GetActiveStaffAsync(ct)).Select(person => new ParkingStaffOption(person.UserId, person.DisplayName)).ToArray();
+
+    public void ValidateContract(byte[] pdf)
+    {
+        try { RemoteContractService.ValidateParkingPdf(pdf); }
+        catch (RemoteContractException failure) { throw new ParkingFailure(failure.Status, failure.Code, failure.Message); }
+    }
+
+    public async Task OpenSigningAsync(Guid purchaseId, Guid admin, Guid buyer, string label, DateTimeOffset deadline, byte[] pdf, CancellationToken ct)
+    {
+        try { await signing.OpenParkingDraftAsync(purchaseId, admin, buyer, label, deadline, pdf, ct); }
+        catch (RemoteContractException failure) { throw new ParkingFailure(failure.Status, failure.Code, failure.Message); }
+    }
+
+    public async Task<ParkingSigningState?> ReadSigningAsync(Guid purchaseId, Guid buyer, DateTimeOffset now, CancellationToken ct)
+    {
+        var state = await signing.ParkingStateAsync(purchaseId, buyer, now, ct);
+        return state is null ? null : new(state.Status, state.ReadyForResident, state.FullySigned);
+    }
+
+    public async Task<Guid> IssueInvoiceAsync(Guid purchaseId, ParkingBuyer buyer, Guid userId, string label, Guid manager, decimal price, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        return await billing.IssueAsync(purchaseId, userId, buyer.ResidentId, buyer.ApartmentId, buyer.Name, label, price, manager,
+            await DateAsync(now, ct), now, ct);
+    }
+
+    public Task<decimal> ConfirmedPaymentAsync(Guid invoiceId, CancellationToken ct) => payments.TotalAsync(invoiceId, ct);
+}
+
+public sealed class ParkingSaleWorker(IServiceScopeFactory scopes, ILogger<ParkingSaleWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<ParkingSales>().ReconcileAsync(stoppingToken);
+            }
+            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(error, "Parking purchase reconciliation will retry.");
+            }
+        }
+    }
+}

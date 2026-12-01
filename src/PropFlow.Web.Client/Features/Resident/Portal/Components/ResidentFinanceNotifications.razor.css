@@ -1,3 +1,154 @@
-.resident-finance-notices{padding:24px;margin:20px 0}.resident-finance-notices article{padding:18px;margin-top:12px}.resident-finance-notices a,.resident-finance-notices button{display:inline-block;margin:8px;padding:8px 12px;color:var(--pf-info)}.resident-finance-notices h3{font-weight:700}
-.pricing-read{border:1px solid #cfe3f1;border-radius:8px;padding:8px 12px;background:var(--pf-menu-surface);color:var(--pf-info);font:inherit;font-size:13px;cursor:pointer}.pricing-read:hover{background:var(--pf-list-heading)}
-.announcement.sky em { color: var(--pf-info); }
+.resident-finance-notices {
+    min-width: 0;
+    padding: clamp(.9rem, 2vw, 1.25rem);
+    border-radius: 1.25rem;
+    color: var(--pf-text);
+}
+
+.finance-notice-heading,
+.finance-notice-meta,
+.finance-notice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .55rem;
+}
+
+.finance-notice-heading { margin-bottom: .9rem; }
+.finance-notice-heading h2 { margin: 0; font-size: 1rem; font-weight: 760; }
+.finance-notice-icon {
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    place-items: center;
+    border-radius: .65rem;
+    background: color-mix(in srgb, var(--pf-info) 10%, var(--pf-menu-surface));
+    color: var(--pf-info);
+    font-size: 1.15rem;
+}
+
+.finance-notice-list { display: grid; gap: .65rem; }
+.finance-notice {
+    padding: .85rem;
+    border: 1px solid var(--pf-line);
+    border-radius: .9rem;
+    background: var(--pf-menu-surface);
+    overflow-wrap: anywhere;
+}
+
+.finance-notice.unread { border-inline-start: 3px solid var(--pf-accent); }
+.finance-notice-meta { justify-content: space-between; color: var(--pf-muted); font-size: .73rem; }
+.finance-notice-meta span {
+    padding: .05rem .5rem;
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--pf-info) 10%, var(--pf-menu-surface));
+    color: var(--pf-info);
+    font-weight: 700;
+}
+
+.finance-notice h3 { margin: .35rem 0 .2rem; font-size: .9rem; font-weight: 760; }
+.finance-notice p { margin: 0; color: var(--pf-muted); font-size: .84rem; line-height: 1.5; }
+.finance-notice-actions { margin-top: .65rem; }
+.finance-notice-actions a,
+.finance-notice-actions button,
+.all-finance-notices { color: var(--pf-info); font-size: .8rem; font-weight: 700; }
+.finance-notice-actions button {
+    padding: .25rem .55rem;
+    border: 1px solid var(--pf-line);
+    border-radius: .5rem;
+    background: var(--pf-list-heading);
+    cursor: pointer;
+}
+
+.all-finance-notices { display: flex; justify-content: space-between; gap: .5rem; margin-top: .9rem; }
+.finance-notice-actions a:hover, .all-finance-notices:hover { text-decoration: underline; }
+.finance-notice-actions button:hover { border-color: var(--pf-accent); }
+.finance-notice-state { margin: 0 0 .65rem; padding: .85rem; border-radius: .7rem; background: var(--pf-list-heading); color: var(--pf-muted); font-size: .85rem; }
+.finance-notice-state.error { color: var(--pf-danger); }
+
+.inbox-feed { display: grid; gap: .55rem; margin-top: .75rem; }
+.inbox-pagination { margin-top: .75rem; }
+.inbox-pagination ::deep .table-footer { padding-inline: 0; font-size: .8rem; }
+.inbox-notice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: .35rem .75rem;
+    padding: clamp(.75rem, 2vw, 1rem);
+    border: 1px solid var(--pf-line);
+    border-radius: .85rem;
+    background: var(--pf-menu-surface);
+    color: var(--pf-text);
+}
+
+.inbox-notice.unread {
+    border-inline-start: 3px solid var(--pf-accent);
+    background: color-mix(in srgb, var(--pf-info) 5%, var(--pf-menu-surface));
+}
+
+.inbox-notice-icon {
+    display: grid;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    place-items: center;
+    border-radius: .65rem;
+    background: color-mix(in srgb, var(--pf-info) 10%, var(--pf-menu-surface));
+    color: var(--pf-info);
+    font-size: 1.15rem;
+}
+
+.inbox-notice-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .65rem; color: var(--pf-muted); font-size: .74rem; }
+.inbox-notice-meta > span:first-child { color: var(--pf-info); font-weight: 720; }
+.inbox-unread { padding: .06rem .45rem; border-radius: 1rem; background: var(--pf-action-bg); color: var(--pf-action-text); font-weight: 700; }
+.inbox-notice h3 { margin: .26rem 0 .15rem; font-size: .96rem; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.inbox-notice p { max-width: 88ch; margin: 0; color: var(--pf-muted); font-size: .86rem; line-height: 1.55; overflow-wrap: anywhere; }
+.inbox-notice-action {
+    display: inline-flex;
+    align-self: center;
+    align-items: center;
+    justify-content: center;
+    gap: .35rem;
+    max-width: 14rem;
+    padding: .45rem .65rem;
+    border: 1px solid var(--pf-line);
+    border-radius: .6rem;
+    background: var(--pf-list-heading);
+    color: var(--pf-info);
+    font-size: .79rem;
+    font-weight: 720;
+    line-height: 1.25;
+    cursor: pointer;
+}
+
+.inbox-notice-action .material-symbols-outlined { font-size: .95rem; }
+.inbox-notice-action:hover { border-color: var(--pf-accent); }
+.inbox-notice-action:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
+.inbox-notice-action:disabled { opacity: .55; cursor: default; }
+.inbox-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .65rem;
+    margin: .75rem 0 0;
+    padding: 1rem;
+    border: 1px dashed var(--pf-line);
+    border-radius: .85rem;
+    background: var(--pf-list-heading);
+    color: var(--pf-muted);
+    font-size: .86rem;
+}
+
+.inbox-state p { margin: .15rem 0 0; }
+.inbox-error strong, .inbox-error .inbox-notice-icon { color: var(--pf-danger); }
+.inbox-error .inbox-notice-action { margin-inline-start: auto; }
+
+@media (max-width: 48rem) {
+    .inbox-notice { grid-template-columns: auto minmax(0, 1fr); }
+    .inbox-notice .inbox-notice-action { grid-column: 2; justify-self: start; }
+}
+
+@media (max-width: 23rem) {
+    .inbox-notice { column-gap: .5rem; }
+    .inbox-notice .inbox-notice-icon { width: 1.8rem; height: 1.8rem; font-size: .95rem; }
+}

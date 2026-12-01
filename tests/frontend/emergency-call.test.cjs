@@ -46,7 +46,7 @@ test('resident requests only audio and sends one offer for each call revision', 
   assert.equal(calls.filter(x => x[0] === 'OnRtcSignal' && x[3] === 'offer').length, 1);
 }));
 
-test('manager buffers ICE before the offer then answers without waiting for a separate acceptance button', () => browser(async ({ client, peers, calls }) => {
+test('manager buffers ICE before responding to the media offer', () => browser(async ({ client, peers, calls }) => {
   await client.connect('call', 2, false, []);
   await client.receive('call', 2, 'ice', JSON.stringify({ candidate: 'candidate:test' }));
   assert.equal(peers[0].ice.length, 0);

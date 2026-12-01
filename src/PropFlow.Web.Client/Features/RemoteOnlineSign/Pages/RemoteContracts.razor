@@ -17,16 +17,27 @@
 @inject RemoteOnlineSignRealtimeClient Realtime
 
 <PageTitle>Hợp đồng ký từ xa - PropFlow</PageTitle>
-<div class="app-page-body remote-contracts-page">
- <ManagementPageHeader Icon="draw" Title="Hợp đồng ký từ xa" Description="Theo dõi tài liệu, tiến độ và trạng thái ký hợp đồng từ xa.">
-  <Actions>
-   @if (isAdmin)
-   {
+<div class="@(isAdmin ? "app-page-body remote-contracts-page" : "resident-records-page remote-resident")">
+ @if (isAdmin)
+ {
+  <ManagementPageHeader Icon="draw" Title="Hợp đồng ký từ xa" Description="Theo dõi tài liệu, tiến độ và trạng thái ký hợp đồng từ xa.">
+   <Actions>
+    <a class="pf-management-secondary" href="/admin/parking/purchases">Hợp đồng mua ô đỗ</a>
     <button type="button" class="pf-management-primary" @onclick="OpenCreate" disabled="@busy"><span class="material-symbols-outlined" aria-hidden="true">add</span>Tạo hợp đồng</button>
-   }
-  </Actions>
- </ManagementPageHeader>
- @if (!string.IsNullOrWhiteSpace(error)) { <p class="remote-notice" role="alert"><span class="material-symbols-outlined" aria-hidden="true">error</span>@error</p> }
+   </Actions>
+  </ManagementPageHeader>
+  @if (!string.IsNullOrWhiteSpace(error)) { <p class="remote-notice" role="alert"><span class="material-symbols-outlined" aria-hidden="true">error</span>@error</p> }
+ }
+ else
+ {
+  <header class="resident-records-heading">
+   <span class="resident-records-icon material-symbols-outlined" aria-hidden="true">draw</span>
+   <div class="resident-records-heading-copy">
+    <h1>Hợp đồng ký từ xa</h1>
+    <p>Xem tài liệu, hạn ký và trạng thái hợp đồng của bạn.</p>
+   </div>
+  </header>
+ }
  @if (!string.IsNullOrWhiteSpace(successMessage)) { <p class="remote-success-notice" role="status"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>@successMessage</p> }
  <RemoteContractHistoryModal Open="@(historyContract is not null)" Contract="historyContract" Events="historyEvents" Loading="historyLoading" Error="@historyError" OnClose="CloseHistory" />
  @if (createOpen)
@@ -98,17 +109,88 @@
    @if (!string.IsNullOrWhiteSpace(deleteError)) { <p class="remote-create-error" role="alert">@deleteError</p> }
   </div><footer class="remote-metadata-modal__footer"><button type="button" class="remote-secondary-button" @onclick="CloseDelete" disabled="@busy">Hủy</button><button type="button" class="remote-delete-danger" @onclick="ConfirmDeleteAsync" disabled="@busy">@(busy ? "Đang xóa…" : "Xóa hợp đồng")</button></footer></section></div>
  }
- <section class="remote-contracts-panel pf-list-panel pf-management-list" aria-label="Danh sách hợp đồng ký từ xa" aria-busy="@loading">
-  <form class="remote-toolbar pf-list-toolbar pf-management-toolbar" @onsubmit="ApplyFilters" @onsubmit:preventDefault="true">
-   <label class="remote-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input type="search" aria-label="Tìm kiếm hợp đồng" @bind="searchDraft" placeholder="Tìm tên, mã hợp đồng hoặc cư dân" /></label>
+ <section class="@(isAdmin ? "remote-contracts-panel pf-list-panel pf-management-list" : "resident-records-panel")" aria-label="Danh sách hợp đồng ký từ xa" aria-busy="@loading">
+  @if (!isAdmin)
+  {
+   <header class="resident-records-panel-heading">
+    <h2>Danh sách hợp đồng</h2>
+    @if (!loading && error is null) { <span class="resident-records-count">@VisibleContracts.Count hợp đồng</span> }
+   </header>
+  }
+  <form class="remote-toolbar @(isAdmin ? "pf-list-toolbar pf-management-toolbar" : null)" @onsubmit="ApplyFilters" @onsubmit:preventDefault="true">
+   <label class="remote-search">
+    <span class="material-symbols-outlined" aria-hidden="true">search</span>
+    <input type="search" aria-label="Tìm kiếm hợp đồng" @bind="searchDraft" placeholder="@(isAdmin ? "Tìm tên, mã hợp đồng hoặc cư dân" : "Tên hoặc mã hợp đồng")" />
+   </label>
    <div class="remote-toolbar-controls">
     <div class="remote-toolbar-deadlines"><label class="remote-date-filter"><span>Hạn ký từ</span><PropFlowDatePicker Value="deadlineFrom" ValueChanged="SetDeadlineFrom" AriaLabel="Hạn ký từ ngày" /></label><label class="remote-date-filter"><span>Hạn ký đến</span><PropFlowDatePicker Value="deadlineTo" ValueChanged="SetDeadlineTo" AriaLabel="Hạn ký đến ngày" /></label></div>
-    <div class="remote-filter-select"><PropFlowSelect @bind-Value="signingModeFilter" Options="SigningModeFilters" Variant="Filter" AriaLabel="Lọc theo chế độ ký" /></div><div class="remote-filter-select"><PropFlowSelect @bind-Value="residentFilter" Options="ResidentFilters" Variant="Filter" AriaLabel="Lọc theo cư dân" /></div><button type="submit" class="remote-filter-submit"><span class="material-symbols-outlined" aria-hidden="true">filter_alt</span><span>Tìm</span></button><button type="button" class="remote-filter-clear" @onclick="ClearFilters" disabled="@(!HasActiveFilters)">Xóa bộ lọc</button><PropFlowListRefresh OnRefresh="ReloadAsync" Busy="@loading" />
+    <div class="remote-filter-select"><PropFlowSelect @bind-Value="signingModeFilter" Options="SigningModeFilters" Variant="Filter" AriaLabel="Lọc theo chế độ ký" /></div>
+    @if (isAdmin)
+    {
+     <div class="remote-filter-select"><PropFlowSelect @bind-Value="residentFilter" Options="ResidentFilters" Variant="Filter" AriaLabel="Lọc theo cư dân" /></div>
+    }
+    <button type="submit" class="remote-filter-submit"><span class="material-symbols-outlined" aria-hidden="true">@(isAdmin ? "filter_alt" : "search")</span><span>@(isAdmin ? "Tìm" : "Tìm kiếm")</span></button>
+    <button type="button" class="remote-filter-clear" @onclick="ClearFilters" disabled="@(!HasActiveFilters)">Xóa bộ lọc</button>
+    <PropFlowListRefresh OnRefresh="ReloadAsync" Busy="@loading" />
     @if (IsDeadlineRangeInvalid) { <span class="remote-filter-date-error" role="alert">Từ ngày không được sau Đến ngày.</span> }
    </div>
   </form>
   <div class="remote-status-filters" role="group" aria-label="Lọc theo trạng thái hợp đồng">@foreach (var filter in VisibleStatusFilters) { <button type="button" class="remote-status-filter @(statusFilter == filter.Value ? "is-active" : null)" data-tone="@filter.Tone" aria-pressed="@(statusFilter == filter.Value)" @onclick="() => SetStatusFilter(filter.Value)">@filter.Label</button> }</div>
-  @if (loading) { <div class="remote-state" role="status"><span class="material-symbols-outlined" aria-hidden="true">progress_activity</span><p>Đang tải danh sách hợp đồng…</p></div> }
+  @if (!isAdmin)
+  {
+   @if (loading)
+   {
+    <div class="resident-records-state" role="status"><span class="resident-records-icon material-symbols-outlined" aria-hidden="true">progress_activity</span><p>Đang tải hợp đồng…</p></div>
+   }
+   else if (!string.IsNullOrWhiteSpace(error))
+   {
+    <div class="resident-records-state is-error" role="alert">
+     <span class="resident-records-icon material-symbols-outlined" aria-hidden="true">error</span>
+     <h3>Chưa tải được hợp đồng</h3><p>@error</p>
+     <button type="button" class="resident-records-button" @onclick="ReloadAsync">Thử lại</button>
+    </div>
+   }
+   else if (VisibleContracts.Count == 0)
+   {
+    <div class="resident-records-state">
+     <span class="resident-records-icon material-symbols-outlined" aria-hidden="true">description</span>
+     <h3>@(HasActiveFilters ? "Không tìm thấy hợp đồng" : "Bạn chưa có hợp đồng")</h3>
+     <p>@(HasActiveFilters ? "Thử từ khóa khác hoặc xóa bộ lọc để xem lại danh sách." : "Hợp đồng được gửi cho bạn sẽ hiển thị tại đây.")</p>
+     @if (HasActiveFilters) { <button type="button" class="resident-records-button" @onclick="ClearFilters">Xóa bộ lọc</button> }
+    </div>
+   }
+   else
+   {
+    <ul class="resident-records-list">
+     @foreach (var item in PagedContracts)
+     {
+      <li class="resident-record" @key="item.Id">
+       <span class="resident-records-icon material-symbols-outlined" aria-hidden="true">description</span>
+       <div class="resident-record-copy">
+        <h3>@item.ContractName</h3>
+        <p class="resident-record-meta">
+         <span class="resident-record-code">@item.ContractCode</span>
+         <span class="remote-resident-status" data-tone="@StatusTone(item.Status)">@Status(item.Status)</span>
+         <span>@Mode(item.SigningMode)</span>
+         @if (item.Deadline is not null) { <span>Hạn ký @FormatDeadline(item.Deadline)</span> }
+        </p>
+       </div>
+       <div class="resident-record-actions">
+        <button type="button" class="resident-records-button @(item.Status == "PENDING_RESIDENT_SIGNATURE" ? "is-primary" : null)" @onclick="() => Open(item.Id)">
+         @(item.Status == "PENDING_RESIDENT_SIGNATURE" ? "Xem và ký" : "Xem hợp đồng")
+         <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+        </button>
+        <button type="button" class="resident-records-button" title="Lịch sử hợp đồng" aria-label="Lịch sử hợp đồng @item.ContractCode" @onclick="() => OpenHistoryAsync(item)">
+         <span class="material-symbols-outlined" aria-hidden="true">history</span>
+        </button>
+       </div>
+      </li>
+     }
+    </ul>
+    <TablePagination Page="page" TotalPages="TotalPages" Busy="@loading" Label="Phân trang hợp đồng" PageChanged="ChangePage"><span>@PageSummary</span></TablePagination>
+   }
+  }
+  else if (loading) { <div class="remote-state" role="status"><span class="material-symbols-outlined" aria-hidden="true">progress_activity</span><p>Đang tải danh sách hợp đồng…</p></div> }
   else if (VisibleContracts.Count == 0) { <div class="remote-state"><span class="material-symbols-outlined" aria-hidden="true">description</span><h2>Chưa có hợp đồng phù hợp</h2><p>@(contracts.Count == 0 ? "Tạo hợp đồng đầu tiên để bắt đầu quy trình ký PDF." : "Thử thay đổi từ khóa hoặc bộ lọc trạng thái.")</p></div> }
   else { <div class="remote-table-wrap"><table class="pf-list-table remote-contracts-table"><thead><tr><th scope="col">TÊN HỢP ĐỒNG</th><th scope="col">MÃ HỢP ĐỒNG</th><th scope="col">CHẾ ĐỘ KÝ</th><th scope="col">CƯ DÂN</th><th scope="col">HẠN KÝ</th><th scope="col">CẬP NHẬT LẦN CUỐI</th><th scope="col">TRẠNG THÁI</th><th scope="col" class="remote-action-header">HÀNH ĐỘNG</th></tr></thead><tbody>@foreach (var item in PagedContracts) { <tr @key="item.Id"><td><span class="remote-contract-name" title="@item.ContractName">@item.ContractName</span></td><td><strong class="remote-contract-code">@item.ContractCode</strong></td><td>@Mode(item.SigningMode)</td><td><strong>@(item.ResidentName ?? "Chưa gán")</strong>@if (!string.IsNullOrWhiteSpace(item.ResidentCode)) { <small>@item.ResidentCode</small> }</td><td>@FormatDeadline(item.Deadline)</td><td>@FormatMetadataUpdated(item.MetadataUpdatedAt)</td><td><span class="pf-management-status remote-status" data-tone="@StatusTone(item.Status)">@Status(item.Status)</span></td><td class="remote-action-cell"><div class="remote-actions"><button type="button" class="pf-management-row-action remote-open-action" title="Xem chi tiết hợp đồng" aria-label="Xem chi tiết hợp đồng" @onclick="() => Open(item.Id)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Zm10 2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" /></svg></button>@if(CanEdit(item)){<button type="button" class="pf-management-row-action remote-open-action remote-edit-action" title="Chỉnh sửa thông tin hợp đồng" aria-label="Chỉnh sửa thông tin hợp đồng" @onclick="() => OpenEdit(item)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 4.1-1 10.2-10.2a2.1 2.1 0 0 0-3-3L5.1 15.9 4 20Z" /><path d="m13.8 7.3 3 3" /></svg></button>}@if(isAdmin&&item.Status=="EXPIRED"){<button type="button" class="pf-management-row-action remote-open-action" title="Cập nhật hạn ký" aria-label="Cập nhật hạn ký" @onclick="() => OpenRenew(item)"><span class="material-symbols-outlined" aria-hidden="true">edit_calendar</span></button>}@if(isAdmin&&item.Status=="REJECTED"){<button type="button" class="pf-management-row-action remote-open-action" title="Xem lý do từ chối" aria-label="Xem lý do từ chối" @onclick="() => OpenRejectInfoAsync(item)"><span class="material-symbols-outlined" aria-hidden="true">feedback</span></button><button type="button" class="pf-management-row-action remote-open-action" title="Gửi lại hợp đồng" aria-label="Gửi lại hợp đồng" @onclick="() => OpenReassignAsync(item)"><span class="material-symbols-outlined" aria-hidden="true">person_add</span></button>}@if(isAdmin&&item.Status=="DRAFT"){<button type="button" class="pf-management-row-action remote-open-action remote-delete-action" title="Xóa hợp đồng" aria-label="Xóa hợp đồng bản nháp" @onclick="() => OpenDelete(item)"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>}<button type="button" class="pf-management-row-action remote-open-action remote-history-action" title="Lịch sử hợp đồng" aria-label="Lịch sử hợp đồng" @onclick="() => OpenHistoryAsync(item)"><span class="material-symbols-outlined" aria-hidden="true">history</span></button></div></td></tr> }</tbody></table></div><TablePagination Page="page" TotalPages="TotalPages" Busy="@loading" Label="Phân trang hợp đồng" PageChanged="ChangePage"><span>@PageSummary</span></TablePagination> }
  </section>
@@ -149,7 +231,7 @@
   if (residentFilter == "ASSIGNED" && item.ResidentId is null) return false;
   if (residentFilter == "UNASSIGNED" && item.ResidentId is not null) return false;
   if (!MatchesDeadline(item.Deadline)) return false;
-  return string.IsNullOrWhiteSpace(search) || item.ContractCode.Contains(search, StringComparison.OrdinalIgnoreCase) || (item.ResidentName?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) || (item.ResidentCode?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) || Mode(item.SigningMode).Contains(search, StringComparison.OrdinalIgnoreCase);
+  return string.IsNullOrWhiteSpace(search) || item.ContractName.Contains(search, StringComparison.OrdinalIgnoreCase) || item.ContractCode.Contains(search, StringComparison.OrdinalIgnoreCase) || (item.ResidentName?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) || (item.ResidentCode?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) || Mode(item.SigningMode).Contains(search, StringComparison.OrdinalIgnoreCase);
  }
  private bool MatchesDeadline(DateTimeOffset? deadline)
  {

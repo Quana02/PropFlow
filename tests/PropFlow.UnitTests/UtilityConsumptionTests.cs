@@ -158,25 +158,69 @@ public sealed class UtilityConsumptionTests
         Assert.Single(publisher.Notices); Assert.Equal(Resident, publisher.Notices[0].UserId); Assert.Equal("/resident/utilities", publisher.Notices[0].ActionPath);
     }
     [Theory]
-    [InlineData("Mức sử dụng thay đổi đáng chú ý; nên đối chiếu chỉ số với Ban quản lý.", true)]
-    [InlineData("Chắc chắn có rò rỉ.", false)]
-    [InlineData("Tăng 200 phần trăm.", false)]
-    public async Task Gemini_explains_only_numeric_signals_and_rejects_invented_numbers_or_certainty(string answer, bool accepted)
+    [InlineData(30, 10, "HIGH", true)]
+    [InlineData(13.5, 13.5, "WATCH", true)]
+    [InlineData(13.5, 10, "WATCH", false)]
+    [InlineData(10, 10, "NORMAL", false)]
+    public async Task Saved_reading_only_notifies_for_high_or_consecutive_rises(double current, double previous, string severity, bool expected)
     {
-        using var handler = new GeminiResponse(answer);
+        var window = Window((decimal)current, final: false);
+        var priorMonth = Month.AddMonths(-1);
+        window = window with
+        {
+            Points = window.Points.Select(point => point.Month == priorMonth
+                ? point with { Electricity = (decimal)previous * DateTime.DaysInMonth(priorMonth.Year, priorMonth.Month) }
+                : point).ToArray()
+        };
+        await using var scenario = new Scenario(window);
+        var publisher = new Publisher();
+        var analyzer = new UtilityConsumptionAnalyzer(new MlNetUtilitySpikeModel(), new());
+        var alert = new UtilityReadingAlert(scenario.Source, scenario.Service, analyzer, new AlertRecipients(), publisher);
+        await alert.ConsumeAsync(new(Apartment, Month), default);
+        await alert.ConsumeAsync(new(Apartment, Month), default);
+
+        Assert.Equal(severity, (await scenario.Service.GetAsync(Apartment, Month, default)).Analysis.Electricity.Severity);
+        Assert.Equal(expected ? 2 : 0, publisher.Notices.Count);
+        Assert.All(publisher.Notices, notice =>
+        {
+            Assert.Equal(Manager, notice.UserId);
+            Assert.Contains("/operations/utility-insights?month=2026-10-01", notice.ActionPath);
+        });
+        if (expected) Assert.Equal(publisher.Notices[0].EventId, publisher.Notices[1].EventId);
+        Assert.Empty(await scenario.Db.UtilityNotices.ToArrayAsync());
+    }
+
+    [Theory]
+    [InlineData("Điện tăng mạnh ở kỳ mới nhất, trong khi nước ổn định.", "READING", true)]
+    [InlineData("Chắc chắn có rò rỉ.", "WATER", false)]
+    [InlineData("Tăng 200 phần trăm.", "READING", false)]
+    [InlineData("Mức sử dụng điện tăng.", "REPLACE_METER", false)]
+    public async Task Gemini_receives_recent_normalized_history_and_returns_validated_checks(string answer, string action, bool accepted)
+    {
+        using var handler = new GeminiResponse(answer, action);
         using var http = new HttpClient(handler) { BaseAddress = new("https://gemini.test/") };
         var client = new PropFlow.Shared.GeminiStructuredClient(http, "test-only-key", "test-model", true);
         var analysis = new UtilityConsumptionAnalyzer(new MlNetUtilitySpikeModel(), new()).Analyze(Window(30));
-        var result = await new GeminiUtilityExplanation(client).ExplainAsync(analysis, default);
+        var result = await new GeminiUtilityExplanation(client).ExplainAsync(analysis, Month, default);
         Assert.Equal(accepted, result is not null);
         using var body = System.Text.Json.JsonDocument.Parse(handler.Body!);
         var input = body.RootElement.GetProperty("contents")[0].GetProperty("parts")[0].GetProperty("text").GetString()!;
         using var signals = System.Text.Json.JsonDocument.Parse(input);
-        Assert.Equal(new[] { "electricity", "water" }, signals.RootElement.EnumerateObject().Select(x => x.Name).ToArray());
+        Assert.Equal(new[] { "electricity", "water", "history" }, signals.RootElement.EnumerateObject().Select(x => x.Name).ToArray());
+        var history = signals.RootElement.GetProperty("history");
+        Assert.Equal(6, history.GetArrayLength());
+        Assert.Equal(-5, history[0].GetProperty("periodOffset").GetInt32());
+        Assert.Equal(30m, history[5].GetProperty("electricityPerDay").GetDecimal());
+        Assert.Equal(.4m, history[5].GetProperty("waterPerDay").GetDecimal());
         Assert.DoesNotContain("A-101", input); Assert.DoesNotContain(Resident.ToString(), input);
-        if (result is not null) { Assert.Equal(answer, result.Text); Assert.Equal(12, result.InputTokens); }
+        if (result is not null)
+        {
+            Assert.StartsWith(answer, result.Text);
+            Assert.Contains("Đối chiếu ảnh công tơ", result.Text);
+            Assert.Equal(12, result.InputTokens);
+        }
     }
-    private sealed class GeminiResponse(string answer) : HttpMessageHandler
+    private sealed class GeminiResponse(string answer, string action) : HttpMessageHandler
     {
         public string? Body { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -184,7 +228,7 @@ public sealed class UtilityConsumptionTests
             Body = await request.Content!.ReadAsStringAsync(ct);
             var json = System.Text.Json.JsonSerializer.Serialize(new
             {
-                candidates = new[] { new { finishReason = "STOP", content = new { parts = new[] { new { text = System.Text.Json.JsonSerializer.Serialize(new { explanation = answer }) } } } } },
+                candidates = new[] { new { finishReason = "STOP", content = new { parts = new[] { new { text = System.Text.Json.JsonSerializer.Serialize(new { explanation = answer, checks = new[] { action } }) } } } } },
                 usageMetadata = new { promptTokenCount = 12, candidatesTokenCount = 8 }
             });
             return new(System.Net.HttpStatusCode.OK) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
@@ -202,7 +246,12 @@ public sealed class UtilityConsumptionTests
     private sealed class Explain : IUtilityExplanation
     {
         public bool Ready => true;
-        public Task<UtilityAiResult?> ExplainAsync(UtilityAnalysis analysis, CancellationToken ct) => Task.FromResult<UtilityAiResult?>(null);
+        public Task<UtilityAiResult?> ExplainAsync(UtilityAnalysis analysis, DateOnly month, CancellationToken ct) => Task.FromResult<UtilityAiResult?>(null);
+    }
+    private sealed class AlertRecipients : IUtilityAlertRecipients
+    {
+        public Task<IReadOnlyList<Guid>> GetUserIdsAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Guid>>([Manager]);
     }
     private sealed class Publisher : IFinanceNoticePublisher
     {

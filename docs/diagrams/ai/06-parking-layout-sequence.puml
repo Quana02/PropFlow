@@ -1,0 +1,107 @@
+@startuml parking-layout-recognition
+title AI Parking Layout Design - Source Recognition
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ParticipantPadding 6
+skinparam maxMessageSize 42
+hide footbox
+autonumber
+
+actor Manager
+boundary "Parking Editor\n(Blazor + ParkingApi)" as Editor
+boundary ParkingController as API
+control "ParkingWorkspace\n(application service)" as App
+participant "EfParkingStore\n(PostgreSQL access)" as Store
+control "GeminiParking\nPlanRecognition" as Vision
+participant "Gemini API\n(via GeminiStructuredClient)" as Gemini
+
+Manager -> Editor : Upload a source or recognize the saved source
+Editor -> API : POST /parking-areas/{id}/import or /recognize\nBoth carry the expected version
+note over API : Routes start with /api/v1.\nManager requires MANAGE_OPERATIONS.
+API -> App : ImportAsync(...) or RecognizeAsync(...)
+App -> Store : ReadAsync(id, ct)
+Store --> App : Area and current version
+App -> App : Check version and validate upload or saved source
+break Upload or source rejected before AI processing
+  App --> API : ParkingFailure
+  API --> Editor : ProblemDetails
+end
+opt Recognize saved source
+  App -> Store : SourceAsync(areaId, sourceId, ct)
+  Store --> App : Source bytes, type and page
+end
+App -> Vision : ReadAsync(bytes, contentType, page, ct)
+Vision -> Vision : Decode image or selected PDF page
+opt Provider available and source readable
+  Vision -> Gemini : GenerateMediaAsync<ParkingVisionPlan>(...)\nImage reference and structured output schema
+  Gemini --> Vision : Object candidates or provider error
+  opt Additional analysis within limits
+    Vision -> Gemini : Review the source or read detail regions
+    Gemini --> Vision : Review or regional candidates
+  end
+end
+Vision -> Vision : Build and check shapes\nTry local preview where applicable
+Vision --> App : ParkingRecognition
+App -> App : Validate shapes and check parking space overlaps
+alt Valid draft produced or a new source was uploaded
+  App -> Store : ChangeAsync(..., revision: false)\nRecheck version under lock, then save source if new,\naudit and valid draft if available
+  Store --> App : Updated area or conflict
+else Saved source with no valid replacement draft
+  App -> Store : ReadAsync(id, ct)
+  Store --> App : Latest area and version\nA review preview requires the same version
+end
+alt Request accepted
+  App --> API : ParkingImportResult
+  API --> Editor : Saved draft, optional unsaved preview or activity message
+else Validation or version conflict
+  App --> API : ParkingFailure
+  API --> Editor : ProblemDetails
+end
+note over Editor, App : A partial or local preview must be saved explicitly.\nThe published map changes only after publication.
+@enduml
+
+@startuml parking-layout-publication
+title AI Parking Layout Design - Review and Publication
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ParticipantPadding 6
+skinparam maxMessageSize 42
+hide footbox
+autonumber
+
+actor Manager
+boundary "Parking Editor\n(Blazor + ParkingApi)" as Editor
+boundary ParkingController as API
+control "ParkingWorkspace\n(application service)" as App
+participant "EfParkingStore\n(PostgreSQL access)" as Store
+
+Manager -> Editor : Compare with source, correct shapes,\nand confirm flagged spaces
+Manager -> Editor : Save an unsaved preview if present,\nthen confirm publication
+note over Editor : Flagged spaces block publication in the editor.
+Editor -> API : PUT /parking-areas/{id}/draft\nSaveParkingDrawing(ExpectedVersion, Name, Drawing)
+API -> App : SaveAsync(id, input, actor, ct)
+App -> Store : ChangeAsync(..., revision: false)\nCheck version and validate draft\nCommit draft and audit on success
+Store --> App : Saved area with new version or error
+App --> API : ParkingAreaView or ParkingFailure
+API --> Editor : Saved draft and version or ProblemDetails
+opt Draft save succeeded
+  Editor -> API : POST /parking-areas/{id}/publish\nPublishParkingDrawing(ExpectedVersion)
+  API -> App : PublishAsync(id, input, actor, ct)
+  App -> Store : ChangeAsync(..., revision: true)
+  Store -> Store : Lock area and check version\nValidate publication
+  alt Publication checks pass
+    Store -> Store : Reconcile spaces by shape ID\nCommit snapshot, spaces, revision\nand audit atomically
+    Store --> App : Published area
+    App --> API : ParkingAreaView
+    API --> Editor : 200 OK
+    Editor --> Manager : Open published layout in Parking Management
+  else Validation fails or version conflicts
+    Store --> App : ParkingFailure (400 / 409)
+    App --> API : Reject publication
+    API --> Editor : ProblemDetails
+    Editor --> Manager : Display reason and allow corrections
+  end
+end
+@enduml

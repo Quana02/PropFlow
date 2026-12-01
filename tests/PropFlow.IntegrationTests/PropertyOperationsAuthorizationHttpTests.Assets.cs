@@ -161,6 +161,17 @@ public sealed partial class PropertyOperationsAuthorizationHttpTests
         Assert.DoesNotContain("outside", string.Join(' ', calls));
         await Denied(HttpMethod.Get, path, null, AssetSnapshot, actors);
         Assert.Equal(start + 2, fixture.WeatherCalls.Count);
+
+        const string managementPath = "buildings/current/weather?city=Da-Nang";
+        await Denied(HttpMethod.Get, managementPath, null, AssetSnapshot,
+        [
+            (fixture.Client(), HttpStatusCode.Unauthorized),
+            (resident.Client, HttpStatusCode.Forbidden),
+            (fixture.Actor("ACCOUNTANT").Client, HttpStatusCode.Forbidden)
+        ]);
+        foreach (var role in new[] { "MANAGER", "STAFF", "ADMIN" })
+            Assert.Equal(response, await fixture.Actor(role).Client.GetFromJsonAsync<CurrentBuildingWeatherResponse>("/api/v1/" + managementPath));
+        Assert.Equal(start + 2, fixture.WeatherCalls.Count);
         await SetWeatherBuilding("TP. Hà Nội");
         var unavailable = (await resident.Client.GetFromJsonAsync<CurrentBuildingWeatherResponse>("/api/v1/" + path))!;
         Assert.Equal("Hà Nội", unavailable.City);

@@ -17,19 +17,42 @@
 </div>
 
 @code {
+    [Parameter] public bool Management { get; set; }
     private CurrentBuildingWeatherResponse? weather;
     private bool loading = true, disposed;
     private readonly CancellationTokenSource lifetime = new();
     protected override async Task OnInitializedAsync()
     {
+        await LoadAsync(lifetime.Token);
+        if (Management && !disposed) _ = RefreshAsync(lifetime.Token);
+    }
+
+    private async Task LoadAsync(CancellationToken ct)
+    {
         try
         {
-            var result = await Api.SendAsync<CurrentBuildingWeatherResponse>(HttpMethod.Get, "api/v1/resident/weather", ct: lifetime.Token);
+            var path = Management ? "api/v1/buildings/current/weather" : "api/v1/resident/weather";
+            var result = await Api.SendAsync<CurrentBuildingWeatherResponse>(HttpMethod.Get, path, ct: ct);
             if (disposed) return;
             weather = result.Data ?? new(null, "Asia/Ho_Chi_Minh", null, "Chưa tải được thời tiết", "cloud_off", null, result.Message);
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally { if (!disposed) loading = false; }
     }
+
+    private async Task RefreshAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(20));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                await LoadAsync(ct);
+                if (!disposed) await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
     public void Dispose() { disposed = true; lifetime.Cancel(); lifetime.Dispose(); }
 }
