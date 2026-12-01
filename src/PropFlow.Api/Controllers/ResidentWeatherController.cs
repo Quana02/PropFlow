@@ -5,11 +5,17 @@ using PropFlow.Modules.PropertyAssets.Contracts;
 
 namespace PropFlow.Api.Controllers;
 
-[ApiController, Route("api/v1/resident/weather"), Authorize(Roles = "RESIDENT")]
+[ApiController]
 [Produces("application/json")]
 public sealed class ResidentWeatherController(CurrentBuildingWeatherService weather) : ControllerBase
 {
-    [HttpGet, ProducesResponseType(typeof(CurrentBuildingWeatherResponse), 200)]
+    [HttpGet("api/v1/resident/weather"), Authorize(Roles = "RESIDENT")]
+    [ProducesResponseType(typeof(CurrentBuildingWeatherResponse), 200)]
     [ProducesResponseType(401), ProducesResponseType(403)]
     public async Task<ActionResult<CurrentBuildingWeatherResponse>> Get(CancellationToken ct) => Ok(await weather.GetAsync(ct));
+
+    [HttpGet("api/v1/buildings/current/weather"), Authorize(Roles = "MANAGER,STAFF,ADMIN")]
+    [ProducesResponseType(typeof(CurrentBuildingWeatherResponse), 200)]
+    [ProducesResponseType(401), ProducesResponseType(403)]
+    public Task<ActionResult<CurrentBuildingWeatherResponse>> GetForManagement(CancellationToken ct) => Get(ct);
 }

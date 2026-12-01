@@ -81,6 +81,41 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
         .UseNpgsql(connectionString!, x => x.MigrationsHistoryTable("__EFMigrationsHistory", "remote_online_sign")).Options);
 
     [RemotePostgresFact]
+    public async Task Parking_contract_binds_buyer_and_requires_both_finalized_signatures()
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db, new RacingStorage(1));
+        var id = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+        var buyer = Guid.NewGuid();
+        var deadline = DateTimeOffset.UtcNow.AddDays(2);
+        var pdf = CreatePdf();
+        await service.OpenParkingDraftAsync(id, admin, buyer, "B-01", deadline, pdf, default);
+        await service.OpenParkingDraftAsync(id, admin, buyer, "B-01", deadline, pdf, default);
+        var contract = await service.GetAsync(admin, true, id, default);
+        Assert.Equal("parking_contract_locked", (await Assert.ThrowsAsync<RemoteContractException>(() =>
+            service.SelectSigningModeAsync(admin, id, new(RemoteSigningMode.PRE_SIGNED_INVESTOR, true, contract.Version), default))).Code);
+        Assert.Equal("parking_contract_locked", (await Assert.ThrowsAsync<RemoteContractException>(() =>
+            service.AssignAsync(admin, id, new(Guid.NewGuid()), default))).Code);
+
+        await service.SetFieldsAsync(admin, id,
+            [new(SignatureRole.INVESTOR, 1, 10, 10, 150, 35), new(SignatureRole.RESIDENT, 1, 10, 60, 150, 35)], default);
+        var challenge = await service.BeginSigningAsync(admin, true, id, new(SignatureMethod.TYPE, null, "Admin", "Arial"), default);
+        await service.VerifyAndFinalizeAsync(admin, true, id, new(challenge.SessionId, "123456"), default);
+        Assert.False((await service.ParkingStateAsync(id, buyer, DateTimeOffset.UtcNow, default))!.ReadyForResident);
+        await service.SendAsync(admin, id, new(), default);
+        var sent = (await service.ParkingStateAsync(id, buyer, DateTimeOffset.UtcNow, default))!;
+        Assert.True(sent.ReadyForResident);
+        Assert.False(sent.FullySigned);
+        Assert.Null(await service.ParkingStateAsync(id, Guid.NewGuid(), DateTimeOffset.UtcNow, default));
+        challenge = await service.BeginSigningAsync(buyer, false, id, new(SignatureMethod.TYPE, null, "Resident", "Arial"), default);
+        await service.VerifyAndFinalizeAsync(buyer, false, id, new(challenge.SessionId, "123456"), default);
+        Assert.True((await service.ParkingStateAsync(id, buyer, DateTimeOffset.UtcNow, default))!.FullySigned);
+        Assert.Single(await db.Documents.AsNoTracking().Where(d => d.ContractId == id && d.IsFinal).ToArrayAsync());
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [RemotePostgresFact]
     public async Task Field_update_waits_for_contract_lock_and_rejects_active_signing_session()
     {
         var owner=Guid.NewGuid();var contract=new RemoteContract {CreatorId=owner,SigningMode=RemoteSigningMode.INVESTOR_AND_RESIDENT};
@@ -131,7 +166,7 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
         }
     }
 
-    private sealed class RacingStorage : IRemotePdfStorage
+    private sealed class RacingStorage(int releaseAt = 2) : IRemotePdfStorage
     {
         private readonly TaskCompletionSource secondUploadStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int uploads;
@@ -142,7 +177,7 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
             using var copy = new MemoryStream();
             await content.CopyToAsync(copy, ct);
             var bytes = copy.ToArray();
-            if (Interlocked.Increment(ref uploads) == 2) secondUploadStarted.TrySetResult();
+            if (Interlocked.Increment(ref uploads) == releaseAt) secondUploadStarted.TrySetResult();
             await secondUploadStarted.Task.WaitAsync(ct);
             var key = "test/" + Guid.NewGuid().ToString("N");
             Stored[key] = bytes;

@@ -146,7 +146,7 @@
     <!-- FE-04.1 Custom Stitch UI -->
     <link rel="stylesheet" href="css/fe041.css?v=20261112-2" />
     <link rel="stylesheet" href="app.css?v=20261117-theme" />
-    <link rel="stylesheet" href="internal-management.css?v=20261116-theme" />
+    <link rel="stylesheet" href="internal-management.css?v=20261201-pinned-header" />
     <link rel="stylesheet" href="css/chat-composer.css?v=20261117-1" />
     <script src="js/fe041-tailwind.js?v=20261112-1"></script>
 
@@ -169,12 +169,12 @@
     {
         get
         {
-            const string path = "PropFlow.Web.styles.css";
+            const string path = "PropFlow.Web.Client.bundle.scp.css";
             var file = HostEnvironment.WebRootFileProvider.GetFileInfo(path);
-            if (!file.Exists) return path;
+            if (!file.Exists) return "PropFlow.Web.styles.css";
             using var stream = file.CreateReadStream();
-            // The host stylesheet imports the fingerprinted client bundle, so its
-            // content changes whenever any component's isolated CSS changes.
+            // Scoped UI lives in the client. Fingerprint the file the browser
+            // actually caches instead of the host stylesheet's stable @import.
             return path + "?v=" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
         }
     }

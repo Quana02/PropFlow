@@ -28,6 +28,8 @@ public sealed class EmergencyCallClient(EmergencyCallApi api, AuthSession sessio
     public bool Busy { get; private set; }
     public bool Connected => hub?.State == HubConnectionState.Connected;
     public bool ForManager => session.User?.Role == "MANAGER";
+    public bool CanUseMedia => Current?.Status is "CONNECTING" or "CONNECTED";
+    public bool HasMicrophone => mediaReady;
     public bool Muted { get; private set; }
     public bool AudioBlocked { get; private set; }
     public string? Error { get; private set; }
@@ -88,13 +90,11 @@ public sealed class EmergencyCallClient(EmergencyCallApi api, AuthSession sessio
         if (disposed || Busy || ForManager) return;
         if (Current is { Status: not "ENDED" }) { PanelOpen = true; Notify(); return; }
         Busy = true; PanelOpen = true; Error = null; mediaPaused = false; Notify();
-        var capture = PrepareMediaAsync();
         try
         {
             var result = await api.Start(new(Guid.NewGuid(), Connected ? hub!.ConnectionId : null), lifetime.Token);
             if (!result.IsSuccess || result.Data is null) { Error = result.Message ?? "Chưa gửi được báo khẩn cấp. Hãy gọi trực tiếp để được hỗ trợ."; await StopMediaAsync(); return; }
             Current = result.Data; Busy = false; Notify();
-            await capture;
             await EnsureAsync(); await RefreshAsync();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -106,24 +106,71 @@ public sealed class EmergencyCallClient(EmergencyCallApi api, AuthSession sessio
         if (mediaReady) return true;
         if (media is null || preparing || disposed) return false;
         preparing = true; MediaState = "permission"; Notify();
-        try { mediaReady = await media.InvokeAsync<bool>("prepare", lifetime.Token); return mediaReady; }
-        catch (JSException) { Error = "Chưa truy cập được micro. Kiểm tra quyền micro rồi thử lại."; return false; }
+        try
+        {
+            mediaReady = await media.InvokeAsync<bool>("prepare", lifetime.Token);
+            if (mediaReady) MediaState = "connecting";
+            return mediaReady;
+        }
+        catch (JSException)
+        {
+            MediaState = "microphone";
+            Error = "Chưa truy cập được micro. Kiểm tra quyền micro rồi thử lại.";
+            return false;
+        }
         finally { preparing = false; Notify(); }
     }
     public async Task EnableMicrophoneAsync()
     {
+        if (!CanUseMedia || Busy || preparing) return;
+        if (peerKey is not null) { await RetryAsync(); return; }
         Error = null; mediaReady = false; mediaPaused = false;
-        if (await PrepareMediaAsync()) { peerKey = null; await RefreshAsync(); }
+        await PrepareAndRefreshAsync();
+    }
+    private async Task PrepareAndRefreshAsync()
+    {
+        try { if (await PrepareMediaAsync()) await RefreshAsync(); }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+    }
+    public async Task AnswerAsync(bool accept)
+    {
+        if (Busy || !ForManager || Current is not { Status: "RINGING" } call) return;
+        if (!Connected || hub!.ConnectionId is not { } connection)
+        {
+            Error = "Đang mất kết nối với máy chủ. Hãy thử lại khi kết nối được khôi phục.";
+            Notify();
+            return;
+        }
+
+        Busy = true; Error = null; Notify();
+        try
+        {
+            var result = await api.Answer(call.Id, new(connection, call.Revision, accept), lifetime.Token);
+            if (result.IsSuccess && result.Data is { } answered)
+            {
+                if (Current is { Status: "RINGING" } latest && latest.Id == call.Id && latest.Revision == call.Revision)
+                    Current = answered;
+            }
+            else if (Current?.Id == call.Id)
+                Error = result.Message ?? "Chưa gửi được lựa chọn. Vui lòng thử lại.";
+            await RefreshAsync();
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { Busy = false; Notify(); }
     }
     public async Task RetryAsync()
     {
-        if (Busy || Current is not { Status: not "ENDED" } call) return;
+        if (Busy || !CanUseMedia || Current is not { } call) return;
         Busy = true; Error = null; mediaPaused = false; Notify();
         try
         {
-            mediaReady = false; await PrepareMediaAsync();
             var result = await api.Retry(call.Id, lifetime.Token);
-            if (result.IsSuccess) { Current = result.Data; peerKey = null; await RefreshAsync(); }
+            if (result.IsSuccess)
+            {
+                if (Current?.Id == call.Id && Current.Status != "ENDED" && result.Data is { } next && next.Revision >= Current.Revision)
+                { Current = next; peerKey = null; if (!preparing) MediaState = "idle"; }
+                await RefreshAsync();
+            }
             else Error = result.Message;
         }
         finally { Busy = false; Notify(); }
@@ -131,21 +178,21 @@ public sealed class EmergencyCallClient(EmergencyCallApi api, AuthSession sessio
     public async Task EndAsync()
     {
         if (Busy || Current is not { Status: not "ENDED" } call) return;
-        Busy = true; mediaPaused = true; Notify();
+        Busy = true; Error = null; mediaPaused = true; Notify();
         try
         {
             await StopMediaAsync(); MediaState = "paused"; Notify();
             var result = await api.End(call.Id, lifetime.Token);
-            if (result.IsSuccess) Current = result.Data;
+            if (result.IsSuccess) { if (Current?.Id == call.Id) Current = result.Data; }
             else Error = "Đã ngắt âm thanh tại thiết bị này nhưng chưa xác nhận kết thúc với máy chủ. " + result.Message;
         }
         finally { Busy = false; Notify(); }
     }
     public async Task ToggleMuteAsync()
-    { if (media is null) return; Muted = !Muted; await media.InvokeVoidAsync("mute", Muted); Notify(); }
+    { if (media is null || !CanUseMedia || !mediaReady) return; Muted = !Muted; await media.InvokeVoidAsync("mute", Muted); Notify(); }
     public async Task PlayAudioAsync()
     {
-        if (media is null || Current is null) return;
+        if (media is null || !CanUseMedia || Current is null) return;
         AudioBlocked = !await media.InvokeAsync<bool>("play", Current.Id.ToString(), Current.Revision); Notify();
     }
     public async Task DismissAsync()
@@ -160,7 +207,10 @@ public sealed class EmergencyCallClient(EmergencyCallApi api, AuthSession sessio
             do
             {
                 refreshAgain = false;
-                var result = await api.Active(connection, lifetime.Token);
+                var previous = Current;
+                var result = await api.Active(connection, previous?.Id, lifetime.Token);
+                if (disposed || owner != session.User?.Id) return;
+                if (!ReferenceEquals(previous, Current)) { refreshAgain = true; continue; }
                 if (!result.IsSuccess || result.Data is null)
                 {
                     Error = result.Message;
@@ -175,27 +225,37 @@ public sealed class EmergencyCallClient(EmergencyCallApi api, AuthSession sessio
                 }
                 else
                 {
-                    if (Current?.Id != next.Id) mediaPaused = false;
+                    if (Current?.Id != next.Id) { mediaPaused = false; Error = null; }
                     Current = next; PanelOpen = true;
-                    if (peerKey is not null && (next.Status is "WAITING" or "ENDED" || !next.ResidentOnline || !next.ManagerOnline))
+                    if ((peerKey is not null || mediaReady || preparing) &&
+                        (next.Status is "WAITING" or "RINGING" or "ENDED" || !next.ResidentOnline || !next.ManagerOnline))
                         await StopMediaAsync();
                     Notify();
-                    if (!mediaPaused && next.Status is "CONNECTING" or "CONNECTED" && next.ResidentOnline && next.ManagerOnline)
+                    if (!mediaPaused && CanUseMedia && next.ResidentOnline && next.ManagerOnline)
                     {
+                        if (!mediaReady)
+                        {
+                            if (!preparing && MediaState != "microphone") _ = PrepareAndRefreshAsync();
+                            continue;
+                        }
                         var key = $"{next.Id}:{next.Revision}";
                         if (peerKey != key && media is not null)
                         {
                             if (rtc is null)
                             {
                                 var config = await api.Configuration(lifetime.Token);
-                                if (!config.IsSuccess || config.Data is null) { Error = config.Message; Notify(); return; }
+                                if (!config.IsSuccess || config.Data is null)
+                                {
+                                    MediaState = "failed";
+                                    Error = config.Message ?? "Chưa tải được cấu hình gọi thoại.";
+                                    Notify();
+                                    return;
+                                }
                                 rtc = config.Data;
                             }
-                            if (await PrepareMediaAsync())
-                            {
-                                peerKey = key;
-                                if (!await media.InvokeAsync<bool>("connect", lifetime.Token, next.Id.ToString(), next.Revision, !ForManager, rtc.IceServers)) peerKey = null;
-                            }
+                            if (mediaPaused || !CanUseMedia || Current?.Id != next.Id || Current.Revision != next.Revision) continue;
+                            MediaState = "connecting"; peerKey = key;
+                            if (!await media.InvokeAsync<bool>("connect", lifetime.Token, next.Id.ToString(), next.Revision, !ForManager, rtc.IceServers)) peerKey = null;
                         }
                         await DrainSignalsAsync(next);
                     }

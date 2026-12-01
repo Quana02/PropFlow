@@ -8,40 +8,134 @@
         <strong>@(notices.FirstOrDefault()?.Title ?? "Hóa đơn và thanh toán của tôi")</strong><p>@(notices.FirstOrDefault()?.Message ?? "Xem hóa đơn, trạng thái thanh toán và phiếu xác nhận.")</p>
     </button>
 } else if (Cards) {
-    @if (loading) { <p role="status">Đang tải thông báo cá nhân…</p> }
-    @if (error is not null) { <div role="alert"><p>@error</p><button class="pricing-read" type="button" @onclick="Load" disabled="@loading">Thử lại</button></div> }
-    @foreach (var n in notices) {
-        <article class="glass-inner announcement sky"><em>@(n.SourceType == "SERVICE_REQUEST" ? "Dịch vụ cư dân" : IsManagement(n) ? "Ban quản lý" : "Tài chính") • @(!n.IsRead ? "Mới" : "Đã đọc")</em><h3>@n.Title</h3><p>@n.Message</p>
-            @if (GetAction(n) is { } action) { <a href="@action.Path" @onclick:preventDefault @onclick="() => OpenNotice(n, action.Path)">@action.Label</a> }
-            else if (!n.IsRead) { <button class="pricing-read" type="button" @onclick="() => Read(n.Id)">Đánh dấu đã đọc</button> }
-            <footer><span>@(n.SourceType == "SERVICE_REQUEST" ? "Bộ phận xử lý yêu cầu" : IsManagement(n) ? "Ban Quản lý Tòa nhà" : "Ban Kế toán Tòa nhà")</span><span>@n.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span></footer>
-        </article>
+    @if (error is not null)
+    {
+        <div class="inbox-state inbox-error" role="alert">
+            <span class="inbox-notice-icon material-symbols-outlined" aria-hidden="true">error_outline</span>
+            <div><strong>Chưa tải được thông báo</strong><p>@error</p></div>
+            <button class="inbox-notice-action" type="button" @onclick="Load" disabled="@loading">Thử lại</button>
+        </div>
     }
-    @if (!loading && notices.Length == 0 && error is null) {
-        <article class="glass-inner announcement sky"><h3>Chưa có thông báo cá nhân</h3><p>Thông báo về yêu cầu dịch vụ, hóa đơn, thanh toán và phản ánh của bạn sẽ xuất hiện tại đây.</p></article>
+    @if (loading && notices.Length == 0)
+    {
+        <p class="inbox-state" role="status">Đang tải thông báo cá nhân…</p>
+    }
+    @if (!loading && error is null && notices.Length == 0)
+    {
+        <div class="inbox-state">
+            <span class="inbox-notice-icon material-symbols-outlined" aria-hidden="true">notifications_off</span>
+            <strong>Chưa có thông báo cá nhân</strong>
+        </div>
+    }
+    @if (notices.Length > 0)
+    {
+        <div class="inbox-feed">
+            @foreach (var n in notices.Skip(InboxPageOffset).Take(InboxPageSize))
+            {
+                var source = InboxSource(n);
+                <article @key="n.Id" class="inbox-notice @(!n.IsRead ? "unread" : null)">
+                    <span class="inbox-notice-icon material-symbols-outlined" aria-hidden="true">@source.Icon</span>
+                    <div class="inbox-notice-copy">
+                        <div class="inbox-notice-meta">
+                            <span>@source.Label</span>
+                            <time datetime="@n.CreatedAt.ToString("O")">@n.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</time>
+                            @if (!n.IsRead) { <span class="inbox-unread">Chưa đọc</span> }
+                        </div>
+                        <h3>@n.Title</h3>
+                        <p>@n.Message</p>
+                    </div>
+                    @if (GetAction(n) is { } action)
+                    {
+                        <a class="inbox-notice-action" href="@action.Path" @onclick:preventDefault @onclick="() => OpenNotice(n, action.Path)">
+                            @action.Label <span class="material-symbols-outlined" aria-hidden="true">arrow_outward</span>
+                        </a>
+                    }
+                    else if (!n.IsRead)
+                    {
+                        <button class="inbox-notice-action" type="button" @onclick="() => Read(n.Id)">Đánh dấu đã đọc</button>
+                    }
+                </article>
+            }
+        </div>
+        <div class="inbox-pagination">
+            <TablePagination Page="CurrentInboxPage" TotalPages="InboxPageCount" Busy="@loading"
+                             Label="Phân trang thông báo cá nhân" PageChanged="ChangeInboxPage">
+                <span role="status">Hiển thị <strong>@(InboxPageOffset + 1)–@Math.Min(InboxPageOffset + InboxPageSize, notices.Length)</strong> / @notices.Length thông báo gần đây</span>
+            </TablePagination>
+        </div>
     }
 } else {
-<section class="glass-panel resident-finance-notices">
-    <h2>Thông báo cá nhân</h2><button @onclick="Load" disabled="@loading">Tải lại</button>
-    @if (error is not null) { <p role="alert">@error</p> }
-    @if (!loading && notices.Length == 0 && error is null) { <p>Chưa có thông báo.</p> }
-    @foreach (var n in notices) { <article class="glass-inner">
-        <h3>@n.Title @if (!n.IsRead) { <small>• Mới</small> }</h3><p>@n.Message</p><small>@n.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small>
-        @if (GetAction(n) is { } action) { <a href="@action.Path" @onclick:preventDefault @onclick="() => OpenNotice(n, action.Path)">@action.Label</a> }
-        @if (!n.IsRead) { <button @onclick="() => Read(n.Id)">Đánh dấu đã đọc</button> }
-    </article> }
-</section>
+    <section class="glass-panel resident-finance-notices" aria-labelledby="billing-notices-title">
+        <header class="finance-notice-heading">
+            <span class="finance-notice-icon material-symbols-outlined" aria-hidden="true">notifications</span>
+            <h2 id="billing-notices-title">Thông báo cá nhân</h2>
+            <PropFlowListRefresh OnRefresh="Load" Busy="@loading" />
+        </header>
+        @if (error is not null) { <p class="finance-notice-state error" role="alert">@error</p> }
+        @if (loading && notices.Length == 0) { <p class="finance-notice-state" role="status">Đang tải thông báo…</p> }
+        @if (!loading && notices.Length == 0 && error is null) { <p class="finance-notice-state">Chưa có thông báo cá nhân</p> }
+        <div class="finance-notice-list">
+            @foreach (var n in notices.Take(BillingNoticeLimit))
+            {
+                var action = GetAction(n);
+                <article @key="n.Id" class="finance-notice @(!n.IsRead ? "unread" : null)">
+                    <div class="finance-notice-meta">
+                        <time datetime="@n.CreatedAt.ToString("O")">@n.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</time>
+                        @if (!n.IsRead) { <span>Mới</span> }
+                    </div>
+                    <h3>@n.Title</h3>
+                    <p>@n.Message</p>
+                    @if (action is not null || !n.IsRead)
+                    {
+                        <div class="finance-notice-actions">
+                            @if (action is { } target)
+                            {
+                                <a href="@target.Path" @onclick:preventDefault @onclick="() => OpenNotice(n, target.Path)">@target.Label <span aria-hidden="true">↗</span></a>
+                            }
+                            @if (!n.IsRead) { <button type="button" @onclick="() => Read(n.Id)">Đánh dấu đã đọc</button> }
+                        </div>
+                    }
+                </article>
+            }
+        </div>
+        @if (notices.Length > BillingNoticeLimit)
+        {
+            <a class="all-finance-notices" href="/resident?tab=notifications&amp;category=personal">Xem tất cả thông báo <span aria-hidden="true">→</span></a>
+        }
+    </section>
 }
 @code {
     [Parameter] public bool Compact { get; set; }
     [Parameter] public bool Cards { get; set; }
+    private const int BillingNoticeLimit = 4;
+    private const int InboxPageSize = 6;
+    private int inboxPage = 1;
     private ResidentNotice[] notices => NoticeState.Items;
+    private int InboxPageCount => (notices.Length + InboxPageSize - 1) / InboxPageSize;
+    private int CurrentInboxPage => Math.Clamp(inboxPage, 1, Math.Max(1, InboxPageCount));
+    private int InboxPageOffset => (CurrentInboxPage - 1) * InboxPageSize;
     private bool loading => NoticeState.Loading;
     private string? error => NoticeState.Error;
+    private void ChangeInboxPage(int page) => inboxPage = page;
     protected override void OnInitialized() => NoticeState.Changed += Refresh;
-    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    private void Refresh() => _ = InvokeAsync(() =>
+    {
+        inboxPage = CurrentInboxPage;
+        StateHasChanged();
+    });
     private Task Load() => NoticeState.ReloadAsync();
     private Task Read(Guid id) => NoticeState.ReadAsync(id);
+    private static (string Label, string Icon) InboxSource(ResidentNotice notice) => notice.SourceType switch
+    {
+        "SERVICE_REQUEST" => ("Dịch vụ cư dân", "assignment"),
+        "COMPLAINT" => ("Phản ánh", "forum"),
+        "UTILITY_CONSUMPTION" => ("Điện, nước", "monitoring"),
+        "ASSET_STATUS" or "MAINTENANCE" => ("Vận hành tòa nhà", "build"),
+        "FACILITY_WEEKEND" => ("Tiện ích", "weekend"),
+        "PRICING" => ("Ban quản lý", "campaign"),
+        "INVOICE" or "PAYMENT" or "FINANCE" => ("Tài chính", "receipt_long"),
+        _ => ("PropFlow", "notifications")
+    };
     private static bool IsComplaint(ResidentNotice? notice) => notice?.SourceType == "COMPLAINT";
     private static bool IsManagement(ResidentNotice? notice) => IsComplaint(notice) || notice?.SourceType is "PRICING" or "ASSET_STATUS" or "MAINTENANCE" or "UTILITY_CONSUMPTION";
     private static (string Path, string Label)? GetAction(ResidentNotice? notice)

@@ -23,7 +23,7 @@ public class Invoice
         DateOnly? dueDate = null,
         string? note = null,
         InvoiceType invoiceType = InvoiceType.SERVICE_FEE,
-        Guid? sourceServiceRequestId = null, int sourceServiceRequestRound = 0)
+        Guid? sourceServiceRequestId = null, int sourceServiceRequestRound = 0, Guid? sourceParkingPurchaseId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(invoiceNumber);
         ThrowIfEmpty(apartmentUnitId, nameof(apartmentUnitId));
@@ -37,6 +37,7 @@ public class Invoice
         if (sourceServiceRequestRound < 0) throw new ArgumentOutOfRangeException(nameof(sourceServiceRequestRound));
         SourceServiceRequestId = sourceServiceRequestId;
         SourceServiceRequestRound = sourceServiceRequestRound;
+        SourceParkingPurchaseId = sourceParkingPurchaseId;
         ApartmentUnitId = apartmentUnitId;
         BillingPeriodStart = billingPeriodStart;
         BillingPeriodEnd = billingPeriodEnd;
@@ -56,6 +57,7 @@ public class Invoice
     public InvoiceType? Type { get; private set; }
     public int SourceServiceRequestRound { get; private set; }
     public Guid? SourceServiceRequestId { get; private set; }
+    public Guid? SourceParkingPurchaseId { get; private set; }
     public Guid ApartmentUnitId { get; private set; }
     public DateOnly BillingPeriodStart { get; private set; }
     public DateOnly BillingPeriodEnd { get; private set; }

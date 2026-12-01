@@ -7,39 +7,169 @@
 @using PropFlow.Web.Client.Features.Finance.Services
 @using PropFlow.Web.Client.Features.Finance.Components
 @using PropFlow.Web.Client.Features.Resident.Portal.Components
-@using PropFlow.Web.Client.Shared.Feedback
 @inject FinanceCycleApi Api
 <PageTitle>Hóa đơn và phiếu thu của tôi — PropFlow</PageTitle>
-<section class="glass-panel resident-billing">
-    <h1>Hóa đơn và thanh toán</h1>
-    <p><a href="/resident/utilities">Xem biểu đồ và phân tích điện nước của tôi →</a></p>
-    <p>Chủ sở hữu chịu phí dịch vụ; chủ hộ thuê căn hộ chưa có chủ sở hữu chịu thêm tiền thuê theo cấu hình. Khoản thanh toán được ngân hàng đối soát hoặc kế toán xác nhận sẽ làm giảm dư nợ.</p>
-    <div class="billing-tabs pf-list-toolbar"><button class="@(filter == "ALL" ? "active" : null)" @onclick='() => filter = "ALL"'>Tất cả (@invoices.Length)</button><button class="@(filter == "UNPAID" ? "active" : null)" @onclick='() => filter = "UNPAID"'>Chưa thanh toán (@invoices.Count(x => x.Outstanding > 0))</button><button class="@(filter == "PENDING" ? "active" : null)" @onclick='() => filter = "PENDING"'>Chờ xác minh (@invoices.Count(HasPending))</button><button class="@(filter == "PAID" ? "active" : null)" @onclick='() => filter = "PAID"'>Đã thanh toán (@invoices.Count(x => x.Outstanding == 0))</button><PropFlowListRefresh OnRefresh="Load" Busy="@loading" /></div>
-    @if (error is not null) { <p role="alert">@error</p> }
-    @if (!loading && invoices.Length == 0 && error is null) { <p>Chưa có hóa đơn được gửi cho bạn.</p> }
-    @if (!loading && error is null && RequestedInvoiceId is { } invoiceId && invoices.All(i => i.Id != invoiceId))
+<div class="resident-billing">
+    <header class="glass-panel billing-heading">
+        <div class="billing-title">
+            <span class="billing-icon material-symbols-outlined" aria-hidden="true">receipt_long</span>
+            <h1>Hóa đơn và thanh toán</h1>
+        </div>
+        <a class="billing-utilities" href="/resident/utilities">
+            <span class="material-symbols-outlined" aria-hidden="true">bar_chart</span>
+            Phân tích điện nước
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_outward</span>
+        </a>
+    </header>
+
+    @if (loaded && error is null && invoices.Length > 0)
     {
-        <p role="status">Hóa đơn được liên kết không có trong danh sách của bạn.</p>
+        <section class="billing-overview" aria-label="Tổng quan hóa đơn">
+            <div class="glass-panel billing-metric balance">
+                <span class="billing-icon material-symbols-outlined" aria-hidden="true">account_balance_wallet</span>
+                <span class="billing-metric-label">Còn phải trả</span>
+                <strong>@Money(invoices.Sum(i => i.Outstanding))</strong>
+            </div>
+            <div class="glass-panel billing-metric collected">
+                <span class="billing-icon material-symbols-outlined" aria-hidden="true">check_circle</span>
+                <span class="billing-metric-label">Đã ghi nhận</span>
+                <strong>@Money(invoices.Sum(i => i.Paid))</strong>
+            </div>
+            <div class="glass-panel billing-metric pending">
+                <span class="billing-icon material-symbols-outlined" aria-hidden="true">schedule</span>
+                <span class="billing-metric-label">Chờ xác minh</span>
+                <strong>@invoices.Count(HasPending) <small>hóa đơn</small></strong>
+            </div>
+        </section>
     }
-    @foreach (var i in FilteredInvoices.OrderByDescending(i => i.Id == RequestedInvoiceId)) { <article @key="i.Id" class="glass-inner @(i.Id == RequestedInvoiceId ? "linked-invoice" : null)" id="@($"invoice-{i.Id}")">
-        @if (i.Id == RequestedInvoiceId) { <p class="invoice-status">Hóa đơn từ thông báo</p> }
-        <h2>@i.Number · Căn hộ @i.Apartment · @InvoiceTypeLabel(i.InvoiceType)</h2>
-        <p>Kỳ: @i.Period.ToString("MM/yyyy") · Hạn: @i.DueDate?.ToString("dd/MM/yyyy")</p>
-        <p class="invoice-status">@(i.Outstanding == 0 ? "Đã thanh toán" : HasPending(i) ? "Chờ kế toán xác minh" : "Chưa thanh toán")</p>
-        <p>Tổng: <strong>@PropFlowMoneyText.Format(i.Total) đ</strong> · Đã nhận: @PropFlowMoneyText.Format(i.Paid) đ · Còn nợ: <strong>@PropFlowMoneyText.Format(i.Outstanding) đ</strong></p>
-        <FinanceDocumentButton Path="@($"api/v1/resident/billing/invoices/{i.Id}/print")" Label="In hóa đơn" />
-        <FinanceDocumentButton Path="@($"api/v1/resident/billing/invoices/{i.Id}/print")" Label="Tải hóa đơn" Print="false" />
-        @if (i.Outstanding > 0 && !HasPending(i)) { <button type="button" @onclick="() => selected = i">Tôi đã thanh toán</button> }
-        @if (i.SourceServiceRequestId is { } requestId) { <a href="@($"/resident/service-requests/{requestId}")">Xem yêu cầu dịch vụ →</a> }
-        @if (i.Outstanding > 0) { <ResidentServiceRequestPaymentCard @key="i.Id" InvoiceId="i.Id" Completed="true" Changed="PaymentChanged" /> }
-        @foreach (var p in payments.Where(x => x.InvoiceId == i.Id)) { <div class="payment-row">
-            <p>@p.Number · @PropFlowMoneyText.Format(p.Amount) đ · @Status(p.Status)</p>
-            @if (p.Status == "CONFIRMED") { <FinanceDocumentButton Path="@($"api/v1/resident/billing/payments/{p.Id}/receipt")" Label="In phiếu xác nhận" /> <FinanceDocumentButton Path="@($"api/v1/resident/billing/payments/{p.Id}/receipt")" Label="Tải phiếu xác nhận" Print="false" /> }
-            @if (p.Status == "REJECTED") { <p>Lý do: @p.RejectionReason</p> }
-        </div> }
-    </article> }
-</section>
-<ResidentFinanceNotifications />
+
+    <div class="billing-columns">
+        <section class="glass-panel billing-invoices" aria-labelledby="resident-invoices-title" aria-busy="@(loading ? "true" : "false")">
+            <header class="billing-list-heading">
+                <h2 id="resident-invoices-title">Danh sách hóa đơn</h2>
+                <PropFlowListRefresh OnRefresh="Load" Busy="@loading" />
+            </header>
+
+            @if (error is not null)
+            {
+                <div class="billing-state billing-error" role="alert">
+                    <span class="billing-icon material-symbols-outlined" aria-hidden="true">error_outline</span>
+                    <div><strong>Chưa tải được hóa đơn</strong><p>@error</p></div>
+                    <button class="billing-action" type="button" @onclick="Load" disabled="@loading">Thử lại</button>
+                </div>
+            }
+            else if (!loaded)
+            {
+                <div class="billing-state" role="status">Đang tải hóa đơn…</div>
+            }
+            else
+            {
+                @if (RequestedInvoiceId is { } invoiceId && invoices.All(i => i.Id != invoiceId))
+                {
+                    <p class="billing-message" role="status">Hóa đơn được liên kết không có trong danh sách của bạn.</p>
+                }
+                @if (invoices.Length == 0)
+                {
+                    <div class="billing-state">
+                        <span class="billing-icon material-symbols-outlined" aria-hidden="true">receipt_long</span>
+                        <strong>Chưa có hóa đơn được gửi cho bạn</strong>
+                    </div>
+                }
+                else
+                {
+                    var visible = FilteredInvoices.OrderByDescending(i => i.Id == RequestedInvoiceId).ToArray();
+                    <div class="billing-tabs" role="group" aria-label="Lọc hóa đơn theo trạng thái">
+                        <button type="button" aria-pressed="@(filter == "ALL" ? "true" : "false")" @onclick='() => filter = "ALL"'>Tất cả <span>@invoices.Length</span></button>
+                        <button type="button" aria-pressed="@(filter == "UNPAID" ? "true" : "false")" @onclick='() => filter = "UNPAID"'>Còn phải trả <span>@invoices.Count(x => x.Outstanding > 0)</span></button>
+                        <button type="button" aria-pressed="@(filter == "PENDING" ? "true" : "false")" @onclick='() => filter = "PENDING"'>Chờ xác minh <span>@invoices.Count(HasPending)</span></button>
+                        <button type="button" aria-pressed="@(filter == "PAID" ? "true" : "false")" @onclick='() => filter = "PAID"'>Đã thanh toán <span>@invoices.Count(x => x.Outstanding == 0)</span></button>
+                    </div>
+                    @if (visible.Length == 0)
+                    {
+                        <div class="billing-state" role="status">Không có hóa đơn thuộc trạng thái này.</div>
+                    }
+                    <div class="billing-list">
+                        @foreach (var i in visible)
+                        {
+                            var hasPending = HasPending(i);
+                            var isPaid = i.Outstanding == 0;
+                            var isLinked = i.Id == RequestedInvoiceId;
+                            var invoicePayments = payments.Where(p => p.InvoiceId == i.Id).ToArray();
+                            <article @key="i.Id" class="billing-invoice @(isLinked ? "linked-invoice" : null)" id="@($"invoice-{i.Id}")">
+                                <header class="invoice-heading">
+                                    <div>
+                                        @if (isLinked) { <p class="invoice-link-label">Hóa đơn từ thông báo</p> }
+                                        <h3>@InvoiceTypeLabel(i.InvoiceType)</h3>
+                                        <p class="invoice-number">@i.Number</p>
+                                    </div>
+                                    <span class="invoice-status @(isPaid ? "paid" : hasPending ? "pending" : "unpaid")">
+                                        @(isPaid ? "Đã thanh toán" : hasPending ? "Chờ xác minh" : "Còn phải trả")
+                                    </span>
+                                </header>
+                                <ul class="invoice-meta">
+                                    <li>Căn hộ <strong>@i.Apartment</strong></li>
+                                    <li>Kỳ <strong>@i.Period.ToString("MM/yyyy")</strong></li>
+                                    @if (i.DueDate is { } due) { <li>Hạn <strong>@due.ToString("dd/MM/yyyy")</strong></li> }
+                                </ul>
+                                <dl class="invoice-amounts">
+                                    <div><dt>Tổng hóa đơn</dt><dd>@Money(i.Total)</dd></div>
+                                    <div><dt>Đã ghi nhận</dt><dd>@Money(i.Paid)</dd></div>
+                                    <div><dt>Còn phải trả</dt><dd>@Money(i.Outstanding)</dd></div>
+                                </dl>
+                                <div class="invoice-actions">
+                                    <FinanceDocumentButton Path="@($"api/v1/resident/billing/invoices/{i.Id}/print")" Label="In hóa đơn" />
+                                    <FinanceDocumentButton Path="@($"api/v1/resident/billing/invoices/{i.Id}/print")" Label="Tải hóa đơn" Print="false" />
+                                    @if (i.SourceServiceRequestId is { } requestId)
+                                    {
+                                        <a href="@($"/resident/service-requests/{requestId}")">Xem yêu cầu dịch vụ <span aria-hidden="true">↗</span></a>
+                                    }
+                                    @if (!isPaid && !hasPending)
+                                    {
+                                        <button class="billing-action report-transfer" type="button" @onclick="() => selected = i">Tôi đã thanh toán</button>
+                                    }
+                                </div>
+                                @if (i.Outstanding > 0)
+                                {
+                                    <details class="invoice-details" open="@isLinked">
+                                        <summary><span class="material-symbols-outlined" aria-hidden="true">qr_code</span>Thông tin chuyển khoản và mã QR</summary>
+                                        <ResidentServiceRequestPaymentCard InvoiceId="i.Id" Completed="true" Changed="PaymentChanged" />
+                                    </details>
+                                }
+                                @if (invoicePayments.Length > 0)
+                                {
+                                    <details class="invoice-details">
+                                        <summary><span class="material-symbols-outlined" aria-hidden="true">history</span>Lịch sử thanh toán (@invoicePayments.Length)</summary>
+                                        @foreach (var p in invoicePayments)
+                                        {
+                                            <div @key="p.Id" class="payment-row">
+                                                <div><strong>@Money(p.Amount)</strong><p>@p.Number</p></div>
+                                                <span class="payment-status">@Status(p.Status)</span>
+                                                @if (p.Status == "CONFIRMED")
+                                                {
+                                                    <div class="receipt-actions">
+                                                        <FinanceDocumentButton Path="@($"api/v1/resident/billing/payments/{p.Id}/receipt")" Label="In phiếu xác nhận" />
+                                                        <FinanceDocumentButton Path="@($"api/v1/resident/billing/payments/{p.Id}/receipt")" Label="Tải phiếu xác nhận" Print="false" />
+                                                    </div>
+                                                }
+                                                @if (p.Status == "REJECTED") { <p class="payment-reason">Lý do từ chối: @p.RejectionReason</p> }
+                                            </div>
+                                        }
+                                    </details>
+                                }
+                            </article>
+                        }
+                    </div>
+                }
+            }
+            <details class="billing-policy">
+                <summary>Quy định thanh toán</summary>
+                <p>Chủ sở hữu chịu phí dịch vụ. Chủ hộ thuê căn hộ chưa có chủ sở hữu chịu thêm tiền thuê theo cấu hình. Dư nợ giảm sau khi ngân hàng đối soát hoặc kế toán xác nhận khoản thanh toán.</p>
+            </details>
+        </section>
+
+        <ResidentFinanceNotifications />
+    </div>
+</div>
 <FinanceSettlementRefresh Refresh="Load" Busy="@(loading || selected is not null)" />
 @if (selected is not null) { <ResidentPaymentDialog @key="selected.Id" Invoice="selected" Saved="PaymentSubmitted" Closed="() => selected = null" /> }
 @code {
@@ -58,9 +188,14 @@
         var current = invoices.FirstOrDefault(x => x.Id == value.InvoiceId);
         if (!loading && current is not null && (current.Paid != value.ConfirmedPaidAmount || current.Outstanding != value.OutstandingAmount || HasPending(current) != (value.PaymentStatus == "PENDING"))) await Load();
     }
-    private async Task PaymentSubmitted() {
+    private async Task PaymentSubmitted()
+    {
         var operationFeedback = Toasts.BeginOperation(toastLifetime);
- selected = null; filter = "PENDING"; await Load(); operationFeedback.Publish(() => Toasts.Success("Đã gửi xác nhận thanh toán. Vui lòng chờ kế toán kiểm tra.")); }
+        selected = null;
+        filter = "PENDING";
+        await Load();
+        operationFeedback.Publish(() => Toasts.Success("Đã gửi xác nhận thanh toán. Vui lòng chờ kế toán kiểm tra."));
+    }
     protected override async Task OnParametersSetAsync()
     {
         if (loaded && openedInvoiceId == RequestedInvoiceId) return;
@@ -68,16 +203,36 @@
         if (openedInvoiceId.HasValue) filter = "ALL";
         if (!loaded || openedInvoiceId is { } id && invoices.All(i => i.Id != id)) await Load();
     }
-    private async Task Load() { loading = true; try {
-        var i = await Api.GetAsync<HouseholdInvoice[]>("api/v1/resident/billing/invoices");
-        var p = await Api.GetAsync<ResidentPayment[]>("api/v1/resident/billing/payments");
-        invoices = i.Data ?? []; payments = p.Data ?? []; error = i.IsSuccess && p.IsSuccess ? null : i.Message ?? p.Message;
-    } finally { loading = false; loaded = true; } }
+    private async Task Load()
+    {
+        if (loading) return;
+        loading = true;
+        try
+        {
+            var invoiceResult = await Api.GetAsync<HouseholdInvoice[]>("api/v1/resident/billing/invoices");
+            var paymentResult = await Api.GetAsync<ResidentPayment[]>("api/v1/resident/billing/payments");
+            if (!invoiceResult.IsSuccess || !paymentResult.IsSuccess)
+            {
+                error = invoiceResult.Message ?? paymentResult.Message ?? "Không thể tải dữ liệu thanh toán. Vui lòng thử lại.";
+                return;
+            }
+            invoices = invoiceResult.Data ?? [];
+            payments = paymentResult.Data ?? [];
+            error = null;
+        }
+        finally
+        {
+            loading = false;
+            loaded = true;
+        }
+    }
+    private static string Money(decimal value) => $"{PropFlowMoneyText.Format(value)} đ";
     private static string Status(string value) => value switch { "CONFIRMED" => "Đã xác nhận", "PENDING" => "Chờ xác minh", "REJECTED" => "Bị từ chối", _ => value };
     private static string InvoiceTypeLabel(string? value) => value switch
     {
         "MONTHLY_RENTAL" => "Tiền thuê tháng",
         "SERVICE_REQUEST" => "Yêu cầu dịch vụ",
+        "PARKING_PURCHASE" => "Mua ô đỗ xe",
         _ => "Phí dịch vụ"
     };
 }

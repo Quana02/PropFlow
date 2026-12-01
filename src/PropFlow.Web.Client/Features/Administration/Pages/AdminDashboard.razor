@@ -21,16 +21,16 @@
 
 @if (Tab == "overview")
 {
-    <section class="rbac-panel pf-list-panel pf-management-list"><header class="rbac-header pf-management-section-heading"><div class="rbac-title"><span class="section-icon">▦</span><div><h1>Tổng quan</h1><p>Chỉ số vận hành toàn hệ thống · chỉ đọc</p></div></div></header>
+    <section class="rbac-panel pf-list-panel pf-management-list"><header class="rbac-header pf-management-section-heading"><div class="rbac-title"><span class="section-icon material-symbols-outlined" aria-hidden="true">space_dashboard</span><div><h1>Tổng quan</h1><p>Căn hộ, cư dân và tình hình xử lý yêu cầu dịch vụ.</p></div></div></header>
     @if (overviewLoading) { <p class="empty-state">Đang tải chỉ số…</p> }
     else if (overviewError is not null) { <p class="empty-state" role="alert">@overviewError</p> }
     else if (overview is not null)
     {
         <div class="metrics-grid overview-metrics pf-management-metric-group" aria-label="Chỉ số toàn hệ thống">
-            <article class="metric-card metric-accounts"><span class="metric-icon">⌂</span><div class="metric-copy"><span>Tổng số căn hộ</span><strong>@overview.TotalApartments</strong></div></article>
-            <article class="metric-card metric-staff"><span class="metric-icon">◇</span><div class="metric-copy"><span>Căn hộ trống</span><strong>@overview.VacantApartments</strong></div></article>
-            <article class="metric-card metric-accounts"><span class="metric-icon">♙</span><div class="metric-copy"><span>Tổng số cư dân</span><strong>@overview.TotalResidents</strong></div></article>
-            <article class="metric-card metric-restricted"><span class="metric-icon">☷</span><div class="metric-copy"><span>Yêu cầu dịch vụ đang mở</span><strong>@overview.OpenServiceRequests</strong></div></article>
+            <article class="metric-card metric-accounts"><span class="metric-icon material-symbols-outlined" aria-hidden="true">apartment</span><div class="metric-copy"><span>Tổng số căn hộ</span><strong>@overview.TotalApartments</strong></div></article>
+            <article class="metric-card metric-staff"><span class="metric-icon material-symbols-outlined" aria-hidden="true">meeting_room</span><div class="metric-copy"><span>Căn hộ trống</span><strong>@overview.VacantApartments</strong></div></article>
+            <article class="metric-card metric-accounts"><span class="metric-icon material-symbols-outlined" aria-hidden="true">groups</span><div class="metric-copy"><span>Tổng số cư dân</span><strong>@overview.TotalResidents</strong></div></article>
+            <article class="metric-card metric-restricted"><span class="metric-icon material-symbols-outlined" aria-hidden="true">assignment</span><div class="metric-copy"><span>Yêu cầu dịch vụ đang mở</span><strong>@overview.OpenServiceRequests</strong></div></article>
         </div>
         <div class="overview-charts" aria-label="Biểu đồ vận hành toàn hệ thống">
             <ApartmentOccupancyChart Total="overview.TotalApartments" Occupied="overview.OccupiedApartments" Vacant="overview.VacantApartments" />
@@ -58,10 +58,10 @@ else if (Tab == "configuration")
 else
 {
     <section class="metrics-grid pf-management-metric-group" aria-label="Tóm tắt tài khoản nội bộ">
-        <article class="metric-card metric-accounts"><span class="metric-icon">♙</span><div class="metric-copy"><span>Tổng tài khoản</span><strong>@(summary?.Total.ToString() ?? "—")</strong></div></article>
-        <article class="metric-card metric-staff"><span class="metric-icon">●</span><div class="metric-copy"><span>Đang hoạt động</span><strong>@(summary?.Active.ToString() ?? "—")</strong></div></article>
-        <article class="metric-card metric-restricted"><span class="metric-icon">◇</span><div class="metric-copy"><span>Bị vô hiệu hóa</span><strong>@(summary?.Disabled.ToString() ?? "—")</strong></div></article>
-        <article class="metric-card metric-restricted"><span class="metric-icon">⌧</span><div class="metric-copy"><span>Đang bị khóa</span><strong>@(summary?.Locked.ToString() ?? "—")</strong></div></article>
+        <article class="metric-card metric-accounts"><span class="metric-icon material-symbols-outlined" aria-hidden="true">group</span><div class="metric-copy"><span>Tổng tài khoản</span><strong>@(summary?.Total.ToString() ?? "—")</strong></div></article>
+        <article class="metric-card metric-staff"><span class="metric-icon material-symbols-outlined" aria-hidden="true">verified_user</span><div class="metric-copy"><span>Đang hoạt động</span><strong>@(summary?.Active.ToString() ?? "—")</strong></div></article>
+        <article class="metric-card metric-restricted"><span class="metric-icon material-symbols-outlined" aria-hidden="true">person_off</span><div class="metric-copy"><span>Bị vô hiệu hóa</span><strong>@(summary?.Disabled.ToString() ?? "—")</strong></div></article>
+        <article class="metric-card metric-restricted"><span class="metric-icon material-symbols-outlined" aria-hidden="true">lock</span><div class="metric-copy"><span>Đang bị khóa</span><strong>@(summary?.Locked.ToString() ?? "—")</strong></div></article>
     </section>
     <section class="rbac-panel pf-list-panel pf-management-list"><header class="rbac-header pf-management-section-heading"><div class="rbac-title"><span class="section-icon">♙</span><div><div class="title-line"><h1>Tài khoản Ban quản lý</h1></div><p>Quản lý tài khoản nội bộ và vai trò của Ban quản lý.</p></div></div><div class="rbac-actions"><button type="button" @onclick="OpenRolesAsync"><span class="material-symbols-outlined" aria-hidden="true">policy</span> Vai trò &amp; quyền</button><button type="button" class="primary" @onclick="OpenCreate"><span class="material-symbols-outlined" aria-hidden="true">person_add</span> Tạo tài khoản</button></div></header>
     @if (error is not null) { <p class="empty-state">@error</p> }

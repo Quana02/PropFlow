@@ -4,5 +4,6 @@ public enum InvoiceType
 {
     SERVICE_FEE,
     MONTHLY_RENTAL,
-    SERVICE_REQUEST
+    SERVICE_REQUEST,
+    PARKING_PURCHASE
 }

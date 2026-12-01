@@ -54,3 +54,78 @@
 .remote-delete-danger:hover:not(:disabled){filter:brightness(1.08)}
 .remote-delete-danger:disabled{opacity:.55;cursor:not-allowed}
 :where(html[data-theme="dark"]) .remote-delete-danger{color:#2b0d0d}
+
+.remote-resident .remote-toolbar {
+    --remote-control-height: 2.65rem;
+    display: grid;
+    grid-template-columns: minmax(10rem, 1.4fr) repeat(2, minmax(7.5rem, .75fr)) minmax(9rem, .95fr) auto auto auto;
+    gap: .55rem;
+    padding: .8rem;
+    border: 1px solid var(--pf-line);
+    border-radius: .85rem;
+    background: var(--pf-list-heading);
+}
+
+.remote-resident .remote-toolbar-controls { display: contents; }
+.remote-resident .remote-toolbar-deadlines { display: grid; grid-column: span 2; grid-template-columns: 1fr 1fr; min-width: 0; }
+.remote-resident .remote-date-filter { width: auto; min-width: 0; font-size: .72rem; }
+.remote-resident .remote-search { max-width: none; min-width: 0; }
+.remote-resident .remote-search .material-symbols-outlined { flex: none; font-size: 1.1rem; }
+.remote-resident .remote-filter-select { min-width: 0; }
+.remote-resident .remote-filter-date-error { grid-column: 1 / -1; }
+.remote-resident :is(.remote-search, .remote-filter-submit, .remote-filter-clear) { min-height: var(--remote-control-height); background: var(--pf-menu-surface); }
+.remote-resident ::deep :is(.pf-select__trigger, .pf-list-refresh) { min-height: var(--remote-control-height); }
+.remote-resident .remote-filter-submit { justify-content: center; border-color: transparent; background: var(--pf-action-bg); color: var(--pf-action-text); font-weight: 670; }
+.remote-resident .remote-filter-submit:hover { background: var(--pf-action-hover-bg); }
+.remote-resident .remote-filter-clear:disabled { opacity: .55; }
+.remote-resident .remote-status-filters { padding: .75rem 0 0; border: 0; }
+.remote-resident .remote-status-filter { background: var(--pf-menu-surface); color: var(--pf-muted); padding-inline: .8rem; font-weight: 650; }
+.remote-resident .remote-status-filter:hover { border-color: var(--pf-accent); }
+.remote-resident .remote-status-filter.is-active { background: var(--records-tint); color: var(--pf-info); box-shadow: none; }
+
+.remote-resident-status {
+    --status-ink: var(--pf-muted);
+    padding: .15rem .5rem;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--status-ink) 12%, var(--pf-menu-surface));
+    color: var(--status-ink);
+    font-size: .72rem;
+    font-weight: 680;
+}
+.remote-resident-status[data-tone="resident"] { --status-ink: var(--pf-warning); }
+.remote-resident-status[data-tone="completed"] { --status-ink: var(--pf-success); }
+.remote-resident-status[data-tone="rejected"] { --status-ink: var(--pf-danger); }
+
+@media (max-width: 58rem) {
+    .remote-resident .remote-toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+    .remote-resident :is(.remote-search, .remote-toolbar-deadlines, .remote-filter-select) { grid-column: 1 / -1; }
+}
+
+@media (max-width: 24rem) {
+    .remote-resident .remote-filter-submit .material-symbols-outlined { display: none; }
+}
+
+.remote-contracts-page .remote-filter-submit {
+    border-color: transparent;
+    background: var(--pf-action-bg);
+    color: var(--pf-action-text);
+    font-weight: 670;
+}
+.remote-contracts-page .remote-filter-submit:hover { background: var(--pf-action-hover-bg); }
+.remote-contracts-page .remote-contract-code { color: var(--pf-info); }
+
+.remote-contracts-page :is(.remote-status-filter, .remote-status) {
+    --remote-tone: var(--pf-muted);
+    border-color: color-mix(in srgb, var(--remote-tone) 24%, var(--pf-line));
+    background: color-mix(in srgb, var(--remote-tone) 10%, var(--pf-menu-surface));
+    color: var(--remote-tone);
+}
+.remote-contracts-page :is(.remote-status-filter, .remote-status)[data-tone="all"],
+.remote-contracts-page :is(.remote-status-filter, .remote-status)[data-tone="draft"] { --remote-tone: var(--pf-info); }
+.remote-contracts-page :is(.remote-status-filter, .remote-status)[data-tone="investor"],
+.remote-contracts-page :is(.remote-status-filter, .remote-status)[data-tone="resident"] { --remote-tone: var(--pf-warning); }
+.remote-contracts-page :is(.remote-status-filter, .remote-status)[data-tone="investor-signed"],
+.remote-contracts-page :is(.remote-status-filter, .remote-status)[data-tone="expired"] { --remote-tone: var(--pf-violet); }
+.remote-contracts-page :is(.remote-status-filter, .remote-status)[data-tone="completed"] { --remote-tone: var(--pf-success); }
+.remote-contracts-page :is(.remote-status-filter, .remote-status)[data-tone="rejected"] { --remote-tone: var(--pf-danger); }
+.remote-contracts-page .remote-status-filter.is-active { border-color: currentColor; }

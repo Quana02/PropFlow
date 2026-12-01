@@ -1,57 +1,550 @@
 @page "/operations/facility-guides"
-@attribute [Authorize(Roles="MANAGER",Policy="property-assets.view")]
+@attribute [Authorize(Roles = "MANAGER", Policy = "property-assets.view")]
 @layout PropFlow.Web.Client.Layout.MainLayout
+@using System.Globalization
 @using PropFlow.Modules.PropertyAssets.Contracts
 @using GuideManagementData = PropFlow.Modules.PropertyAssets.Contracts.FacilityGuidesManagement
 @using PropFlow.Web.Client.Features.Facility.Services
+@using PropFlow.Web.Client.Shared.Feedback
+@using PropFlow.Web.Client.Shared.Management
 @inject FacilityRecommendationsApi Api
 @implements IDisposable
+
 <PageTitle>Hồ sơ tiện ích — PropFlow</PageTitle>
-<main class="facility-guides">
-    <header><small>TIỆN ÍCH THÔNG MINH</small><h1>Hồ sơ tiện ích cho cư dân</h1><p>Cung cấp thông tin thật để AI gợi ý theo nhu cầu: khu vực phù hợp, lịch hoạt động và người phụ trách.</p></header>
-    @if(error is not null){<p class="guide-feedback" role="alert">@error</p>}
-    @if(message is not null){<p class="guide-feedback" role="status">@message</p>}
-    @if(loading){<p role="status">Đang tải hồ sơ tiện ích…</p>}
-    @if(data is not null)
+
+<section class="facility-guides" aria-label="Hồ sơ tiện ích cho cư dân">
+    <ManagementPageHeader Icon="holiday_village" Title="Hồ sơ tiện ích cho cư dân"
+                          Description="Quản lý thông tin tiện ích để cư dân và trợ lý AI tra cứu.">
+        <Actions>
+            <a class="pf-management-secondary" href="/facilities">
+                <span class="material-symbols-outlined" aria-hidden="true">domain</span>
+                Danh mục cơ sở
+            </a>
+        </Actions>
+    </ManagementPageHeader>
+
+    @if (loadError is not null)
     {
-        <section class="guide-panel"><label>Chọn cơ sở vật chất<PropFlowSelect Id="guide-facility" AriaLabel="Chọn cơ sở vật chất" Value="@selectedId.ToString()" ValueChanged="SelectFacility" Options="@FacilityOptions" Disabled="@(busy||loading||data.Facilities.Length==0)" /></label>@if(data.Facilities.Length==0){<p>Tạo hồ bơi, khu vui chơi hoặc tiện ích có thật tại mục Cơ sở vật chất trước.</p>}</section>
-        @if(selected is not null)
-        {
-            <form class="guide-panel" @onsubmit="Save" @onsubmit:preventDefault>
-                <header><h2>@selected.Name</h2><span>@(selected.Status=="ACTIVE"?"Đang hoạt động":"Hiện không hoạt động")</span></header>
-                <label>Mô tả hoạt động, nhu cầu mà tiện ích đáp ứng<textarea @bind="description" maxlength="2000" required rows="4" disabled="@busy" placeholder="Ví dụ: Khu vui chơi trong nhà có trò chơi vận động nhẹ và góc đọc sách, phù hợp gia đình có trẻ nhỏ."></textarea></label>
-                <div class="guide-fields"><label>Đối tượng phù hợp<PropFlowSelect Id="guide-audience" AriaLabel="Đối tượng phù hợp" @bind-Value="audience" Options="@AudienceOptions" Disabled="@busy" /></label><label>Độ tuổi tối thiểu (nếu có)<input type="number" @bind="minimumAge" min="0" max="120" disabled="@busy" /></label><label>Độ tuổi tối đa (nếu có)<input type="number" @bind="maximumAge" min="0" max="120" disabled="@busy" /></label></div>
-                <label>Điều kiện dành cho trẻ em<PropFlowSelect Id="guide-child-policy" AriaLabel="Điều kiện dành cho trẻ em" @bind-Value="childPolicy" Options="@ChildPolicyOptions" Disabled="@busy" /></label>
-                @if(childPolicy=="SUPERVISED_CONTACT_REQUIRED"){<label>Thông tin chương trình có giám sát<textarea @bind="supervisionNote" maxlength="1000" rows="3" required disabled="@busy" placeholder="Mô tả chương trình, lịch riêng, điều kiện tiếp nhận và cách xác nhận với người phụ trách."></textarea></label>}
-                <div class="guide-fields"><label>Người phụ trách<PropFlowSelect Id="guide-responsible" AriaLabel="Người phụ trách" Value="@responsibleId.ToString()" ValueChanged="SelectResponsible" Options="@StaffOptions" Disabled="@busy" /></label><label>Đầu mối liên hệ công việc<input @bind="contactDetails" maxlength="300" disabled="@busy" placeholder="Quầy lễ tân tầng…, số máy nội bộ/hotline công việc…" /></label></div>
-                <p class="guide-hint">Tên người phụ trách và đầu mối này sẽ hiển thị cho cư dân.</p>
-                <fieldset disabled="@busy"><legend>Giờ mở và đóng cửa</legend>@foreach(var day in hours){<div class="guide-hour"><label><input type="checkbox" @bind="day.Enabled" /> @FacilityRecommendationsApi.Weekday(day.Day)</label><input aria-label="@($"Giờ mở {FacilityRecommendationsApi.Weekday(day.Day)}")" type="time" value="@day.Start" @onchange='args=>day.Start=args.Value?.ToString()??""' disabled="@(!day.Enabled)" required="@day.Enabled" /><span>đến</span><input aria-label="@($"Giờ đóng {FacilityRecommendationsApi.Weekday(day.Day)}")" type="time" value="@day.End" @onchange='args=>day.End=args.Value?.ToString()??""' disabled="@(!day.Enabled)" required="@day.Enabled" /></div>}</fieldset>
-                <fieldset disabled="@busy"><legend>Ngày đóng cửa ngoại lệ</legend><div class="guide-inline"><input aria-label="Ngày đóng cửa" type="date" @bind="closedDate" /><button type="button" @onclick="AddClosed">Thêm ngày</button></div><div class="guide-tags">@foreach(var day in closedDates.Order()){<button type="button" @onclick="()=>closedDates.Remove(day)">@day.ToString("dd/MM/yyyy") ×</button>}</div></fieldset>
-                <label>Nội quy, điều kiện sử dụng<textarea @bind="rules" maxlength="4000" rows="4" disabled="@busy"></textarea></label>
-                <label class="guide-check"><input type="checkbox" @bind="published" disabled="@busy" /> Xuất bản cho cư dân và AI tra cứu</label>
-                <button type="submit" class="primary" disabled="@busy">@(busy?"Đang lưu…":"Lưu hồ sơ tiện ích")</button>
+        <div class="guide-notice is-error" role="alert">
+            <span class="material-symbols-outlined" aria-hidden="true">error</span>
+            <span>@loadError</span>
+            <button class="guide-secondary" type="button" @onclick="Load" disabled="@(loading || busy)">Tải lại</button>
+        </div>
+    }
+
+    @if (loading && data is null)
+    {
+        <p class="guide-empty" role="status">Đang tải hồ sơ tiện ích…</p>
+    }
+    else if (data is { Facilities.Length: 0 })
+    {
+        <div class="guide-empty">
+            <span class="material-symbols-outlined" aria-hidden="true">domain_add</span>
+            <h2>Chưa có cơ sở vật chất</h2>
+            <p>Thêm cơ sở để bắt đầu tạo hồ sơ tiện ích cho cư dân.</p>
+            <a class="pf-management-primary" href="/facilities">Mở danh mục cơ sở</a>
+        </div>
+    }
+    else if (data is not null && selected is not null)
+    {
+        var matches = FilteredFacilities;
+        var editingLocked = busy || loading;
+        <div class="guide-workspace">
+            <aside class="guide-library" aria-labelledby="guide-list-title">
+                <div class="guide-library-heading">
+                    <h2 id="guide-list-title">Tiện ích</h2>
+                    <span>@data.Facilities.Length cơ sở</span>
+                </div>
+                <label class="guide-search" for="guide-search">
+                    <span class="material-symbols-outlined" aria-hidden="true">search</span>
+                    <input id="guide-search" type="search" aria-label="Tìm tên hoặc địa điểm tiện ích"
+                           placeholder="Tìm tên hoặc địa điểm" @bind="search" @bind:event="oninput" />
+                </label>
+
+                @if (matches.Length == 0)
+                {
+                    <p class="guide-no-results" role="status">Không tìm thấy tiện ích phù hợp.</p>
+                }
+                else
+                {
+                    <ul class="guide-list">
+                        @foreach (var facility in matches)
+                        {
+                            var current = facility.FacilityId == selectedId;
+                            <li @key="facility.FacilityId">
+                                <button type="button" class="guide-list-item @(current ? "is-selected" : null)"
+                                        aria-current="@(current ? "true" : null)" disabled="@(busy || loading)"
+                                        @onclick="() => ChooseFacility(facility.FacilityId)">
+                                    <span class="guide-list-name">@facility.Name</span>
+                                    @if (!string.IsNullOrWhiteSpace(facility.Location))
+                                    {
+                                        <span class="guide-list-location">@facility.Location</span>
+                                    }
+                                    <span class="guide-badge @(facility.Published ? "is-positive" : null)">
+                                        @(facility.Published ? "Đã xuất bản" : "Bản nháp")
+                                    </span>
+                                    <span class="guide-list-arrow material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+            </aside>
+
+            <form @key="selectedId" class="guide-editor" aria-labelledby="guide-editor-title"
+                  aria-busy="@(busy || loading)" @onsubmit="Save" @onsubmit:preventDefault>
+                <header class="guide-editor-header">
+                    <div class="guide-editor-title">
+                        <span class="guide-icon material-symbols-outlined" aria-hidden="true">assignment</span>
+                        <div>
+                            <h2 id="guide-editor-title">@selected.Name</h2>
+                            @if (!string.IsNullOrWhiteSpace(selected.Location))
+                            {
+                                <p><span class="material-symbols-outlined" aria-hidden="true">location_on</span>@selected.Location</p>
+                            }
+                        </div>
+                    </div>
+                    <span class="guide-badge @(selected.Status == "ACTIVE" ? "is-positive" : null)">
+                        @(selected.Status == "ACTIVE" ? "Đang hoạt động" : "Hiện không hoạt động")
+                    </span>
+                </header>
+
+                <div class="guide-columns">
+                    <div class="guide-stack">
+                        <section class="guide-section" aria-labelledby="guide-details-title">
+                            <h3 id="guide-details-title">
+                                <span class="guide-icon material-symbols-outlined" aria-hidden="true">notes</span>
+                                Nội dung và đối tượng
+                            </h3>
+                            <label>
+                                <span>Mô tả hoạt động <small>(bắt buộc)</small></span>
+                                <textarea @bind="description" @bind:event="oninput" @bind:after="MarkEdited" maxlength="2000" rows="4" required disabled="@editingLocked"
+                                          placeholder="Ví dụ: Khu vui chơi trong nhà có góc đọc sách và trò chơi vận động cho trẻ nhỏ."></textarea>
+                            </label>
+                            <div class="guide-field">
+                                <label for="guide-audience">Đối tượng phù hợp</label>
+                                <PropFlowSelect Id="guide-audience" AriaLabel="Đối tượng phù hợp" @bind-Value="audience"
+                                                @bind-Value:after="MarkEdited" Options="@AudienceOptions" Disabled="@editingLocked" />
+                            </div>
+                            <div class="guide-age-fields">
+                                <label>
+                                    <span>Tuổi tối thiểu <small>(nếu có)</small></span>
+                                    <input type="number" @bind="minimumAge" @bind:after="MarkEdited" min="0" max="120" disabled="@editingLocked" />
+                                </label>
+                                <label>
+                                    <span>Tuổi tối đa <small>(nếu có)</small></span>
+                                    <input type="number" @bind="maximumAge" @bind:after="MarkEdited" min="0" max="120" disabled="@editingLocked" />
+                                </label>
+                            </div>
+                        </section>
+
+                        <section class="guide-section" aria-labelledby="guide-rules-title">
+                            <h3 id="guide-rules-title">
+                                <span class="guide-icon material-symbols-outlined" aria-hidden="true">rule</span>
+                                Điều kiện sử dụng
+                            </h3>
+                            <div class="guide-field">
+                                <label for="guide-child-policy">Điều kiện dành cho trẻ em</label>
+                                <PropFlowSelect Id="guide-child-policy" AriaLabel="Điều kiện dành cho trẻ em"
+                                                @bind-Value="childPolicy" @bind-Value:after="MarkEdited"
+                                                Options="@ChildPolicyOptions" Disabled="@editingLocked" />
+                            </div>
+                            @if (childPolicy == "SUPERVISED_CONTACT_REQUIRED")
+                            {
+                                <label>
+                                    <span>Thông tin chương trình có giám sát <small>(bắt buộc)</small></span>
+                                    <textarea @bind="supervisionNote" @bind:event="oninput" @bind:after="MarkEdited" maxlength="1000" rows="3"
+                                              required disabled="@editingLocked" placeholder="Ghi lịch riêng, điều kiện tiếp nhận và cách liên hệ xác nhận."></textarea>
+                                </label>
+                            }
+                            <label>
+                                Nội quy
+                                <textarea @bind="rules" @bind:event="oninput" @bind:after="MarkEdited" maxlength="4000" rows="3" disabled="@editingLocked"></textarea>
+                            </label>
+                        </section>
+
+                        <section class="guide-section" aria-labelledby="guide-contact-title">
+                            <h3 id="guide-contact-title">
+                                <span class="guide-icon material-symbols-outlined" aria-hidden="true">contact_phone</span>
+                                Người phụ trách
+                            </h3>
+                            <div class="guide-field">
+                                <label for="guide-responsible">Nhân viên phụ trách</label>
+                                <PropFlowSelect Id="guide-responsible" AriaLabel="Nhân viên phụ trách" Searchable
+                                                Value="@responsibleId.ToString()" ValueChanged="SelectResponsible"
+                                                Options="@StaffOptions" Disabled="@editingLocked" />
+                            </div>
+                            <label>
+                                Đầu mối liên hệ công việc
+                                <input @bind="contactDetails" @bind:event="oninput" @bind:after="MarkEdited" maxlength="300"
+                                       disabled="@editingLocked" placeholder="Số máy nội bộ, hotline hoặc quầy lễ tân" />
+                            </label>
+                            <p class="guide-hint">Cư dân xem được tên người phụ trách và đầu mối liên hệ khi hồ sơ được xuất bản.</p>
+                        </section>
+                    </div>
+
+                    <div class="guide-stack">
+                        <section class="guide-section" aria-labelledby="guide-hours-title">
+                            <h3 id="guide-hours-title">
+                                <span class="guide-icon material-symbols-outlined" aria-hidden="true">schedule</span>
+                                Giờ mở và đóng cửa
+                            </h3>
+                            <p class="guide-hint">Chọn các ngày mở cửa và nhập giờ theo từng thứ.</p>
+                            <fieldset class="guide-hours" aria-label="Lịch mở cửa hằng tuần" disabled="@editingLocked">
+                                @foreach (var day in hours)
+                                {
+                                    var dayLabel = FacilityRecommendationsApi.Weekday(day.Day);
+                                    <div class="guide-hour @(day.Enabled ? null : "is-closed")">
+                                        <label class="guide-weekday">
+                                            <input type="checkbox" @bind="day.Enabled" @bind:after="MarkEdited" />
+                                            @dayLabel
+                                        </label>
+                                        @if (day.Enabled)
+                                        {
+                                            <div class="guide-time-range">
+                                                <input aria-label="@($"Giờ mở {dayLabel}")" type="time" value="@day.Start"
+                                                       @onchange="args => SetHour(day, args.Value, opening: true)" required />
+                                                <span aria-hidden="true">–</span>
+                                                <input aria-label="@($"Giờ đóng {dayLabel}")" type="time" value="@day.End"
+                                                       @onchange="args => SetHour(day, args.Value, opening: false)" required />
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="guide-closed-label">Đóng cửa</span>
+                                        }
+                                    </div>
+                                }
+                            </fieldset>
+                        </section>
+
+                        <section class="guide-section" aria-labelledby="guide-closures-title">
+                            <h3 id="guide-closures-title">
+                                <span class="guide-icon material-symbols-outlined" aria-hidden="true">event_busy</span>
+                                Ngày đóng cửa ngoại lệ
+                            </h3>
+                            <label for="guide-closed-date">Ngày đóng cửa</label>
+                            <div class="guide-date-controls">
+                                <input id="guide-closed-date" type="date" @bind="closedDate" disabled="@editingLocked"
+                                       @bind:after="() => dateError = null" />
+                                <button class="guide-secondary" type="button" @onclick="AddClosed" disabled="@(editingLocked || closedDate is null)">
+                                    <span class="material-symbols-outlined" aria-hidden="true">add</span> Thêm ngày
+                                </button>
+                            </div>
+                            @if (dateError is not null)
+                            {
+                                <p class="guide-error-text" role="alert">@dateError</p>
+                            }
+                            @if (closedDates.Count == 0)
+                            {
+                                <p class="guide-hint">Chưa có ngày ngoại lệ.</p>
+                            }
+                            else
+                            {
+                                <ul class="guide-dates">
+                                    @foreach (var day in closedDates.Order())
+                                    {
+                                        <li @key="day">
+                                            <time datetime="@day.ToString("yyyy-MM-dd")">@day.ToString("dd/MM/yyyy")</time>
+                                            <button type="button" aria-label="@($"Xóa ngày {day:dd/MM/yyyy}")"
+                                                    disabled="@editingLocked" @onclick="() => RemoveClosed(day)">
+                                                <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                                            </button>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </section>
+                    </div>
+                </div>
+
+                <footer class="guide-save-panel">
+                    <div class="guide-save-controls">
+                        <label class="guide-publish">
+                            <input type="checkbox" @bind="published" @bind:after="MarkEdited"
+                                   disabled="@(editingLocked || (selected.Status != "ACTIVE" && !published))" />
+                            <span>
+                                <strong>Hiển thị cho cư dân và AI</strong>
+                                <small>@(selected.Status == "ACTIVE"
+                                    ? "Để xuất bản, cần có lịch mở cửa, người phụ trách và đầu mối liên hệ."
+                                    : "Chỉ cơ sở đang hoạt động mới có thể xuất bản.")</small>
+                            </span>
+                        </label>
+                        <button type="submit" class="pf-management-primary" disabled="@(editingLocked || loadError is not null)">
+                            <span class="material-symbols-outlined" aria-hidden="true">save</span>@SaveLabel
+                        </button>
+                    </div>
+                    @if (error is not null)
+                    {
+                        <p class="guide-error-text" role="alert">@error</p>
+                    }
+                    @if (message is not null)
+                    {
+                        <p class="guide-success-text" role="status">@message</p>
+                    }
+                </footer>
             </form>
+        </div>
+    }
+
+    @if (pendingFacilityId is not null)
+    {
+        <PropFlowConfirmationDialog Title="Bỏ thay đổi chưa lưu?"
+                                    Message="Hồ sơ hiện tại có thay đổi chưa lưu. Chuyển tiện ích sẽ bỏ các thay đổi này."
+                                    Tone="DialogTone.Decision" CancelText="Tiếp tục chỉnh sửa" ConfirmText="Chuyển tiện ích"
+                                    OnCancel="() => pendingFacilityId = null" OnConfirm="ConfirmFacilityChange" />
+    }
+</section>
+
+@code {
+    private static readonly PropFlowSelectOption[] AudienceOptions =
+    [
+        new("GENERAL", "Cư dân nói chung"), new("CHILDREN", "Trẻ em"), new("FAMILY", "Gia đình"), new("ADULTS", "Người lớn")
+    ];
+
+    private static readonly PropFlowSelectOption[] ChildPolicyOptions =
+    [
+        new("GUARDIAN_REQUIRED", "Phải có phụ huynh hoặc người giám hộ đi cùng"),
+        new("SUPERVISED_CONTACT_REQUIRED", "Có giám sát, cần liên hệ xác nhận tiếp nhận"),
+        new("NOT_FOR_CHILDREN", "Không dành cho trẻ em")
+    ];
+
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly List<HourEdit> hours = Enumerable.Range(1, 7).Select(day => new HourEdit(day % 7)).ToList();
+    private readonly HashSet<DateOnly> closedDates = [];
+
+    private GuideManagementData? data;
+    private FacilityGuideView? selected;
+    private Guid selectedId, responsibleId;
+    private Guid? pendingFacilityId;
+    private string search = "", description = "", audience = "GENERAL", childPolicy = "GUARDIAN_REQUIRED";
+    private string supervisionNote = "", contactDetails = "", rules = "";
+    private int? minimumAge, maximumAge;
+    private DateOnly? closedDate;
+    private bool published, loading, busy, disposed, hasEdits;
+    private string? error, message, loadError, dateError;
+
+    private IReadOnlyList<PropFlowSelectOption> StaffOptions =>
+        [new(Guid.Empty.ToString(), "Chọn nhân viên"), ..(data?.Staff.Select(person => new PropFlowSelectOption(person.Id.ToString(), person.Name)) ?? [])];
+
+    private FacilityGuideView[] FilteredFacilities
+    {
+        get
+        {
+            var facilities = data?.Facilities ?? [];
+            var query = search.Trim();
+            var compare = CultureInfo.CurrentCulture.CompareInfo;
+            return query.Length == 0 ? facilities : facilities.Where(facility =>
+                compare.IndexOf(facility.Name, query, SearchOptions) >= 0 ||
+                (facility.Location is { } location && compare.IndexOf(location, query, SearchOptions) >= 0)).ToArray();
         }
     }
-    else if(!loading){<button type="button" @onclick="Load">Thử tải lại</button>}
-</main>
-@code{
-    private IReadOnlyList<PropFlowSelectOption> FacilityOptions => [new(Guid.Empty.ToString(), "Chọn tiện ích"), ..(data?.Facilities.Select(item => new PropFlowSelectOption(item.FacilityId.ToString(), $"{item.Name} · {(item.Published ? "Đã xuất bản" : "Bản nháp")}")) ?? [])];
-    private IReadOnlyList<PropFlowSelectOption> StaffOptions => [new(Guid.Empty.ToString(), "Chọn Staff phụ trách"), ..(data?.Staff.Select(person => new PropFlowSelectOption(person.Id.ToString(), person.Name)) ?? [])];
-    private static readonly PropFlowSelectOption[] AudienceOptions = [new("GENERAL", "Cư dân nói chung"), new("CHILDREN", "Trẻ em"), new("FAMILY", "Gia đình"), new("ADULTS", "Người lớn")];
-    private static readonly PropFlowSelectOption[] ChildPolicyOptions = [new("GUARDIAN_REQUIRED", "Phải có phụ huynh/người giám hộ đi cùng"), new("SUPERVISED_CONTACT_REQUIRED", "Có hoạt động giám sát, cần liên hệ xác nhận tiếp nhận"), new("NOT_FOR_CHILDREN", "Không dành cho trẻ em")];
-    private void SelectFacility(string value) { if (Guid.TryParse(value, out var id)) { selectedId=id; Select(); } }
-    private void SelectResponsible(string value) { if (Guid.TryParse(value, out var id)) responsibleId=id; }
-    private GuideManagementData? data;private FacilityGuideView? selected;private Guid selectedId,responsibleId;
-    private string description="",audience="GENERAL",childPolicy="GUARDIAN_REQUIRED",supervisionNote="",contactDetails="",rules="";
-    private int? minimumAge,maximumAge;private bool published,loading,busy,disposed;private string? error,message;private DateOnly closedDate;
-    private readonly List<HourEdit> hours=Enumerable.Range(0,7).Select(day=>new HourEdit{Day=day}).ToList();private readonly HashSet<DateOnly> closedDates=[];
-    private readonly CancellationTokenSource lifetime=new();
-    protected override Task OnInitializedAsync()=>Load();
-    private async Task Load(){loading=true;error=null;try{var result=await Api.ManagementAsync(lifetime.Token);if(disposed)return;if(!result.IsSuccess||result.Data is null){error=result.Message;return;}data=result.Data;closedDate=data.Today;if(!data.Facilities.Any(x=>x.FacilityId==selectedId))selectedId=data.Facilities.FirstOrDefault()?.FacilityId??Guid.Empty;Select();}catch(OperationCanceledException)when(lifetime.IsCancellationRequested){}finally{if(!disposed)loading=false;}}
-    private void Select(){selected=data?.Facilities.SingleOrDefault(x=>x.FacilityId==selectedId);if(selected is null)return;description=selected.Description;audience=selected.Audience;minimumAge=selected.MinimumAge;maximumAge=selected.MaximumAge;childPolicy=selected.ChildPolicy;supervisionNote=selected.SupervisionNote;contactDetails=selected.ContactDetails;responsibleId=selected.ResponsibleStaffId??Guid.Empty;rules=selected.Rules;published=selected.Published;closedDates.Clear();closedDates.UnionWith(selected.ClosedDates);foreach(var day in hours){var item=selected.Hours.SingleOrDefault(x=>x.DayOfWeek==day.Day);day.Enabled=item is not null;day.Start=item?.OpensAt.ToString("HH:mm")??"";day.End=item?.ClosesAt.ToString("HH:mm")??"";}}
-    private void AddClosed(){if(closedDates.Count<120)closedDates.Add(closedDate);else error="Tối đa một trăm hai mươi ngày ngoại lệ.";}
-    private async Task Save(){if(busy||selected is null)return;var openings=new List<FacilityOpening>();foreach(var day in hours.Where(x=>x.Enabled)){if(!TimeOnly.TryParseExact(day.Start,"HH:mm",out var start)||!TimeOnly.TryParseExact(day.End,"HH:mm",out var end)){error="Nhập đủ giờ mở và đóng cửa cho các thứ đã chọn.";return;}openings.Add(new(day.Day,start,end));}busy=true;error=message=null;try{var result=await Api.SaveAsync(selectedId,new(published,description,audience,minimumAge,maximumAge,childPolicy,childPolicy=="SUPERVISED_CONTACT_REQUIRED"?supervisionNote:"",rules,openings.ToArray(),closedDates.ToArray(),responsibleId==Guid.Empty?null:responsibleId,contactDetails,selected.Token==Guid.Empty?null:selected.Token),lifetime.Token);if(disposed)return;if(result.IsSuccess){await Load();message=error is null?"Đã lưu hồ sơ tiện ích.":null;}else{error=result.Message;if(result.StatusCode==409){var detail=error;await Load();error=detail;}}}catch(OperationCanceledException)when(lifetime.IsCancellationRequested){}finally{if(!disposed)busy=false;}}
-    private sealed class HourEdit{public int Day;public bool Enabled;public string Start="",End="";}
-    public void Dispose(){disposed=true;lifetime.Cancel();lifetime.Dispose();}
+
+    private const CompareOptions SearchOptions = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace;
+
+    private string SaveLabel => busy ? "Đang lưu…" : published == selected?.Published ? "Lưu thay đổi"
+        : published ? "Lưu và xuất bản" : "Lưu và thu hồi";
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        loading = true;
+        loadError = null;
+        try
+        {
+            var result = await Api.ManagementAsync(lifetime.Token);
+            if (disposed) return;
+            if (!result.IsSuccess || result.Data is null)
+            {
+                loadError = result.Message ?? "Chưa tải được hồ sơ tiện ích.";
+                return;
+            }
+
+            data = result.Data;
+            if (!data.Facilities.Any(item => item.FacilityId == selectedId))
+                selectedId = data.Facilities.FirstOrDefault()?.FacilityId ?? Guid.Empty;
+            Select();
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally
+        {
+            if (!disposed) loading = false;
+        }
+    }
+
+    private void ChooseFacility(Guid id)
+    {
+        if (id == selectedId || busy || loading) return;
+        if (hasEdits)
+        {
+            pendingFacilityId = id;
+            return;
+        }
+        OpenFacility(id);
+    }
+
+    private void ConfirmFacilityChange()
+    {
+        if (pendingFacilityId is not Guid id) return;
+        pendingFacilityId = null;
+        OpenFacility(id);
+    }
+
+    private void OpenFacility(Guid id)
+    {
+        selectedId = id;
+        error = message = null;
+        Select();
+    }
+
+    private void Select()
+    {
+        selected = data?.Facilities.SingleOrDefault(item => item.FacilityId == selectedId);
+        if (selected is null) return;
+
+        description = selected.Description;
+        audience = selected.Audience;
+        minimumAge = selected.MinimumAge;
+        maximumAge = selected.MaximumAge;
+        childPolicy = selected.ChildPolicy;
+        supervisionNote = selected.SupervisionNote;
+        contactDetails = selected.ContactDetails;
+        responsibleId = selected.ResponsibleStaffId ?? Guid.Empty;
+        rules = selected.Rules;
+        published = selected.Published;
+        closedDate = data?.Today;
+        dateError = null;
+        closedDates.Clear();
+        closedDates.UnionWith(selected.ClosedDates);
+        foreach (var day in hours)
+        {
+            var opening = selected.Hours.SingleOrDefault(item => item.DayOfWeek == day.Day);
+            day.Enabled = opening is not null;
+            day.Start = opening?.OpensAt.ToString("HH:mm") ?? "";
+            day.End = opening?.ClosesAt.ToString("HH:mm") ?? "";
+        }
+
+        hasEdits = false;
+    }
+
+    private void MarkEdited()
+    {
+        hasEdits = true;
+        error = message = null;
+    }
+
+    private void SelectResponsible(string value)
+    {
+        if (!Guid.TryParse(value, out var id) || id == responsibleId) return;
+        responsibleId = id;
+        MarkEdited();
+    }
+
+    private void SetHour(HourEdit day, object? value, bool opening)
+    {
+        var time = value?.ToString() ?? "";
+        if (opening) day.Start = time;
+        else day.End = time;
+        MarkEdited();
+    }
+
+    private void AddClosed()
+    {
+        if (closedDate is not DateOnly date) return;
+        if (closedDates.Contains(date))
+        {
+            dateError = "Ngày này đã có trong danh sách.";
+            return;
+        }
+        if (closedDates.Count >= 120)
+        {
+            dateError = "Tối đa 120 ngày đóng cửa ngoại lệ.";
+            return;
+        }
+        closedDates.Add(date);
+        dateError = null;
+        MarkEdited();
+    }
+
+    private void RemoveClosed(DateOnly date)
+    {
+        if (!closedDates.Remove(date)) return;
+        dateError = null;
+        MarkEdited();
+    }
+
+    private async Task Save()
+    {
+        if (busy || loading || loadError is not null || selected is null) return;
+        error = message = null;
+        if (minimumAge > maximumAge)
+        {
+            error = "Tuổi tối đa phải lớn hơn hoặc bằng tuổi tối thiểu.";
+            return;
+        }
+        if (published && selected.Status != "ACTIVE")
+        {
+            error = "Chỉ cơ sở đang hoạt động mới có thể xuất bản. Bỏ chọn hiển thị để lưu hồ sơ.";
+            return;
+        }
+
+        var openings = new List<FacilityOpening>();
+        foreach (var day in hours.Where(item => item.Enabled))
+        {
+            if (!TimeOnly.TryParseExact(day.Start, "HH:mm", out var start) || !TimeOnly.TryParseExact(day.End, "HH:mm", out var end))
+            {
+                error = "Nhập đủ giờ mở và đóng cửa cho các thứ đã chọn.";
+                return;
+            }
+            if (end <= start)
+            {
+                error = $"Giờ đóng cửa {FacilityRecommendationsApi.Weekday(day.Day).ToLowerInvariant()} phải sau giờ mở cửa.";
+                return;
+            }
+            openings.Add(new(day.Day, start, end));
+        }
+
+        busy = true;
+        try
+        {
+            var request = new SaveFacilityGuide(published, description, audience, minimumAge, maximumAge, childPolicy,
+                childPolicy == "SUPERVISED_CONTACT_REQUIRED" ? supervisionNote : "",
+                rules, openings.ToArray(), closedDates.ToArray(), responsibleId == Guid.Empty ? null : responsibleId,
+                contactDetails, selected.Token == Guid.Empty ? null : selected.Token);
+            var result = await Api.SaveAsync(selectedId, request, lifetime.Token);
+            if (disposed) return;
+            if (result.IsSuccess)
+            {
+                hasEdits = false;
+                await Load();
+                message = loadError is null ? "Đã lưu hồ sơ tiện ích." : "Đã lưu hồ sơ. Tải lại để cập nhật trạng thái xuất bản.";
+            }
+            else
+            {
+                error = result.Message ?? "Chưa lưu được hồ sơ tiện ích.";
+                if (result.StatusCode == 409) await Load();
+            }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally
+        {
+            if (!disposed) busy = false;
+        }
+    }
+
+    private sealed class HourEdit(int day)
+    {
+        public int Day { get; } = day;
+        public bool Enabled { get; set; }
+        public string Start { get; set; } = "";
+        public string End { get; set; } = "";
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
 }

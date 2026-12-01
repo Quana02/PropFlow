@@ -7,15 +7,30 @@
 @inject PropFlow.Web.Client.Features.Facility.Services.IBuildingApiClient BuildingApi
 @implements IAsyncDisposable
 
-<section class="complaint-workspace @(Role is "MANAGER" or "STAFF" ? "internal-workspace" : null)">
-    @if (Role == "RESIDENT")
+<section class="complaint-workspace @(Role is "MANAGER" or "STAFF" ? "internal-workspace" : null) @(IsResident ? "resident-records-page resident-complaints" : null)">
+    @if (IsResident)
     {
-        <nav class="breadcrumb" aria-label="Đường dẫn"><a href="/">Trang chủ</a><span>/</span><strong>Phản ánh</strong></nav>
+        <header class="resident-records-heading">
+            <span class="resident-records-icon material-symbols-outlined" aria-hidden="true">feedback</span>
+            <div class="resident-records-heading-copy">
+                <h1>Phản ánh của tôi</h1>
+                <p>Gửi phản ánh và theo dõi phản hồi của Ban Quản lý.</p>
+            </div>
+            @if (!Id.HasValue)
+            {
+                <button type="button" class="resident-records-button is-primary" disabled="@busy" aria-expanded="@composing"
+                        @onclick="() => composing = !composing">
+                    <span class="material-symbols-outlined" aria-hidden="true">@(composing ? "close" : "add")</span>
+                    @(composing ? "Đóng soạn thảo" : "Gửi phản ánh mới")
+                </button>
+            }
+        </header>
     }
-    <header class="hero @(Role is "MANAGER" or "STAFF" ? "pf-management-header pf-management-existing-header" : null)"><div><span class="kicker"><span class="material-symbols-outlined" aria-hidden="true">feedback</span>Kết nối với Ban Quản lý</span><h1>@(Role == "RESIDENT" ? "Phản ánh của tôi" : Role == "STAFF" ? "Công việc phản ánh được giao" : "Quản lý phản ánh")</h1><p>Gửi ý kiến, theo dõi tiến độ và nhận phản hồi chính thức.</p></div>
-        @if (Role == "RESIDENT" && !Id.HasValue) { <button class="primary" disabled="@busy" @onclick="() => composing = !composing"><span class="material-symbols-outlined" aria-hidden="true">@(composing ? "close" : "add")</span>@(composing ? "Đóng soạn thảo" : "Gửi phản ánh mới")</button> }
-    </header>
-    @if (error is not null) { <div role="alert" class="feedback error">@error <button @onclick="LoadAsync" disabled="@busy">Tải lại</button></div> }
+    else
+    {
+        <header class="hero pf-management-header pf-management-existing-header"><div><span class="kicker"><span class="material-symbols-outlined" aria-hidden="true">feedback</span>Kết nối với Ban Quản lý</span><h1>@(Role == "STAFF" ? "Công việc phản ánh được giao" : "Quản lý phản ánh")</h1><p>Gửi ý kiến, theo dõi tiến độ và nhận phản hồi chính thức.</p></div></header>
+    }
+    @if (error is not null && (!IsResident || Id.HasValue || items is not null)) { <div role="alert" class="feedback error">@error <button @onclick="LoadAsync" disabled="@busy">Tải lại</button></div> }
 
     @if (busy && detail is null && Id.HasValue)
     {
@@ -23,18 +38,90 @@
             <div class="history-placeholder" aria-hidden="true"><span></span><span></span></div>
         </section>
     }
-    else if (busy) { <p role="status">Đang tải dữ liệu…</p> }
+    else if (busy && (!IsResident || Id.HasValue)) { <p role="status">Đang tải dữ liệu…</p> }
     <fieldset disabled="@busy">
     @if (detail is null)
     {
-        @if (Role == "RESIDENT" && composing)
+        @if (IsResident && !Id.HasValue)
         {
-            <form @onsubmit="SubmitAsync" @onsubmit:preventDefault>
-                <h2>Gửi phản ánh mới</h2><p class="muted">Nêu rõ vấn đề và mong muốn của bạn để Ban Quản lý hỗ trợ phù hợp.</p><label>Tiêu đề <input @bind="subject" required maxlength="200" placeholder="Ví dụ: Tiếng ồn tại khu vực hành lang" /></label>
-                <label>Nội dung<textarea @bind="description" required rows="5" placeholder="Mô tả sự việc, thời gian, vị trí và nội dung cần hỗ trợ…"></textarea></label>
-                <button type="submit">Gửi phản ánh</button>
-            </form>
+            @if (composing)
+            {
+                <form class="resident-records-panel complaint-compose" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+                    <h2>Gửi phản ánh mới</h2>
+                    <label>Tiêu đề <input @bind="subject" required maxlength="200" placeholder="Ví dụ: Tiếng ồn ở hành lang" /></label>
+                    <label>Nội dung<textarea @bind="description" required rows="4" placeholder="Mô tả sự việc, thời gian và vị trí…"></textarea></label>
+                    <button type="submit" class="resident-records-button is-primary">Gửi phản ánh</button>
+                </form>
+            }
+            <section class="resident-records-panel" aria-label="Danh sách phản ánh" aria-busy="@busy">
+                <header class="resident-records-panel-heading">
+                    <h2>Danh sách phản ánh</h2>
+                    @if (!busy && items is not null) { <span class="resident-records-count">@items.Total phản ánh</span> }
+                </header>
+                <form class="filters resident-complaint-filters" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+                    <label class="resident-complaint-search">
+                        <span>Tìm kiếm</span>
+                        <span class="resident-complaint-search-field">
+                            <span class="material-symbols-outlined" aria-hidden="true">search</span>
+                            <input type="search" @bind="search" maxlength="200" placeholder="Mã hoặc tiêu đề" />
+                        </span>
+                    </label>
+                    <label>Trạng thái<PropFlowSelect @bind-Value="status" Options="StatusOptions" AriaLabel="Trạng thái phản ánh" Disabled="@busy" /></label>
+                    <button type="submit" class="resident-records-button is-primary">Tìm kiếm</button>
+                    <PropFlowListRefresh OnRefresh="LoadAsync" Busy="@busy" />
+                </form>
+                @if (busy)
+                {
+                    <div class="resident-records-state" role="status"><span class="resident-records-icon material-symbols-outlined" aria-hidden="true">progress_activity</span><p>Đang tải phản ánh…</p></div>
+                }
+                else if (items is null && error is not null)
+                {
+                    <div class="resident-records-state is-error" role="alert">
+                        <span class="resident-records-icon material-symbols-outlined" aria-hidden="true">error</span>
+                        <h3>Chưa tải được phản ánh</h3><p>@error</p>
+                        <button type="button" class="resident-records-button" @onclick="LoadAsync">Thử lại</button>
+                    </div>
+                }
+                else if (items is { Total: 0 })
+                {
+                    <div class="resident-records-state">
+                        <span class="resident-records-icon material-symbols-outlined" aria-hidden="true">forum</span>
+                        <h3>@(residentFiltersApplied ? "Không tìm thấy phản ánh" : "Bạn chưa gửi phản ánh nào")</h3>
+                        <p>@(residentFiltersApplied ? "Thử đổi từ khóa hoặc xóa bộ lọc." : "Phản ánh của bạn và trạng thái xử lý sẽ hiển thị tại đây.")</p>
+                        @if (residentFiltersApplied) { <button type="button" class="resident-records-button" @onclick="ClearResidentFiltersAsync">Xóa bộ lọc</button> }
+                    </div>
+                }
+                else if (items is not null)
+                {
+                    <ul class="resident-records-list">
+                        @foreach (var item in items.Items)
+                        {
+                            <li class="resident-record" @key="item.Id">
+                                <span class="resident-records-icon material-symbols-outlined" aria-hidden="true">feedback</span>
+                                <div class="resident-record-copy">
+                                    <h3>@item.Subject</h3>
+                                    <p class="resident-record-meta">
+                                        <span class="resident-record-code">@item.ComplaintNumber</span>
+                                        <span class="status-chip status-@item.Status.ToLowerInvariant()">@ComplaintLabels.Status(item.Status)</span>
+                                    </p>
+                                </div>
+                                <div class="resident-record-actions">
+                                    <button type="button" class="resident-records-button" @onclick="() => Open(item.Id)">
+                                        Xem chi tiết <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+                                    </button>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                    <TablePagination Page="page" TotalPages="@((int)Math.Ceiling(items.Total / (double)items.PageSize))" Busy="busy"
+                                     Label="Phân trang phản ánh" PageChanged="ChangePageAsync">
+                        <span>@items.Total phản ánh</span>
+                    </TablePagination>
+                }
+            </section>
         }
+        else if (!IsResident)
+        {
         <section class="list-panel pf-list-panel @(Role is "MANAGER" or "STAFF" ? "pf-management-list" : null)">
         <header class="list-heading"><div><h2>Danh sách phản ánh</h2><p class="muted">Theo dõi tình trạng xử lý và phản hồi của từng phản ánh.</p></div><span class="total">@(items?.Total.ToString() ?? "—") phản ánh</span></header>
         <form class="filters pf-list-toolbar @(Role is "MANAGER" or "STAFF" ? "pf-management-toolbar" : null)" @onsubmit="SearchAsync" @onsubmit:preventDefault>
@@ -65,30 +152,24 @@
                 <div class="table-scroll"><table class="pf-list-table"><thead><tr><th>Mã phản ánh</th><th>Tiêu đề</th><th>Trạng thái</th><th></th></tr></thead><tbody>
                     @foreach (var item in items.Items) { <tr><td>@item.ComplaintNumber</td><td>@item.Subject</td><td><span class="status-chip status-@item.Status.ToLowerInvariant()">@ComplaintLabels.Status(item.Status)</span></td><td><button @onclick="() => Open(item.Id)">Xem chi tiết</button></td></tr> }
                 </tbody></table></div>
-                @if (Role is "MANAGER" or "STAFF")
-                {
-                    <TablePagination Page="page" TotalPages="@((int)Math.Ceiling(items.Total / (double)items.PageSize))" Busy="busy" Label="Phân trang phản ánh"
+                <TablePagination Page="page" TotalPages="@((int)Math.Ceiling(items.Total / (double)items.PageSize))" Busy="busy" Label="Phân trang phản ánh"
                     PageChanged="ChangePageAsync">
                     <span>@items.Total phản ánh</span>
                 </TablePagination>
-                }
-                else
-                {
-                    <nav aria-label="Phân trang"><button disabled="@(page <= 1)" @onclick="PreviousAsync">Trước</button><span>Trang @(page) · @items.Total phản ánh</span><button disabled="@(page * items.PageSize >= items.Total)" @onclick="NextAsync">Sau</button></nav>
-                }
             }
         }
         </section>
+        }
     }
-    else
+    else if (detail is { } currentDetail)
     {
         <button class="back-button" @onclick="Back"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Về danh sách</button>
-        <article class="detail-card"><span class="kicker">@detail.ComplaintNumber</span><h2>@detail.Subject</h2><p><span class="status-chip status-@detail.Status.ToLowerInvariant()">@ComplaintLabels.Status(detail.Status)</span></p><p>Ngày gửi: @FormatTime(detail.SubmittedAt)</p><p class="content">@detail.Description</p>
-            @if (!string.IsNullOrWhiteSpace(detail.OfficialResponse)) { <div class="official-response"><h3>Phản hồi chính thức</h3><p class="content">@detail.OfficialResponse</p></div> }
+        <article class="detail-card"><span class="kicker">@currentDetail.ComplaintNumber</span><h2>@currentDetail.Subject</h2><p><span class="status-chip status-@currentDetail.Status.ToLowerInvariant()">@ComplaintLabels.Status(currentDetail.Status)</span></p><p>Ngày gửi: @FormatTime(currentDetail.SubmittedAt)</p><p class="content">@currentDetail.Description</p>
+            @if (!string.IsNullOrWhiteSpace(currentDetail.OfficialResponse)) { <div class="official-response"><h3>Phản hồi chính thức</h3><p class="content">@currentDetail.OfficialResponse</p></div> }
         </article>
-        @if (Role == "MANAGER" && detail.Status is not ("CLOSED" or "CANCELLED"))
+        @if (Role == "MANAGER" && currentDetail.Status is not ("CLOSED" or "CANCELLED"))
         {
-            @if (detail.Status == "SUBMITTED") { <button @onclick='() => ActAsync("review")'>Tiếp nhận và xem xét</button> }
+            @if (currentDetail.Status == "SUBMITTED") { <button @onclick='() => ActAsync("review")'>Tiếp nhận và xem xét</button> }
             <details><summary>Liên kết ngữ cảnh</summary>
                 <form @onsubmit="LoadOptionsAsync" @onsubmit:preventDefault><label>Tìm ngữ cảnh<input @bind="contextSearch" maxlength="100" /></label><button type="submit">Tìm ngữ cảnh</button></form>
                 <p>Chỉ cập nhật những liên kết bạn chọn. Có thể bỏ liên kết bằng mục “Không liên kết”.</p>
@@ -103,7 +184,7 @@
                     </form>
                 }
             </details>
-            @if (detail.Status is "UNDER_REVIEW" or "FOLLOW_UP")
+            @if (currentDetail.Status is "UNDER_REVIEW" or "FOLLOW_UP")
             {
                 <form @onsubmit="AssignAsync" @onsubmit:preventDefault><h3>Giao công việc hỗ trợ</h3>
                     <label>Nhân viên<PropFlowSelect Value="@IdValue(staffId)" ValueChanged="v => staffId = ParseId(v)" Options="StaffChoices" Disabled="@(busy || staff.Count == 0)" Searchable="true" AriaLabel="Nhân viên được giao" /></label>
@@ -111,17 +192,17 @@
                     else if (!busy && staff.Count == 0) { <p>Chưa có nhân viên đang hoạt động phù hợp.</p> }
                     <label>Công việc<input @bind="workTitle" required maxlength="200" /></label><label>Hướng dẫn nội bộ<textarea @bind="instruction"></textarea></label><button type="submit" disabled="@(staffId is null)">Giao công việc</button>
                 </form>
-                <form @onsubmit="ResolveAsync" @onsubmit:preventDefault><h3>Kết quả giải quyết</h3><label>Phản hồi chính thức cho cư dân<textarea @bind="response" required rows="5"></textarea></label><button type="submit" disabled="@detail.Followups.Any(f => f.Status is "ASSIGNED" or "IN_PROGRESS")">Giải quyết phản ánh</button></form>
+                <form @onsubmit="ResolveAsync" @onsubmit:preventDefault><h3>Kết quả giải quyết</h3><label>Phản hồi chính thức cho cư dân<textarea @bind="response" required rows="5"></textarea></label><button type="submit" disabled="@currentDetail.Followups.Any(f => f.Status is "ASSIGNED" or "IN_PROGRESS")">Giải quyết phản ánh</button></form>
             }
-            @if (detail.Status == "RESOLVED") { <button @onclick='() => ActAsync("close")'>Đóng phản ánh và thông báo cư dân</button> }
+            @if (currentDetail.Status == "RESOLVED") { <button @onclick='() => ActAsync("close")'>Đóng phản ánh và thông báo cư dân</button> }
         }
-        @foreach (var f in detail.Followups)
+        @foreach (var f in currentDetail.Followups)
         {
             <article><h3>@f.Title</h3><p>@ComplaintLabels.Status(f.Status)</p>
                 @if (Role == "MANAGER") { <p>Nhân viên phụ trách: @(f.StaffDisplayName ?? staff.FirstOrDefault(person => person.UserId == f.StaffUserId)?.DisplayName ?? "Nhân viên từng được giao")</p> }
                 @if (!string.IsNullOrWhiteSpace(f.Instruction)) { <p class="content">@f.Instruction</p> }
                 @if (!string.IsNullOrWhiteSpace(f.Result)) { <p class="content">@f.Result</p> }
-                @if (Role == "STAFF" && detail.Status == "FOLLOW_UP" && f.Status is "ASSIGNED" or "IN_PROGRESS")
+                @if (Role == "STAFF" && currentDetail.Status == "FOLLOW_UP" && f.Status is "ASSIGNED" or "IN_PROGRESS")
                 {
                     @if (f.Status == "ASSIGNED") { <button @onclick='() => ActAsync($"followups/{f.Id}", new { complete = false })'>Bắt đầu thực hiện</button> }
                     <form @onsubmit='() => ActAsync($"followups/{f.Id}", new { complete = true, result = results.GetValueOrDefault(f.Id, "") })' @onsubmit:preventDefault>
@@ -132,11 +213,11 @@
         }
         <section class="history-panel" aria-labelledby="complaint-history">
             <h3 id="complaint-history">Lịch sử xử lý</h3>
-            @if (detail.History.Count == 0) { <p>Chưa có lịch sử xử lý.</p> }
+            @if (currentDetail.History.Count == 0) { <p>Chưa có lịch sử xử lý.</p> }
             else
             {
                 <ol>
-                    @foreach (var entry in detail.History)
+                    @foreach (var entry in currentDetail.History)
                     {
                         <li>
                             <strong>@ComplaintLabels.Activity(entry.Type)</strong>
@@ -167,7 +248,8 @@
     private IReadOnlyList<StaffOption> staff = [];
     private readonly Dictionary<Guid, string> results = [];
     private string? error, staffError;
-    private bool busy, composing;
+    private bool busy, composing, residentFiltersApplied;
+    private bool IsResident => Role == "RESIDENT";
     private RealtimeReconciliationPulse? reconciliation;
     private int mutationVersion;
     private int page = 1;
@@ -254,6 +336,7 @@
             }
             else
             {
+                if (IsResident) residentFiltersApplied = !string.IsNullOrWhiteSpace(search) || status.Length > 0;
                 var result = await Api.ListAsync(search, status, page, cancellation.Token,Role=="MANAGER"?managerApplied:null);
                 items = result.IsSuccess ? result.Data : null;
                 if (!result.IsSuccess) error = result.Message ?? "Không tải được danh sách phản ánh.";
@@ -301,8 +384,12 @@
     private void Open(Guid id) => Navigation.NavigateTo($"{Root}/{id}");
     private void Back() => Navigation.NavigateTo(Root);
     private Task SearchAsync() { page = 1; return LoadAsync(); }
-    private Task PreviousAsync() => ChangePageAsync(page - 1);
-    private Task NextAsync() => ChangePageAsync(page + 1);
+    private Task ClearResidentFiltersAsync()
+    {
+        search = "";
+        status = "";
+        return SearchAsync();
+    }
     private Task ChangePageAsync(int target) { page = target; return LoadAsync(); }
     public async ValueTask DisposeAsync()
     {

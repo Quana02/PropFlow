@@ -23,11 +23,41 @@
 <section class="resident-tabs" data-purpose="tab-content-container">
     <div class="resident-tab-panel active" id="tabHomeContent">
         <div class="resident-card-grid">
+            <article class="resident-dashboard-card glass-panel" data-purpose="services-catalog-card">
+                <header class="card-heading"><h2>Dịch vụ cư dân</h2></header>
+                <div class="resident-service-grid">
+                    <button class="service-btn emergency-service-button" type="button" @onclick="EmergencyCalls.StartAsync" disabled="@EmergencyCalls.Busy">
+                        <ResidentServiceIcon Kind="EMERGENCY" Accent="rose" />
+                        <strong>Khẩn cấp</strong><small>Gọi thoại với BQL</small>
+                    </button>
+                    @foreach (var service in ServiceCatalog)
+                    {
+                        <button class="service-btn glass-inner @(service.CategoryCode == "FACILITIES" ? "facility-ai-service" : "")"
+                                type="button" data-guide-target="@service.CategoryCode" @onclick="() => OpenService(service.CategoryCode, service.Title)">
+                            <ResidentServiceIcon Kind="@service.CategoryCode" Accent="@service.Accent" />
+                            <strong>@service.ShortTitle</strong>
+                            @if (service.CategoryCode == "FACILITIES") { <small>Trò chuyện cùng AI</small> }
+                        </button>
+                    }
+                </div>
+            </article>
+
             <article class="resident-dashboard-card glass-panel" data-purpose="request-status-card">
                 <div>
-                    <header class="card-heading"><span><h2>Tiến độ xử lý yêu cầu</h2><small>Cập nhật từ dữ liệu của bạn</small></span><em class="badge badge-sky">Đã xong @CompletedRequestCount / @_requests.Count</em></header>
-                    <div class="request-progress"><span style="@ProgressStyle"></span></div>
-                    <div class="resident-card-list" role="region" aria-label="Các yêu cầu gần đây" tabindex="0">
+                    <header class="card-heading">
+                        <h2>Tiến độ xử lý yêu cầu</h2>
+                        @if (!_loadingRequests && _requestError is null && _requests.Count > 0)
+                        {
+                            <span class="badge badge-sky">Đã xong @CompletedRequestCount/@_requests.Count</span>
+                        }
+                    </header>
+                    @if (!_loadingRequests && _requestError is null && _requests.Count > 0)
+                    {
+                        <div class="request-progress" role="progressbar" aria-label="Số yêu cầu đã xử lý" aria-valuemin="0" aria-valuemax="@_requests.Count" aria-valuenow="@CompletedRequestCount">
+                            <span style="@ProgressStyle"></span>
+                        </div>
+                    }
+                    <div class="resident-card-list" role="region" aria-label="Các yêu cầu gần đây">
                         @if (_loadingRequests)
                         {
                             <div class="resident-request-state">Đang tải yêu cầu…</div>
@@ -44,7 +74,7 @@
                         {
                             @foreach (var request in _requests.Take(3))
                             {
-                                <button class="glass-inner request-list-item" type="button" @onclick="() => OpenRequest(request)">
+                                <button class="request-list-item" type="button" @onclick="() => OpenRequest(request)">
                                     <span class="request-list-copy">
                                         <strong title="@request.Title">@request.Title</strong>
                                         <small title="@request.RequestNumber">Mã phiếu: #@request.RequestNumber</small>
@@ -58,21 +88,10 @@
                         }
                     </div>
                 </div>
-                <footer class="card-actions"><button class="resident-text-action" type="button" onclick="window.propFlowResident.switchTab('processing')">Xem tất cả @_requests.Count yêu cầu <span>›</span></button><button class="resident-primary-action" type="button" @onclick='() => OpenService("OTHER", "Yêu cầu hỗ trợ mới")'>+ Tạo yêu cầu mới</button></footer>
-            </article>
-
-            <article class="resident-dashboard-card glass-panel" data-purpose="services-catalog-card">
-                <div>
-                    <header class="card-heading"><span><h2>Dịch vụ cư dân</h2><small>Gửi yêu cầu, thanh toán và liên hệ</small></span><em class="badge badge-neutral">@(ServiceCatalog.Count + 1) mục</em></header>
-                    <div class="resident-service-grid">
-                        <button class="service-btn emergency-service-button" type="button" @onclick="EmergencyCalls.StartAsync" disabled="@EmergencyCalls.Busy"><ResidentServiceIcon Kind="EMERGENCY" Accent="rose" /><strong>Khẩn cấp</strong><small>Gọi thoại với BQL</small></button>
-                        @foreach (var service in ServiceCatalog)
-                        {
-                            <button class="service-btn glass-inner @(service.CategoryCode == "FACILITIES" ? "facility-ai-service" : "")" type="button" @onclick="() => OpenService(service.CategoryCode, service.Title)"><ResidentServiceIcon Kind="@service.CategoryCode" Accent="@service.Accent" /><strong>@service.ShortTitle</strong>@if(service.CategoryCode == "FACILITIES"){<small>Trò chuyện cùng AI</small>}</button>
-                        }
-                    </div>
-                </div>
-                <footer class="service-card-footer"><span>Nói điều bạn cần, PropFlow giúp bạn tìm.</span><a href="/resident/contact-management">Liên hệ BQL →</a></footer>
+                <footer class="card-actions">
+                    <button class="resident-text-action" type="button" onclick="window.propFlowResident.switchTab('processing')">Xem tất cả yêu cầu <span aria-hidden="true">›</span></button>
+                    <button class="resident-primary-action" type="button" @onclick='() => OpenService("OTHER", "Yêu cầu hỗ trợ mới")'>+ Tạo yêu cầu mới</button>
+                </footer>
             </article>
 
             <PropFlow.Web.Client.Features.Communication.Components.ResidentAnnouncementCard />
@@ -80,13 +99,19 @@
     </div>
 
     <div class="resident-tab-panel" id="tabProcessingContent" hidden>
-        <article class="resident-detail-panel glass-panel pf-list-panel">
-            <header class="detail-heading"><span><h2>📋 Chi tiết yêu cầu dịch vụ kỹ thuật &amp; tiện ích</h2><p>Theo dõi tiến độ, phân công nhân sự và phản hồi đánh giá trực tiếp</p></span><button class="resident-primary-action" type="button" @onclick='() => OpenService("OTHER", "Đăng ký hỗ trợ mới")'>+ Đăng ký hỗ trợ mới</button></header>
+        <article class="resident-requests-workspace glass-panel" aria-labelledby="resident-requests-title">
+            <header class="resident-requests-heading">
+                <h1 id="resident-requests-title">Yêu cầu của tôi</h1>
+                <button class="resident-request-create" type="button" @onclick='() => OpenService("OTHER", "Tạo yêu cầu mới")'>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="2" stroke-linecap="round" /></svg>
+                    Tạo yêu cầu mới
+                </button>
+            </header>
             <div class="request-filter-toolbar pf-list-toolbar" aria-label="Tìm kiếm và lọc yêu cầu cá nhân">
                 <label class="request-filter-search pf-list-search">
                     <span class="sr-only">Tìm theo mã đơn hoặc tiêu đề</span>
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" /></svg>
-                    <input type="search" placeholder="Tìm theo mã đơn hoặc tiêu đề..." @bind="_requestSearch" @bind:event="oninput" @onkeydown="HandleRequestFilterKeyDown" />
+                    <input type="search" placeholder="Tìm theo mã yêu cầu hoặc tiêu đề" @bind="_requestSearch" @bind:event="oninput" @onkeydown="HandleRequestFilterKeyDown" />
                 </label>
                 <PropFlowFilterPopover ActiveCount="@(_requestFromDate.HasValue || _requestToDate.HasValue ? 1 : 0)"
                                      Disabled="@_loadingRequests" OnOpen="OpenRequestFilters" OnReset="ResetRequestDraft"
@@ -103,39 +128,57 @@
                 <PropFlowListRefresh OnRefresh="LoadRequestsAsync" Busy="@_loadingRequests" />
             </div>
             <div class="filter-chips" role="group" aria-label="Lọc yêu cầu theo trạng thái">
-                <button class="@RequestFilterClass(RequestFilter.All)" type="button" aria-pressed="@(_requestFilter == RequestFilter.All)" @onclick="() => SelectRequestFilter(RequestFilter.All)">Tất cả (@_requests.Count)</button>
-                <button class="@RequestFilterClass(RequestFilter.Waiting)" type="button" aria-pressed="@(_requestFilter == RequestFilter.Waiting)" @onclick="() => SelectRequestFilter(RequestFilter.Waiting)">Chờ xử lý (@WaitingRequestCount)</button>
-                <button class="@RequestFilterClass(RequestFilter.InProgress)" type="button" aria-pressed="@(_requestFilter == RequestFilter.InProgress)" @onclick="() => SelectRequestFilter(RequestFilter.InProgress)">Đang thi công (@InProgressRequestCount)</button>
-                <button class="@RequestFilterClass(RequestFilter.Completed)" type="button" aria-pressed="@(_requestFilter == RequestFilter.Completed)" @onclick="() => SelectRequestFilter(RequestFilter.Completed)">Đã hoàn tất (@CompletedRequestCount)</button>
+                <button class="@RequestFilterClass(RequestFilter.All)" type="button" aria-pressed="@Pressed(RequestFilter.All)" @onclick="() => SelectRequestFilter(RequestFilter.All)">Tất cả <span>@_requests.Count</span></button>
+                <button class="@RequestFilterClass(RequestFilter.Waiting)" type="button" aria-pressed="@Pressed(RequestFilter.Waiting)" @onclick="() => SelectRequestFilter(RequestFilter.Waiting)">Chờ xử lý <span>@WaitingRequestCount</span></button>
+                <button class="@RequestFilterClass(RequestFilter.InProgress)" type="button" aria-pressed="@Pressed(RequestFilter.InProgress)" @onclick="() => SelectRequestFilter(RequestFilter.InProgress)">Đang xử lý <span>@InProgressRequestCount</span></button>
+                <button class="@RequestFilterClass(RequestFilter.Completed)" type="button" aria-pressed="@Pressed(RequestFilter.Completed)" @onclick="() => SelectRequestFilter(RequestFilter.Completed)">Đã hoàn tất <span>@CompletedRequestCount</span></button>
             </div>
-            <div class="detail-list">
+            <div class="resident-request-results" aria-busy="@(_loadingRequests ? "true" : "false")">
                 @if (_loadingRequests)
                 {
-                    <div class="resident-request-state">Đang tải yêu cầu…</div>
+                    <div class="resident-request-state" role="status">Đang tải yêu cầu…</div>
                 }
                 else if (!string.IsNullOrWhiteSpace(_requestError))
                 {
                     <div class="resident-request-state error" role="alert">@_requestError</div>
                 }
-                else if (!FilteredRequests.Any())
+                else if (FilteredRequestCount == 0)
                 {
                     <div class="resident-request-state">@FilterEmptyMessage</div>
                 }
                 else
                 {
-                    @foreach (var request in FilteredRequests)
-                    {
-                        <button class="glass-inner detail-row resident-request-detail-button" type="button" @onclick="() => OpenRequest(request)"><span class="detail-symbol @StatusSymbolClass(request.Status)">@CategoryIcon(request.CategoryCode)</span><span class="detail-copy"><span><em>#@request.RequestNumber</em><strong>@request.Title</strong></span><p>@RequestContext(request)</p><small>Gửi lúc: <b>@FormatSubmittedAt(request.SubmittedAt)</b>@PreferredSchedule(request)</small></span><em class="badge @StatusBadgeClass(request.Status)">@StatusLabel(request.Status)</em></button>
-                    }
+                    <ul class="resident-request-records" aria-label="Danh sách yêu cầu">
+                        @foreach (var request in PageRequests)
+                        {
+                            <li @key="request.Id">
+                                <button class="resident-request-row" type="button" @onclick="() => OpenRequest(request)">
+                                    <ResidentServiceIcon Kind="@(request.CategoryCode ?? "OTHER")" />
+                                    <span class="resident-request-row-copy">
+                                        <strong>@request.Title</strong>
+                                        <span class="resident-request-code" title="@request.RequestNumber">#@request.RequestNumber</span>
+                                        <small>@RequestContext(request)</small>
+                                        @if (PreferredSchedule(request) is { } schedule) { <small>@schedule</small> }
+                                    </span>
+                                    <span class="resident-request-row-meta">
+                                        <span class="badge @StatusBadgeClass(request.Status)">@StatusLabel(request.Status)</span>
+                                        <time datetime="@request.SubmittedAt.ToString("O")">@FormatSubmittedAt(request.SubmittedAt)</time>
+                                    </span>
+                                    <svg class="resident-request-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                    <TablePagination Page="CurrentRequestPage" TotalPages="RequestPageCount" Label="Phân trang yêu cầu cư dân" PageChanged="ChangeRequestPage">
+                        <span role="status">Hiển thị <strong>@(RequestPageOffset + 1)–@Math.Min(RequestPageOffset + RequestPageSize, FilteredRequestCount)</strong> / @FilteredRequestCount yêu cầu</span>
+                    </TablePagination>
                 }
             </div>
         </article>
     </div>
 
     <div class="resident-tab-panel" id="tabNotificationsContent" hidden>
-        <article class="resident-detail-panel glass-panel pf-list-panel">
-            <PropFlow.Web.Client.Features.Communication.Components.ResidentNotificationCenter />
-        </article>
+        <PropFlow.Web.Client.Features.Communication.Components.ResidentNotificationCenter />
     </div>
 </section>
 
@@ -171,6 +214,8 @@
     private readonly SemaphoreSlim _requestLoadGate = new(1, 1);
     private PropFlow.Web.Client.Features.ServiceRequests.Services.RealtimeRefreshQueue? _requestRefresh;
     private bool _disposed;
+    private const int RequestPageSize = 6;
+    private int _requestPage = 1;
     private RequestFilter _requestFilter = RequestFilter.All;
     private string? _requestSearch, _appliedRequestSearch, _requestFilterError;
     private DateOnly? _draftRequestFromDate, _draftRequestToDate;
@@ -181,7 +226,7 @@
         new("OTHER", "Yêu cầu dịch vụ", "Yêu cầu dịch vụ", "Mô tả nhu cầu để Ban quản lý tiếp nhận và điều phối", "sky", ["sửa chữa", "hỏng", "điện", "nước", "vệ sinh", "dịch vụ", "yêu cầu", "thi công", "chuyển đồ"]),
         new("BILLING", "Hóa đơn và thanh toán", "Hóa đơn", "Hỗ trợ phí dịch vụ và thanh toán", "teal", ["phí", "tiền", "thanh toán", "công nợ"]),
         new("CONTACT", "Liên hệ Ban quản lý", "Liên hệ BQL", "Chat trực tiếp với Ban quản lý", "cyan", ["hỗ trợ", "ban quản lý", "hotline", "liên hệ", "chat"]),
-        new("FACILITIES", "Trợ lý tiện ích", "Tiện ích AI", "Nói nhu cầu và khám phá tiện ích phù hợp", "cyan", ["tiện ích", "hồ bơi", "gym", "trẻ em", "đọc sách", "đi bộ"]),
+        new("FACILITIES", "Trợ lý tiện ích", "Tiện ích AI", "Nói nhu cầu và khám phá tiện ích phù hợp", "indigo", ["tiện ích", "hồ bơi", "gym", "trẻ em", "đọc sách", "đi bộ"]),
         new("PARKING", "Sơ đồ bãi đỗ xe", "Bãi đỗ xe", "Xem sơ đồ, giá và trạng thái ô đỗ", "sky", ["bãi đỗ", "bãi xe", "ô đỗ", "đỗ xe"])
     ];
 
@@ -224,7 +269,10 @@
                 FromDate: _requestFromDate,
                 ToDate: _requestToDate));
             if (result.IsSuccess)
+            {
                 _requests = result.Data ?? [];
+                _requestPage = CurrentRequestPage;
+            }
             else
                 _requestError = result.Message ?? "Không thể tải danh sách yêu cầu.";
         }
@@ -266,6 +314,7 @@
         var next = (_draftRequestFromDate, _draftRequestToDate);
         if ((_requestFromDate, _requestToDate) == next) return;
         (_requestFromDate, _requestToDate) = next;
+        _requestPage = 1;
         await LoadRequestsAsync();
     }
     private async Task ApplyRequestSearchAsync()
@@ -273,6 +322,7 @@
         var next = string.IsNullOrWhiteSpace(_requestSearch) ? null : _requestSearch.Trim();
         if (next == _appliedRequestSearch) return;
         _appliedRequestSearch = next;
+        _requestPage = 1;
         await LoadRequestsAsync();
     }
 
@@ -283,6 +333,7 @@
         _requestFromDate = null;
         _requestToDate = null;
         _requestFilter = RequestFilter.All;
+        _requestPage = 1;
         if (reload) await LoadRequestsAsync();
     }
 
@@ -319,10 +370,16 @@
         RequestFilter.Completed => _requests.Where(request => request.Status is "RESOLVED" or "CLOSED"),
         _ => _requests
     };
+    private int FilteredRequestCount => FilteredRequests.Count();
+    private int RequestPageCount => (FilteredRequestCount + RequestPageSize - 1) / RequestPageSize;
+    private int CurrentRequestPage => Math.Clamp(_requestPage, 1, Math.Max(1, RequestPageCount));
+    private int RequestPageOffset => (CurrentRequestPage - 1) * RequestPageSize;
+    private IEnumerable<ResidentServiceRequestListItem> PageRequests => FilteredRequests.Skip(RequestPageOffset).Take(RequestPageSize);
+    private void ChangeRequestPage(int page) => _requestPage = page;
     private string FilterEmptyMessage => _requestFilter switch
     {
         RequestFilter.Waiting => "Không có yêu cầu nào đang chờ xử lý.",
-        RequestFilter.InProgress => "Không có yêu cầu nào đang thi công.",
+        RequestFilter.InProgress => "Không có yêu cầu nào đang xử lý.",
         RequestFilter.Completed => "Không có yêu cầu nào đã hoàn tất.",
         _ when HasRequestQuery => "Không tìm thấy yêu cầu phù hợp với điều kiện lọc.",
         _ => "Chưa có yêu cầu để theo dõi."
@@ -330,7 +387,14 @@
     private bool HasRequestQuery =>
         !string.IsNullOrWhiteSpace(_appliedRequestSearch) || _requestFromDate.HasValue || _requestToDate.HasValue;
 
-    private void SelectRequestFilter(RequestFilter filter) => _requestFilter = filter;
+    private void SelectRequestFilter(RequestFilter filter)
+    {
+        if (_requestFilter == filter) return;
+        _requestFilter = filter;
+        _requestPage = 1;
+    }
+
+    private string Pressed(RequestFilter filter) => _requestFilter == filter ? "true" : "false";
     private string RequestFilterClass(RequestFilter filter) => _requestFilter == filter ? "active" : string.Empty;
 
     private static string StatusLabel(string status) => status switch
@@ -353,24 +417,11 @@
         _ => "badge-blue"
     };
 
-    private static string StatusSymbolClass(string status) => status switch
-    {
-        "IN_PROGRESS" or "ASSIGNED" => "amber",
-        "RESOLVED" or "CLOSED" => "green",
-        _ => "blue"
-    };
-
-    private static string CategoryIcon(string? categoryCode) => categoryCode switch
-    {
-        "REPAIR" => "🔧", "CLEANING" => "✨", "VISITOR" => "🛡️", "VEHICLE" => "🚗",
-        "MOVING" => "📦", "CONSTRUCTION" => "🔨", "BILLING" => "💳", _ => "📋"
-    };
-
     private static string RequestContext(ResidentServiceRequestListItem request) =>
         $"Khu vực: {PropFlow.Web.Client.Features.ServiceRequests.Models.ServiceRequestAreaText.Label(request.ServiceAreaCode)} • Mức ưu tiên: {(request.PriorityCode == "URGENT" ? "Khẩn cấp" : "Bình thường")}";
 
-    private static string PreferredSchedule(ResidentServiceRequestListItem request) => request.PreferredDate is { } date
-        ? $" • Hẹn: {date:dd/MM/yyyy}{(string.IsNullOrWhiteSpace(request.PreferredTimeCode) ? string.Empty : $" ({request.PreferredTimeCode})")}" : string.Empty;
+    private static string? PreferredSchedule(ResidentServiceRequestListItem request) => request.PreferredDate is { } date
+        ? $"Hẹn: {date:dd/MM/yyyy}{(string.IsNullOrWhiteSpace(request.PreferredTimeCode) ? string.Empty : $" ({request.PreferredTimeCode})")}" : null;
 
     private static string FormatSubmittedAt(DateTimeOffset value) => value.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
 

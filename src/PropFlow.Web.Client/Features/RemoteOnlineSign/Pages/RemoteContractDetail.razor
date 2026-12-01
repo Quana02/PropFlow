@@ -18,7 +18,7 @@
 <PageTitle>Không gian ký hợp đồng - PropFlow</PageTitle>
 @if (loading) { <p>Đang tải không gian hợp đồng…</p> }
 else if (contract is not null) {
-<section class="remote-workspace">
+<section class="remote-workspace @(IsAdmin ? "remote-workspace-admin" : null)">
  <header class="workspace-header">
   <div class="workspace-title"><button class="remote-back" @onclick="NavigateList" aria-label="Quay lại danh sách hợp đồng"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span>Danh sách</span></button><div><h1 title="@contract.ContractName">@contract.ContractName</h1><p class="workspace-subtitle">@contract.ContractCode</p></div></div>
   <div class="workspace-actions"><span class="status-pill" data-tone="@StatusTone(contract.Status)">@Status(contract.Status)</span>@if(CanSign){<button class="remote-primary" @onclick="OpenSigning">Ký hợp đồng</button>}</div>

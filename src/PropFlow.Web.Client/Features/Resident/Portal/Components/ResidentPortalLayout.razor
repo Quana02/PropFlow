@@ -5,33 +5,40 @@
 @inject PropFlow.Web.Client.Features.Resident.Shared.Services.IResidentApiClient Residents
 @using PropFlow.Web.Client.Features.Resident.Portal.Models
 
+@{
+    var scrollRegionRoute = ScrollRegionRoute;
+}
+
 <HeadContent>
-    <link rel="stylesheet" href="css/resident-portal.css?v=20261117-theme" />
+    <link rel="stylesheet" href="css/resident-portal.css?v=20261201-records" />
 </HeadContent>
 
-<div class="resident-portal">
+<div class="resident-portal @(scrollRegionRoute is not null ? "resident-portal-pinned-header" : null)">
     <ResidentBackground />
 
     <CascadingValue Value="_profileContext">
         <div class="resident-page-frame">
             <ResidentHeader />
 
-            @if (!string.IsNullOrWhiteSpace(_profileContext.Error))
-            {
-                <div class="resident-profile-alert" role="alert">
-                    <span>@_profileContext.Error</span>
-                    <button type="button" @onclick="LoadProfileAsync">Thử lại</button>
-                </div>
-            }
+            <div @key="scrollRegionRoute" class="resident-page-content" tabindex="@(scrollRegionRoute is not null ? "0" : null)"
+                 role="@(scrollRegionRoute is not null ? "region" : null)" aria-label="@(scrollRegionRoute is not null ? "Nội dung cổng cư dân" : null)">
+                @if (!string.IsNullOrWhiteSpace(_profileContext.Error))
+                {
+                    <div class="resident-profile-alert" role="alert">
+                        <span>@_profileContext.Error</span>
+                        <button type="button" @onclick="LoadProfileAsync">Thử lại</button>
+                    </div>
+                }
 
-            <main class="resident-main">
-                @(ChildContent ?? Body)
-            </main>
+                <main class="resident-main">
+                    @(ChildContent ?? Body)
+                </main>
 
-            <footer class="resident-footer">
-                <p>© 2026 PropFlow Resident Portal • Hệ thống quản trị và kết nối căn hộ thông minh chuẩn quốc tế.</p>
-                <InformationLinks NewTab />
-            </footer>
+                <footer class="resident-footer">
+                    <p>© 2026 PropFlow Resident Portal • Hệ thống quản trị và kết nối căn hộ thông minh chuẩn quốc tế.</p>
+                    <InformationLinks NewTab />
+                </footer>
+            </div>
 
             <ResidentNavigation />
             @if (!Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath.StartsWith("/resident/contact-management", StringComparison.OrdinalIgnoreCase)
@@ -45,6 +52,16 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private ResidentPortalProfileContext _profileContext = ResidentPortalProfileContext.Loading;
+    private string? ScrollRegionRoute => Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant() switch
+    {
+        "/resident" => "/resident",
+        "/resident/apartment" => "/resident/apartment",
+        "/resident/billing" => "/resident/billing",
+        "/resident/utilities" => "/resident/utilities",
+        "/remote-contracts" => "/remote-contracts",
+        "/resident/complaints" => "/resident/complaints",
+        _ => null
+    };
 
     protected override Task OnInitializedAsync()
     {

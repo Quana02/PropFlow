@@ -2,6 +2,8 @@ namespace PropFlow.Modules.AiRecommendation.Domain.UtilityConsumption;
 
 public sealed class UtilityInsight
 {
+    public const string InvestigationMode = "GEMINI_INVESTIGATION";
+
     private UtilityInsight() { }
     public UtilityInsight(Guid apartmentId, DateOnly month) { Id = Guid.NewGuid(); ApartmentId = apartmentId; Month = month; }
     public Guid Id { get; private set; }
@@ -34,7 +36,11 @@ public sealed class UtilityInsight
         if (Review != "PENDING") throw new InvalidOperationException("Kết quả đã được xét duyệt.");
         Review = decision; ReviewNote = note; ReviewedBy = actor; ReviewedAt = now;
     }
-    public void Explain(string? text) { AiExplanation = text; AiMode = text is null ? "FALLBACK" : "GEMINI"; }
+    public void Explain(string? text)
+    {
+        AiExplanation = text;
+        AiMode = text is null ? "FALLBACK" : InvestigationMode;
+    }
 }
 
 public sealed class UtilityInsightReview

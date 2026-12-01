@@ -32,7 +32,7 @@ public sealed record RemoteAuditEvent(Guid Id, Guid? ActorId, string Type, DateT
 public sealed record RemoteSignatureField(Guid Id, string Role, int Page, decimal X, decimal Y, decimal Width, decimal Height);
 public sealed record RemoteResidentCandidate(Guid UserId, Guid ResidentId, string FullName, string ResidentCode, IReadOnlyList<string> Apartments);
 
-public sealed class RemoteContractService(
+public sealed partial class RemoteContractService(
     RemoteOnlineSignDbContext db,
     IRemotePdfStorage storage,
     IPrivilegedActionOtp otp,
@@ -60,6 +60,7 @@ public sealed class RemoteContractService(
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var contract = await LockAccessibleAsync(actor, true, id, ct);
+        if (contract.ParkingBuyerUserId.HasValue && input.SigningMode != RemoteSigningMode.INVESTOR_AND_RESIDENT) throw ParkingContractLocked();
         if (contract.Version != input.Version) throw new RemoteContractException(409, "signing_mode_concurrency_conflict", "Hợp đồng đã thay đổi. Vui lòng tải lại.");
         if (contract.Status != RemoteContractStatus.DRAFT) throw new RemoteContractException(409, "signing_mode_not_editable", "Chỉ có thể thiết lập chế độ ký khi hợp đồng còn là bản nháp.");
         if (await db.SigningSessions.AnyAsync(x => x.ContractId == id && (x.FinalizedAt != null || (x.ExpiresAt != null && x.ExpiresAt > DateTimeOffset.UtcNow)), ct)) throw new RemoteContractException(409, "signing_mode_not_editable", "Hợp đồng đang có hoặc đã có phiên ký nên không thể đổi chế độ.");
@@ -81,6 +82,7 @@ public sealed class RemoteContractService(
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var item = await LockAccessibleAsync(actor, true, id, ct);
+        if (item.ParkingBuyerUserId.HasValue && item.Deadline != input.Deadline) throw ParkingContractLocked();
         if (item.Version != input.Version) throw new RemoteContractException(409, "metadata_concurrency_conflict", "Dữ liệu hợp đồng đã thay đổi. Vui lòng tải lại trước khi chỉnh sửa.");
         if (item.Status is RemoteContractStatus.COMPLETED or RemoteContractStatus.REJECTED or RemoteContractStatus.CANCELLED or RemoteContractStatus.EXPIRED || item.Deadline is { } currentDeadline && currentDeadline <= DateTimeOffset.UtcNow) throw new RemoteContractException(409, "metadata_edit_not_allowed", "Hợp đồng không còn đủ điều kiện chỉnh sửa thông tin.");
         if (await db.SigningSessions.AnyAsync(x => x.ContractId == id && x.Role == SignatureRole.RESIDENT && x.FinalizedAt != null, ct)) throw new RemoteContractException(409, "metadata_edit_not_allowed", "Cư dân đã ký hợp đồng nên không thể chỉnh sửa thông tin.");
@@ -145,6 +147,7 @@ public sealed class RemoteContractService(
     {
         if (input.ResidentUserId == Guid.Empty) throw new RemoteContractException(400, "resident_required", "Cần chọn cư dân.");
         var item = await db.Contracts.SingleOrDefaultAsync(x => x.Id == id && x.CreatorId == actor, ct) ?? throw new RemoteContractException(404, "contract_not_found", "Không tìm thấy hợp đồng."); EnsureModeSelected(item);
+        if (item.ParkingBuyerUserId is { } buyer && buyer != input.ResidentUserId) throw ParkingContractLocked();
         if (item.SigningMode == RemoteSigningMode.INVESTOR_AND_RESIDENT && item.Status != RemoteContractStatus.INVESTOR_SIGNED_DRAFT) throw new RemoteContractException(409, "investor_signature_required", "Chủ đầu tư cần ký hợp đồng trước khi chọn cư dân.");
         if (item.SigningMode == RemoteSigningMode.PRE_SIGNED_INVESTOR && item.Status != RemoteContractStatus.DRAFT) throw new RemoteContractException(409, "contract_not_editable", "Hợp đồng không còn đủ điều kiện gán cư dân.");
         await EnsureEligibleResidentAsync(input.ResidentUserId, true, ct);
@@ -178,6 +181,7 @@ public sealed class RemoteContractService(
     public async Task SendAsync(Guid actor, Guid id, SendRemoteContract input, CancellationToken ct)
     {
         var c = await db.Contracts.SingleOrDefaultAsync(x => x.Id == id && x.CreatorId == actor, ct) ?? throw new RemoteContractException(404, "contract_not_found", "Không tìm thấy hợp đồng."); EnsureModeSelected(c); if (c.ResidentId is null) throw new RemoteContractException(400, "resident_required", "Cần chọn cư dân trước khi gửi."); if (c.SigningMode == RemoteSigningMode.INVESTOR_AND_RESIDENT && c.Status != RemoteContractStatus.INVESTOR_SIGNED_DRAFT) throw new RemoteContractException(409, "investor_signature_required", "Chủ đầu tư cần ký hợp đồng trước khi gửi."); if (c.SigningMode == RemoteSigningMode.PRE_SIGNED_INVESTOR && c.Status != RemoteContractStatus.DRAFT) throw new RemoteContractException(409, "contract_not_draft", "Hợp đồng không còn ở bản nháp."); if (!await db.Documents.AnyAsync(x => x.ContractId == id && !x.IsFinal, ct)) throw new RemoteContractException(400, "original_document_required", "Cần tải PDF gốc trước khi gửi.");
+        if (c.ParkingBuyerUserId.HasValue) EnsureSigningDeadline(c);
         var roles = await db.SignatureFields.Where(x => x.ContractId == id).Select(x => x.Role).ToListAsync(ct);
         if (c.SigningMode == RemoteSigningMode.INVESTOR_AND_RESIDENT && !(roles.Contains(SignatureRole.INVESTOR) && roles.Contains(SignatureRole.RESIDENT))) throw new RemoteContractException(400, "both_fields_required", "Cần vị trí ký của hai bên.");
         if (c.SigningMode == RemoteSigningMode.PRE_SIGNED_INVESTOR && (roles.Count != 1 || roles[0] != SignatureRole.RESIDENT)) throw new RemoteContractException(400, "resident_field_required", "PDF ký sẵn cần đúng một vùng ký cư dân.");
@@ -188,6 +192,7 @@ public sealed class RemoteContractService(
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var contract = await LockAccessibleAsync(actor, true, id, ct);
+        if (contract.ParkingBuyerUserId.HasValue) throw ParkingContractLocked();
         if (contract.Status != RemoteContractStatus.DRAFT) throw new RemoteContractException(409, "contract_not_draft", "Chỉ hợp đồng bản nháp mới có thể xóa.");
         if (await db.SigningSessions.AnyAsync(x => x.ContractId == id && x.FinalizedAt != null, ct)
             || await db.Documents.AnyAsync(x => x.ContractId == id && x.IsFinal, ct))
@@ -245,6 +250,7 @@ public sealed class RemoteContractService(
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var contract = await LockAccessibleAsync(actor, true, id, ct);
+        if (contract.ParkingBuyerUserId.HasValue) throw ParkingContractLocked();
         if (contract.Version != input.Version) throw new RemoteContractException(409, "metadata_concurrency_conflict", "Dữ liệu hợp đồng đã thay đổi. Vui lòng tải lại trước khi chỉnh sửa.");
         if (contract.Status != RemoteContractStatus.REJECTED) throw new RemoteContractException(409, "contract_not_rejected", "Chỉ hợp đồng bị từ chối mới có thể chuyển cư dân ký.");
         if (contract.Deadline is { } deadline && deadline <= DateTimeOffset.UtcNow) throw new RemoteContractException(409, "deadline_expired", "Hạn ký đã hết. Vui lòng cập nhật hạn ký trước khi gửi lại.");
@@ -274,15 +280,34 @@ public sealed class RemoteContractService(
     }
     public async Task<RemoteDocumentMetadata> UploadOriginalAsync(Guid actor, Guid id, Stream input, long length, CancellationToken ct)
     {
-        var c = await OwnedDraftAsync(actor, id, ct); if (await db.Documents.AnyAsync(x => x.ContractId == id && !x.IsFinal, ct)) throw new RemoteContractException(409, "original_already_uploaded", "PDF gốc đã được tải lên."); if (length is <= 0 or > MaxPdfBytes) throw new RemoteContractException(400, "pdf_size_invalid", "PDF có dung lượng tối đa 20 MB."); await using var copy = new MemoryStream(); await input.CopyToAsync(copy, ct); var bytes = copy.ToArray(); if (bytes.Length != length || bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)) throw new RemoteContractException(400, "invalid_pdf", "Tệp không phải PDF hợp lệ.");
-        if (HasPotentialCryptographicSignature(bytes)) throw new RemoteContractException(400, "cryptographic_signature_unsupported", "PDF có dấu hiệu chữ ký số hoặc cấu trúc không thể kiểm tra an toàn trước khi chỉnh sửa.");
-        int pages; string metadata; try { using var parsed = PdfReader.Open(new MemoryStream(bytes, false), PdfDocumentOpenMode.Import); pages = parsed.PageCount; if (pages is < 1 or > 100) throw new RemoteContractException(400, "pdf_page_limit", "PDF phải có từ 1 đến 100 trang."); metadata = JsonSerializer.Serialize(Enumerable.Range(0, pages).Select(i => new { page = i + 1, width = parsed.Pages[i].Width, height = parsed.Pages[i].Height, rotation = parsed.Pages[i].Rotate })); } catch (RemoteContractException) { throw; } catch { throw new RemoteContractException(400, "invalid_pdf", "PDF bị lỗi, mã hóa hoặc không thể đọc."); }
+        var c = await OwnedDraftAsync(actor, id, ct); if (await db.Documents.AnyAsync(x => x.ContractId == id && !x.IsFinal, ct)) throw new RemoteContractException(409, "original_already_uploaded", "PDF gốc đã được tải lên."); if (length is <= 0 or > MaxPdfBytes) throw new RemoteContractException(400, "pdf_size_invalid", "PDF có dung lượng tối đa 20 MB."); await using var copy = new MemoryStream(); await input.CopyToAsync(copy, ct); var bytes = copy.ToArray();
+        var (pages, metadata) = ValidateOriginalPdf(bytes, length);
         StoredPdf stored;
         try { stored = await storage.PutOriginalAsync(c.Id, new MemoryStream(bytes, false), bytes.LongLength, ct); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception e) when (e is TaskCanceledException or TimeoutException) { throw new RemoteContractException(503, "pdf_upload_timeout", "Kho lưu trữ PDF phản hồi quá chậm. Vui lòng thử lại."); }
         catch (Exception e) when (e is IOException or HttpRequestException) { throw new RemoteContractException(503, "pdf_upload_failed", "Không thể tải PDF lên kho lưu trữ. Vui lòng thử lại."); }
         var doc = new ContractDocument { ContractId = id, StorageKey = stored.Key, Sha256 = stored.Sha256, Size = stored.Length, PageCount = pages, PageMetadata = metadata }; db.Documents.Add(doc); await AuditAsync(id, actor, "ORIGINAL_PDF_UPLOADED"); try { await db.SaveChangesAsync(ct); } catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_contract_documents_ContractId" }) { db.ChangeTracker.Clear(); await CleanupAsync(stored.Key, ct); throw new RemoteContractException(409, "original_already_uploaded", "PDF gốc đã được tải lên."); } catch { db.ChangeTracker.Clear(); await CleanupAsync(stored.Key, ct); throw; } return ToDocument(doc);
+    }
+
+    private static (int Pages, string Metadata) ValidateOriginalPdf(byte[] bytes, long length)
+    {
+        if (bytes.Length != length || bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8))
+            throw new RemoteContractException(400, "invalid_pdf", "Tệp không phải PDF hợp lệ.");
+        if (HasPotentialCryptographicSignature(bytes))
+            throw new RemoteContractException(400, "cryptographic_signature_unsupported", "PDF có dấu hiệu chữ ký số hoặc cấu trúc không thể kiểm tra an toàn trước khi chỉnh sửa.");
+        try
+        {
+            using var parsed = PdfReader.Open(new MemoryStream(bytes, false), PdfDocumentOpenMode.Import);
+            var pages = parsed.PageCount;
+            if (pages is < 1 or > 100) throw new RemoteContractException(400, "pdf_page_limit", "PDF phải có từ 1 đến 100 trang.");
+            return (pages, JsonSerializer.Serialize(Enumerable.Range(0, pages).Select(i => new
+            {
+                page = i + 1, width = parsed.Pages[i].Width, height = parsed.Pages[i].Height, rotation = parsed.Pages[i].Rotate
+            })));
+        }
+        catch (RemoteContractException) { throw; }
+        catch { throw new RemoteContractException(400, "invalid_pdf", "PDF bị lỗi, mã hóa hoặc không thể đọc."); }
     }
     public async Task<(RemoteDocumentMetadata Metadata, Stream Content)> DownloadOriginalAsync(Guid actor, bool admin, Guid id, CancellationToken ct)
     {
@@ -453,6 +478,7 @@ public sealed class RemoteContractService(
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var contract = await LockAccessibleAsync(actor, true, id, ct);
+        if (contract.ParkingBuyerUserId.HasValue) throw ParkingContractLocked();
         if (contract.Version != input.Version) throw new RemoteContractException(409, "metadata_concurrency_conflict", "Dữ liệu hợp đồng đã thay đổi. Vui lòng tải lại trước khi chỉnh sửa.");
         if (contract.Status != RemoteContractStatus.EXPIRED) throw new RemoteContractException(409, "contract_not_expired", "Chỉ hợp đồng hết hạn mới có thể gia hạn.");
         var previousStatus = await StatusBeforeExpiryAsync(contract, ct);

@@ -4,94 +4,346 @@
 @layout PropFlow.Web.Client.Layout.MainLayout
 @using PropFlow.Web.Client.Features.UtilityInsights.Services
 @using PropFlow.Web.Client.Features.UtilityInsights.Components
+@using PropFlow.Web.Client.Shared.Management
+@using PropFlow.Web.Client.Shared.Tables
 @inject UtilityInsightsApi Api
 @inject PropFlow.Web.Client.Services.Authentication.AuthSession Session
 @implements IDisposable
 
 <PageTitle>Phân tích điện nước — PropFlow</PageTitle>
-<main class="utility-workspace">
-    <header><small>HỖ TRỢ VẬN HÀNH</small><h1>Phân tích tiêu thụ điện nước</h1><p>Đối chiếu từng căn hộ với lịch sử riêng, xác minh trước khi thông báo cư dân.</p></header>
-    <form class="utility-filters" @onsubmit="Search" @onsubmit:preventDefault>
-        <label>Kỳ sử dụng<input type="month" value="@month" @onchange='args => month = args.Value?.ToString() ?? ""' disabled="@(loading || busy)" /></label>
-        <label>Căn hộ<input type="search" @bind="search" placeholder="Tìm số căn hộ" disabled="@(loading || busy)" /></label>
-        <button type="submit" disabled="@(loading || busy)">@(loading ? "Đang phân tích…" : "Xem phân tích")</button>
+<section class="utility-workspace" aria-label="Phân tích tiêu thụ điện nước">
+    <ManagementPageHeader Icon="monitoring" Title="Phân tích tiêu thụ điện nước"
+                          Description="Xem lịch sử tiêu thụ theo căn hộ và đối chiếu các kỳ có dấu hiệu bất thường." />
+
+    <form class="utility-filters utility-panel" @onsubmit="Search" @onsubmit:preventDefault>
+        <fieldset class="utility-period" disabled="@(loading || busy)">
+            <legend>Kỳ sử dụng</legend>
+            <div class="utility-fields">
+                <select @bind="filterMonth" aria-label="Tháng sử dụng">
+                    @for (var monthNumber = 1; monthNumber <= 12; monthNumber++)
+                    {
+                        <option value="@monthNumber">Tháng @monthNumber</option>
+                    }
+                </select>
+                <input type="number" @bind="filterYear" min="1" max="9999" required aria-label="Năm sử dụng" />
+            </div>
+        </fieldset>
+        <label class="utility-search">
+            Căn hộ
+            <span class="utility-search-field">
+                <span class="material-symbols-outlined" aria-hidden="true">search</span>
+                <input type="search" @bind="search" placeholder="Nhập số căn hộ" disabled="@(loading || busy)" />
+            </span>
+        </label>
+        <button class="pf-management-primary" type="submit" disabled="@(loading || busy)">
+            <span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>
+            Áp dụng bộ lọc
+        </button>
     </form>
-    @if (error is not null) { <p class="utility-feedback" role="alert">@error</p> }
-    @if (message is not null) { <p class="utility-feedback" role="status">@message</p> }
-    @if (loading) { <p role="status">Đang đọc chỉ số và đối chiếu lịch sử…</p> }
+
+    @if (error is not null && selected is null)
+    {
+        <p class="utility-feedback is-error" role="alert">
+            <span class="material-symbols-outlined" aria-hidden="true">error</span>@error
+        </p>
+    }
+    @if (loading)
+    {
+        <div class="utility-empty utility-panel" role="status">
+            <span class="utility-empty-icon material-symbols-outlined" aria-hidden="true">hourglass_top</span>
+            <p>Đang đọc chỉ số và đối chiếu lịch sử…</p>
+        </div>
+    }
     else if (data is not null)
     {
-        <div class="utility-list"><table><thead><tr><th>Căn hộ</th><th>Điện</th><th>Nước</th><th>Số liệu / Xét duyệt</th><th></th></tr></thead><tbody>
-            @foreach (var row in data.Items)
-            {
-                <tr @key="row.Id"><td><strong>@row.UnitNumber</strong></td><td><span class="utility-state @row.Analysis.Electricity.Severity.ToLowerInvariant()">@UtilityInsightsApi.SeverityLabel(row.Analysis.Electricity.Severity)</span></td><td><span class="utility-state @row.Analysis.Water.Severity.ToLowerInvariant()">@UtilityInsightsApi.SeverityLabel(row.Analysis.Water.Severity)</span></td><td>@(row.IsFinal ? "Đã chốt" : "Đang nhập") · @UtilityInsightsApi.ReviewLabel(row.Review)</td><td><button type="button" disabled="@busy" @onclick="() => Select(row)">Xem biểu đồ</button></td></tr>
-            }
-        </tbody></table></div>
-        @if (data.Items.Length == 0) { <p>Không có căn hộ phù hợp điều kiện tìm kiếm.</p> }
-        <nav class="utility-pagination" aria-label="Phân trang căn hộ"><span>@data.Total căn hộ · Trang @data.Page</span><button type="button" disabled="@(busy || page <= 1)" @onclick="Previous">Trước</button><button type="button" disabled="@(busy || page * data.PageSize >= data.Total)" @onclick="Next">Sau</button></nav>
-    }
-    @if (selected is not null)
-    {
-        <UtilityInsightDetail Data="selected">
-            <div class="utility-actions">
-                <button type="button" disabled="@(busy || selected.AiExplanation is not null)" @onclick="Explain">@(busy ? "Đang xử lý…" : "AI giải thích thêm")</button>
-                @if (Session.User?.Role == "MANAGER" && Abnormal(selected))
+        <div class="utility-results">
+            <section class="utility-panel utility-units" aria-labelledby="utility-units-title">
+                <header class="utility-list-heading">
+                    <div>
+                        <h2 id="utility-units-title">Danh sách căn hộ</h2>
+                        <p>Kỳ @period.ToString("MM/yyyy")</p>
+                    </div>
+                    <span class="utility-count">@data.Total căn hộ</span>
+                </header>
+                <div class="utility-list-tabs" role="group" aria-label="Lọc theo cảnh báo">
+                    <button type="button" aria-pressed="@(!needsReview ? "true" : "false")" disabled="@busy"
+                            @onclick="() => ChangeAlertFilter(false)">Tất cả</button>
+                    <button type="button" aria-pressed="@(needsReview ? "true" : "false")" disabled="@busy"
+                            @onclick="() => ChangeAlertFilter(true)">
+                        <span class="material-symbols-outlined" aria-hidden="true">notification_important</span>
+                        Cần kiểm tra
+                    </button>
+                </div>
+                @if (data.Items.Length == 0)
                 {
-                    @if (!selected.IsFinal) { <p>Cần chốt kỳ chỉ số qua quy trình hóa đơn trước khi xét duyệt và gửi cảnh báo.</p> }
-                    else if (selected.Review == "PENDING")
+                    <div class="utility-empty">
+                        <span class="utility-empty-icon material-symbols-outlined" aria-hidden="true">search_off</span>
+                        <h3>@(needsReview ? "Chưa có cảnh báo cần kiểm tra" : "Không có căn hộ phù hợp")</h3>
+                        <p>Thử chọn kỳ khác hoặc đổi từ khóa tìm kiếm.</p>
+                    </div>
+                }
+                else
+                {
+                    <ul class="utility-unit-list">
+                        @foreach (var row in data.Items)
+                        {
+                            var electricity = row.Analysis.Electricity.Severity;
+                            var water = row.Analysis.Water.Severity;
+                            <li @key="row.Id">
+                                <button class="utility-unit" type="button" disabled="@busy" aria-pressed="@(selected?.Id == row.Id ? "true" : "false")"
+                                        aria-controls="utility-unit-detail" @onclick="() => Select(row)">
+                                    <span class="utility-unit-heading">
+                                        <span class="utility-unit-icon material-symbols-outlined" aria-hidden="true">apartment</span>
+                                        <span class="utility-unit-identity">
+                                            <strong>@row.UnitNumber</strong>
+                                            <span>@(row.IsFinal ? "Đã chốt" : "Đang nhập") · @UtilityInsightsApi.ReviewLabel(row.Review)</span>
+                                            @if (row.Review == "PENDING" && Abnormal(row))
+                                            {
+                                                <span class="utility-review-tag">Cần kiểm tra</span>
+                                            }
+                                        </span>
+                                        <span class="utility-unit-link">
+                                            <span>Xem biểu đồ</span>
+                                            <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                                        </span>
+                                    </span>
+                                    <span class="utility-unit-signals">
+                                        <span class="utility-meter">
+                                            <span class="utility-meter-label"><span class="material-symbols-outlined" aria-hidden="true">bolt</span>Điện</span>
+                                            <span class="utility-state" data-severity="@electricity">@UtilityInsightsApi.SeverityLabel(electricity)</span>
+                                        </span>
+                                        <span class="utility-meter is-water">
+                                            <span class="utility-meter-label"><span class="material-symbols-outlined" aria-hidden="true">water_drop</span>Nước</span>
+                                            <span class="utility-state" data-severity="@water">@UtilityInsightsApi.SeverityLabel(water)</span>
+                                        </span>
+                                    </span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                    @if (data.Total > data.PageSize)
                     {
-                        <label>Ghi chú kiểm tra<textarea @bind="note" maxlength="500" placeholder="Kết quả đối chiếu chỉ số và thông tin đã xác minh" disabled="@busy"></textarea></label>
-                        <button type="button" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick='() => Review("CONFIRMED")'>Xác nhận và báo cư dân</button>
-                        <button type="button" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick='() => Review("DISMISSED")'>Bỏ qua cảnh báo</button>
+                        <TablePagination Page="page" TotalPages="@((int)Math.Ceiling(data.Total / (double)data.PageSize))"
+                                         Busy="@busy" Label="Phân trang căn hộ" PageChanged="ChangePage" />
                     }
                 }
-            </div>
-        </UtilityInsightDetail>
+            </section>
+            @if (data.Items.Length > 0 || selected is not null)
+            {
+                <div id="utility-unit-detail" class="utility-detail-pane" tabindex="-1" @ref="detailPane">
+                    @if (selected is not null)
+                    {
+                        <UtilityInsightDetail Data="selected">
+                            <InvestigationActions>
+                                @if (selected.AiMode != UtilityInsightsApi.InvestigationMode || selected.AiExplanation is null)
+                                {
+                                    <button class="pf-management-primary" type="button" disabled="@busy" @onclick="Explain">
+                                        <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+                                        @(explaining ? "Đang phân tích…" : "Phân tích AI")
+                                    </button>
+                                }
+                            </InvestigationActions>
+                            <InvestigationFeedback>
+                                @if (investigationError is not null)
+                                {
+                                    <p class="utility-feedback is-error" role="alert"><span class="material-symbols-outlined" aria-hidden="true">error</span>@investigationError</p>
+                                }
+                            </InvestigationFeedback>
+                            <ChildContent>
+                                <div class="utility-actions">
+                                    @if (error is not null)
+                                    {
+                                        <p class="utility-feedback is-error" role="alert"><span class="material-symbols-outlined" aria-hidden="true">error</span>@error</p>
+                                    }
+                                    @if (message is not null)
+                                    {
+                                        <p class="utility-feedback is-success" role="status"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>@message</p>
+                                    }
+                                    @if (Session.User?.Role == "MANAGER" && Abnormal(selected) && selected.Review == "PENDING")
+                                    {
+                                        var reviewDisabled = !selected.IsFinal || busy || string.IsNullOrWhiteSpace(note);
+                                        <div class="utility-review">
+                                            @if (!selected.IsFinal)
+                                            {
+                                                <div class="utility-review-hint">
+                                                    <span class="material-symbols-outlined" aria-hidden="true">lock</span>
+                                                    <div>
+                                                        <strong>Chờ phát hành hóa đơn dịch vụ</strong>
+                                                        <p>Phát hành hóa đơn kỳ @(selected.Month.AddMonths(1).ToString("MM/yyyy")) cho căn hộ này, rồi tải lại phân tích để xét duyệt.</p>
+                                                    </div>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <label>Ghi chú kiểm tra (bắt buộc)<textarea @bind="note" @bind:event="oninput" maxlength="500" placeholder="Ghi kết quả đối chiếu và thông tin đã xác minh" disabled="@busy"></textarea></label>
+                                            }
+                                            <div class="utility-review-actions">
+                                                <button class="pf-management-primary" type="button" disabled="@reviewDisabled" @onclick='() => Review("CONFIRMED")'>Xác nhận và báo cư dân</button>
+                                                <button class="pf-management-secondary" type="button" disabled="@reviewDisabled" @onclick='() => Review("DISMISSED")'>Bỏ qua cảnh báo</button>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </ChildContent>
+                        </UtilityInsightDetail>
+                    }
+                    else
+                    {
+                        <div class="utility-empty utility-panel utility-detail-empty">
+                            <span class="utility-empty-icon material-symbols-outlined" aria-hidden="true">monitoring</span>
+                            <h2>Chọn căn hộ để xem biểu đồ</h2>
+                            <p>Xem mức tiêu thụ điện, nước và kết quả đối chiếu với các kỳ trước.</p>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
     }
-</main>
+</section>
 
 @code {
-    private string month = DateTime.Today.ToString("yyyy-MM");
-    private string? search, error, message;
+    [SupplyParameterFromQuery(Name = "month")] private string? LinkedMonth { get; set; }
+    [SupplyParameterFromQuery(Name = "apartment")] private string? LinkedApartment { get; set; }
+    [SupplyParameterFromQuery(Name = "unit")] private string? LinkedUnit { get; set; }
+
+    private DateOnly period = DateOnly.FromDateTime(DateTime.Today);
+    private int filterMonth;
+    private int? filterYear;
+    private string? search, appliedSearch, error, message, investigationError;
     private string note = "";
     private int page = 1;
-    private bool loading, busy, disposed;
+    private int loadVersion;
+    private bool loading, busy, explaining, needsReview, disposed;
     private UtilityInsightPage? data;
     private UtilityInsightView? selected;
+    private ElementReference detailPane;
+    private bool focusDetail;
+    private (string? Month, string? Apartment, string? Unit)? loadedLink;
     private readonly CancellationTokenSource lifetime = new();
-    protected override Task OnInitializedAsync() => Load();
-    private static bool Abnormal(UtilityInsightView x) => x.Analysis.Electricity.Severity is "WATCH" or "HIGH" || x.Analysis.Water.Severity is "WATCH" or "HIGH";
-    private void Select(UtilityInsightView row) { selected = row; note = ""; error = message = null; }
-    private async Task Search() { if (loading || busy) return; page = 1; await Load(); }
-    private async Task Previous() { if (!loading && !busy && page > 1) { page--; await Load(); } }
-    private async Task Next() { if (loading || busy) return; page++; await Load(); }
-    private async Task Load()
+
+    protected override async Task OnParametersSetAsync()
     {
-        if (!DateOnly.TryParseExact(month + "-01", "yyyy-MM-dd", out var period)) { error = "Chọn tháng hợp lệ."; return; }
-        loading = true; error = null; selected = null; note = "";
-        try { var result = await Api.ListAsync(period, page, search, lifetime.Token); if (!disposed) { data = result.Data; error = result.IsSuccess ? null : result.Message; } }
+        var link = (LinkedMonth, LinkedApartment, LinkedUnit);
+        if (loadedLink == link) return;
+        loadedLink = link;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        period = DateOnly.TryParseExact(LinkedMonth, "yyyy-MM-dd", out var linkedPeriod)
+            ? linkedPeriod : new DateOnly(today.Year, today.Month, 1);
+        filterMonth = period.Month;
+        filterYear = period.Year;
+        search = appliedSearch = LinkedUnit;
+        page = 1;
+        needsReview = false;
+        await Load();
+        if (disposed || loadedLink != link || !Guid.TryParse(LinkedApartment, out var apartment) || data is null) return;
+
+        var row = data.Items.FirstOrDefault(item => item.ApartmentId == apartment);
+        if (row is not null)
+        {
+            Select(row);
+            return;
+        }
+
+        try
+        {
+            var result = await Api.GetAsync(apartment, period, lifetime.Token);
+            if (disposed || loadedLink != link) return;
+            if (result.Data is { } view) Select(view);
+            else error = result.Message;
+        }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        finally { if (!disposed) loading = false; }
     }
-    private Task Explain() => Operate(view => Api.ExplainAsync(view, lifetime.Token), "Đã cập nhật phần giải thích. Nếu AI chưa sẵn sàng, hãy dùng căn cứ thống kê để kiểm tra.");
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusDetail || selected is null) return;
+        focusDetail = false;
+        await detailPane.FocusAsync();
+    }
+
+    private static bool Abnormal(UtilityInsightView x) => x.Analysis.Electricity.Severity is "WATCH" or "HIGH" || x.Analysis.Water.Severity is "WATCH" or "HIGH";
+    private void Select(UtilityInsightView row)
+    {
+        selected = row;
+        note = "";
+        error = message = investigationError = null;
+        focusDetail = true;
+    }
+
+    private async Task Search()
+    {
+        if (loading || busy) return;
+        if (filterYear is not (>= 1 and <= 9999) || filterMonth is < 1 or > 12)
+        {
+            error = "Chọn tháng và năm hợp lệ.";
+            return;
+        }
+
+        period = new DateOnly(filterYear.Value, filterMonth, 1);
+        appliedSearch = search?.Trim();
+        page = 1;
+        await Load();
+    }
+
+    private async Task ChangePage(int value) { if (loading || busy) return; page = value; await Load(); }
+    private async Task ChangeAlertFilter(bool value)
+    {
+        if (loading || busy || needsReview == value) return;
+        needsReview = value;
+        page = 1;
+        await Load();
+    }
+
+    private async Task Load(bool keepSelection = false)
+    {
+        var version = ++loadVersion;
+        loading = true;
+        error = investigationError = null;
+        if (!keepSelection) { message = null; selected = null; note = ""; focusDetail = false; }
+        try
+        {
+            var result = await Api.ListAsync(period, page, appliedSearch, lifetime.Token, needsReview);
+            if (disposed || version != loadVersion) return;
+            if (keepSelection && result.Data is { } filtered && page > 1 && filtered.Items.Length == 0)
+            {
+                page = Math.Max(1, (int)Math.Ceiling(filtered.Total / (double)filtered.PageSize));
+                result = await Api.ListAsync(period, page, appliedSearch, lifetime.Token, needsReview);
+            }
+            if (disposed || version != loadVersion) return;
+            if (result.IsSuccess || !keepSelection) data = result.Data;
+            error = result.IsSuccess ? null : result.Message;
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { if (!disposed && version == loadVersion) loading = false; }
+    }
+    private Task Explain() => Operate(view => Api.ExplainAsync(view, lifetime.Token), null, isInvestigation: true);
     private Task Review(string decision) => Operate(view => Api.ReviewAsync(view, decision, note, lifetime.Token), decision == "CONFIRMED" ? "Đã xác nhận. Thông báo cư dân được xếp hàng gửi một lần." : "Đã ghi nhận kết quả bỏ qua cảnh báo.");
-    private async Task Operate(Func<UtilityInsightView, Task<PropFlow.Web.Client.Services.Api.ApiResult<UtilityInsightView>>> action, string success)
+    private async Task Operate(Func<UtilityInsightView, Task<PropFlow.Web.Client.Services.Api.ApiResult<UtilityInsightView>>> action,
+        string? success, bool isInvestigation = false)
     {
         if (busy || selected is null) return;
-        busy = true; error = message = null;
+        var operationLink = loadedLink;
+        busy = true; explaining = isInvestigation; error = message = investigationError = null;
         try
         {
             var result = await action(selected);
-            if (disposed) return;
+            if (disposed || operationLink != loadedLink) return;
             if (result.IsSuccess && result.Data is { } view)
             {
                 selected = view; message = success;
-                if (data is not null) data = data with { Items = data.Items.Select(x => x.Id == view.Id ? view : x).ToArray() };
+                if (!isInvestigation && needsReview) await Load(keepSelection: true);
+                else if (data is not null) data = data with { Items = data.Items.Select(x => x.Id == view.Id ? view : x).ToArray() };
             }
-            else { error = result.Message; if (result.Code == "utility_changed") { var detail = error; await Load(); error = detail; } }
+            else if (result.Code == "utility_changed")
+            {
+                await Load();
+                error = result.Message;
+            }
+            else if (isInvestigation) investigationError = result.Message;
+            else error = result.Message;
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        finally { if (!disposed) busy = false; }
+        finally { if (!disposed) busy = explaining = false; }
     }
     public void Dispose() { disposed = true; lifetime.Cancel(); lifetime.Dispose(); }
 }
