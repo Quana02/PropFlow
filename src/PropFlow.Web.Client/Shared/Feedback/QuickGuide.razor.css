@@ -14,7 +14,7 @@
 .guide-trigger:hover { color: var(--pf-accent); }
 .guide-trigger:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 
-.resident-guide {
+.quick-guide {
     position: fixed;
     inset: 0;
     width: 100%;
@@ -29,8 +29,8 @@
     color: var(--pf-text);
 }
 
-.resident-guide::backdrop { background: transparent; }
-.resident-guide[data-unanchored]::backdrop { background: #081425b8; }
+.quick-guide::backdrop { background: transparent; }
+.quick-guide[data-unanchored]::backdrop { background: #081425b8; }
 
 .guide-spotlight {
     position: fixed;

@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/resident-portal.css?v=20261201-records" />
 </HeadContent>
 
-<div class="resident-portal @(scrollRegionRoute is not null ? "resident-portal-pinned-header" : null)">
+<div class="resident-portal @(scrollRegionRoute is not null ? "resident-portal-pinned-header" : null)" data-quick-guide-scope>
     <ResidentBackground />
 
     <CascadingValue Value="_profileContext">
