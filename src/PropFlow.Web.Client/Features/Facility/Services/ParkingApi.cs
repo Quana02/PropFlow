@@ -17,8 +17,8 @@ public sealed class ParkingApi(AuthenticatedApiClient api)
     public Task<ApiResult<ParkingPurchaseView>> ChangePurchaseAsync(string scope, Guid id, string action,
         HttpMethod method, object? input, CancellationToken ct) =>
         api.SendAsync<ParkingPurchaseView>(method, $"{PurchaseRoot(scope)}/{id}/{action}", input, ct: ct);
-    public Task<ApiResult<ParkingPurchaseView>> SubmitPurchaseContractAsync(Guid id, MultipartFormDataContent input, CancellationToken ct) =>
-        api.SendMultipartAsync<ParkingPurchaseView>($"api/v1/parking-purchases/{id}/contract", input, ct);
+    public Task<ApiResult<ParkingPurchaseView>> CreatePurchaseContractAsync(Guid id, MultipartFormDataContent input, CancellationToken ct) =>
+        api.SendMultipartAsync<ParkingPurchaseView>(HttpMethod.Put, $"{PurchaseRoot("admin")}/{id}/contract", input, ct);
     private static string PurchaseRoot(string scope) => scope == "manager" ? "api/v1/parking-purchases" : $"api/v1/{scope}/parking-purchases";
     public Task<ApiResult<ParkingAreaSummary[]>> ListAsync(CancellationToken ct)=>api.SendAsync<ParkingAreaSummary[]>(HttpMethod.Get,Root,ct:ct);
     public Task<ApiResult<ParkingAreaView>> GetAsync(Guid id,CancellationToken ct)=>api.SendAsync<ParkingAreaView>(HttpMethod.Get,$"{Root}/{id}",ct:ct);
