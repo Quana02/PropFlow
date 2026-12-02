@@ -1,6 +1,10 @@
 using System.Reflection;
 using Microsoft.JSInterop;
 using PropFlow.Web.Client.Layout.Shared;
+using Microsoft.AspNetCore.Components;
+using PropFlow.Web.Client.Services.Authentication;
+using PropFlow.Web.Client.Services.Api;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace PropFlow.UnitTests;
 
@@ -14,6 +18,10 @@ public sealed class AppShellLifetimeTests
         var js = new DeferredModule();
         var shell = new ShellProbe(useAmbient);
         typeof(AppShell).GetProperty("JS", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(shell, js);
+        typeof(AppShell).GetProperty("Navigation", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(shell, new Navigation());
+        using var http = new HttpClient();
+        typeof(AppShell).GetProperty("Session", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(shell,
+            new AuthSession(new ApiClient(http, NullLogger<ApiClient>.Instance)));
 
         var initialization = shell.Render();
         var disposal = shell.DisposeAsync().AsTask();
@@ -33,6 +41,11 @@ public sealed class AppShellLifetimeTests
         }
 
         public Task Render() => OnAfterRenderAsync(firstRender: true);
+    }
+
+    private sealed class Navigation : NavigationManager
+    {
+        public Navigation() => Initialize("https://fixture.invalid/", "https://fixture.invalid/account");
     }
 
     private sealed class DeferredModule : IJSRuntime, IJSObjectReference

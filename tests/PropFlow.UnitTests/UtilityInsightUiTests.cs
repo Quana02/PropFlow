@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
 using PropFlow.Modules.Authentication.Contracts;
 using PropFlow.Web.Client.Features.UtilityInsights.Components;
 using PropFlow.Web.Client.Features.UtilityInsights.Pages;
@@ -53,6 +54,7 @@ public sealed class UtilityInsightUiTests
         session.Accept(new("test-token", DateTimeOffset.UtcNow.AddMinutes(10), new AccountResponse(Guid.NewGuid(), "tester", "Tester", null, null, "ACTIVE", true, role, [])));
         var capture = new Capture();
         await using var services = new ServiceCollection().AddLogging().AddSingleton(session)
+            .AddSingleton<IJSRuntime, StaticJavaScript>()
             .AddSingleton(new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance)).AddSingleton<UtilityInsightsApi>()
             .AddSingleton<IComponentActivator>(capture).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
@@ -91,6 +93,11 @@ public sealed class UtilityInsightUiTests
         });
     }
     private static void Refresh(ComponentBase component) => typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(component, null);
+    private sealed class StaticJavaScript : IJSRuntime
+    {
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) => throw new NotSupportedException("Static HTML renderer must not execute JS.");
+        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken ct, object?[]? args) => InvokeAsync<T>(identifier, args);
+    }
     private sealed class Capture : IComponentActivator
     {
         public UtilityInsightsManagement? Page;
