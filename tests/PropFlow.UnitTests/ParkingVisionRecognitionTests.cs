@@ -258,8 +258,13 @@ public sealed class ParkingVisionRecognitionTests
         canvas.DrawPath(arrowPath, paint);
         for (var i = 0; i < 5; i++)
             canvas.DrawRect(252 + i * 23, 251, 12, 2, paint);
-        using var labelTypeface = SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold);
-        using var labelFont = new SKFont(labelTypeface, 18);
+        using var labelStream = typeof(GeminiParkingPlanRecognition).Assembly
+            .GetManifestResourceStream("PropFlow.Parking.Fonts.DejaVuSans-Bold.ttf");
+        Assert.NotNull(labelStream);
+        using var labelData = SKData.Create(labelStream);
+        using var labelTypeface = SKTypeface.FromData(labelData);
+        using var labelFont = new SKFont(labelTypeface, 16);
+        Assert.True(labelFont.MeasureText("A 05") is > 0 and < 41, "Synthetic labels must fit inside the bay's OCR crop.");
         paint.IsAntialias = true;
         for (var i = 0; i < 5; i++)
             canvas.DrawText($"A 0{i + 1}", 132 + i * 45, 135, SKTextAlign.Center, labelFont, paint);
