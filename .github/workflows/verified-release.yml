@@ -1,0 +1,161 @@
+name: Verified PropFlow release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_commit:
+        description: Full 40-character reviewed commit SHA already merged into main
+        required: true
+        type: string
+      publish_images:
+        description: Publish verified images to GHCR after all gates pass
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  group: propflow-verified-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18.4-bookworm@sha256:882236b897e39051d2368c5ccc6cda944904723506b2dfc97f2a8f5bc9afa382
+        env:
+          POSTGRES_USER: fixture_owner
+          POSTGRES_PASSWORD: fixture-ci-only
+          POSTGRES_DB: propflow_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U fixture_owner -d propflow_test" --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      RELEASE_COMMIT: ${{ inputs.release_commit }}
+      PROPFLOW_TEST_DATABASE: Host=127.0.0.1;Port=5432;Database=propflow_test;Username=fixture_owner;Password=fixture-ci-only
+      ConnectionStrings__PropFlowTestDatabase: Host=127.0.0.1;Port=5432;Database=propflow_test;Username=fixture_owner;Password=fixture-ci-only
+      PROPFLOW_PARKING_POSTGRES: '1'
+      MSBUILDDISABLENODEREUSE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - name: Require main and an immutable release reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = 'refs/heads/main'
+          [[ "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.release_commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require reviewed commit to belong to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
+          git merge-base --is-ancestor "$RELEASE_COMMIT" refs/remotes/origin/main
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.22.3' # Same test runner as the verified local run.
+      - name: Verify checkout and pinned SDK archive
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -cne $env:RELEASE_COMMIT) { throw 'Checkout mismatch' }
+          ./deploy/docker/prepare-sdk.ps1
+          $sdk = Join-Path $env:RUNNER_TEMP 'propflow-sdk-8.0.314'
+          New-Item -ItemType Directory -Path $sdk | Out-Null
+          tar -xzf deploy/docker/sdk-cache/dotnet-sdk-8.0.314-linux-x64.tar.gz -C $sdk
+          $sdk | Out-File -Append -FilePath $env:GITHUB_PATH
+          "DOTNET_ROOT=$sdk" | Out-File -Append -FilePath $env:GITHUB_ENV
+      - name: Build and run unit, architecture and PostgreSQL tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(dotnet --version)" = '8.0.314'
+          dotnet build PropFlow.sln --artifacts-path artifacts/ci -m:1 /nr:false -p:UseSharedCompilation=false
+          dotnet build tests/PropFlow.BillingCycleTests/PropFlow.BillingCycleTests.csproj --artifacts-path artifacts/ci -m:1 /nr:false -p:UseSharedCompilation=false
+          dotnet test artifacts/ci/bin/PropFlow.UnitTests/debug/PropFlow.UnitTests.dll --logger 'trx;LogFileName=unit.trx' --results-directory artifacts/ci-results
+          dotnet test artifacts/ci/bin/PropFlow.ArchitectureTests/debug/PropFlow.ArchitectureTests.dll --logger 'trx;LogFileName=architecture.trx' --results-directory artifacts/ci-results
+          dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter 'FullyQualifiedName~Parking|FullyQualifiedName~RemoteOnlineSign|FullyQualifiedName~EmergencyCall|FullyQualifiedName~UtilityConsumption|FullyQualifiedName~AuthenticationFlowTests|FullyQualifiedName~PaymentAuthorizationHttpTests' --logger 'trx;LogFileName=integration.trx' --results-directory artifacts/ci-results
+          dotnet test artifacts/ci/bin/PropFlow.BillingCycleTests/debug/PropFlow.BillingCycleTests.dll --filter 'FullyQualifiedName~Reserved_demo_recipient|FullyQualifiedName~Disabled_finance_delivery|FullyQualifiedName~Finance_delivery_config|FullyQualifiedName~Email_failure_keeps_receipt|FullyQualifiedName~Durable_email_worker' --logger 'trx;LogFileName=mail.trx' --results-directory artifacts/ci-results
+          node --test tests/frontend/*.test.cjs
+      - name: Rehearse additive migrations on an owned fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build tools/deployment/ReleaseVerification/ReleaseVerification.csproj --artifacts-path artifacts/ci -m:1 /nr:false -p:UseSharedCompilation=false
+          dotnet artifacts/ci/bin/ReleaseVerification/debug/ReleaseVerification.dll artifacts/ci-release --verify
+          mkdir -p deploy/docker/release-bundle
+          cp artifacts/ci-release/upgrade.sql artifacts/ci-release/migrations.json deploy/docker/release-bundle/
+          cp deploy/server/apply-registry-release.py deploy/docker/release-bundle/
+          printf '%s\n' "$RELEASE_COMMIT" > deploy/docker/release-bundle/source-commit.txt
+          printf '%s\n' main > deploy/docker/release-bundle/source-branch.txt
+          (cd deploy/docker/release-bundle && sha256sum upgrade.sql > upgrade.sql.sha256)
+      - name: Build release images once and extract their exact publish output
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE_ROOT="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE_ROOT=$IMAGE_ROOT" >> "$GITHUB_ENV"
+          for role in api web; do
+            image="$IMAGE_ROOT-$role:$RELEASE_COMMIT-$GITHUB_RUN_ID"
+            target="$role"; if [ "$role" = api ]; then target=api-release; fi
+            docker build --platform linux/amd64 -f deploy/docker/Dockerfile --target "$target" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$RELEASE_COMMIT" --label 'org.opencontainers.image.ref.name=main' -t "$image" .
+            id=$(docker create "$image")
+            mkdir -p "artifacts/excel-real-$role"
+            docker cp "$id:/app/." "artifacts/excel-real-$role/"
+            docker rm "$id"
+          done
+      - name: Browser E2E against actual Web, API and PostgreSQL
+        shell: bash
+        env:
+          PROPFLOW_RUN_EXCEL_E2E: '1'
+          PROPFLOW_MANAGER_FILTERS_ONLY: '1'
+          PROPFLOW_FILTER_QA_FEATURES: parking,remote,utility,guide
+          RESIDENT_TEST_BROWSER: /usr/bin/google-chrome
+          PROPFLOW_EXCEL_PYTHON: /usr/bin/python3
+        run: dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter FullyQualifiedName~Real_excel_download_upload_preview_commit_postgresql_export_and_independent_read --logger 'trx;LogFileName=browser.trx' --results-directory artifacts/ci-results
+      - name: Publish exact verified images
+        if: ${{ inputs.publish_images }}
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1' EXIT
+          for role in api web; do
+            image="$IMAGE_ROOT-$role:$RELEASE_COMMIT-$GITHUB_RUN_ID"
+            docker push "$image"
+            docker image inspect "$image" --format '{{index .RepoDigests 0}}' > "artifacts/ci-release/$role-image.txt"
+          done
+          printf '%s\n' "$RELEASE_COMMIT" > artifacts/ci-release/source-commit.txt
+          printf '%s\n' main > artifacts/ci-release/source-branch.txt
+          sha256sum artifacts/ci-release/upgrade.sql > artifacts/ci-release/upgrade.sql.sha256
+          {
+            echo '### Verified immutable images (not deployed yet)'
+            echo 'Source branch: `main`'
+            echo "Commit: \`$RELEASE_COMMIT\`"
+            echo '```text'
+            cat artifacts/ci-release/api-image.txt artifacts/ci-release/web-image.txt
+            echo '```'
+            echo 'Use the guided server command only after reviewing this run and its verification artifacts.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload release and verification receipts
+        if: ${{ always() && hashFiles('artifacts/ci-results/*.trx', 'artifacts/ci-release/**', 'artifacts/excel-real-e2e/**/receipt.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-release-${{ inputs.release_commit }}-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            artifacts/ci-results/*.trx
+            artifacts/ci-release/
+            artifacts/excel-real-e2e/**/receipt.json
+            artifacts/excel-real-e2e/**/browser-result.json
+            artifacts/excel-real-e2e/**/javascript-evidence.json

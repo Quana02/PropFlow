@@ -48,6 +48,7 @@ public sealed partial class AuthenticationFlowTests
             using var started = await residentApi.PostAsJsonAsync(path, new StartEmergencyCall(clientRequestId, residentHub.ConnectionId));
             Assert.Equal(HttpStatusCode.OK, started.StatusCode);
             var call = (await started.Content.ReadFromJsonAsync<EmergencyCallView>())!;
+            call = await AnswerRingingCall(managerApi, call, managerHub.ConnectionId!);
             await residentHub.InvokeAsync("MediaConnected", call.Id, call.Revision);
             await managerHub.InvokeAsync("MediaConnected", call.Id, call.Revision);
             Assert.Equal("CONNECTED", (await managerApi.GetFromJsonAsync<EmergencyActiveCall>(path + "/active?connectionId=" + managerHub.ConnectionId))!.Call!.Status);
@@ -60,6 +61,7 @@ public sealed partial class AuthenticationFlowTests
             using var retry = await residentApi.PostAsync($"{path}/{call.Id}/retry", null);
             Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
             var retrying = (await retry.Content.ReadFromJsonAsync<EmergencyCallView>())!;
+            retrying = await AnswerRingingCall(managerApi, retrying, managerHub.ConnectionId!);
             Assert.True(retrying.Revision > call.Revision);
             await Assert.ThrowsAsync<HubException>(() => peerHub.InvokeAsync("Signal", before));
             await peerHub.InvokeAsync("Signal", before with { Revision = retrying.Revision });
@@ -85,6 +87,8 @@ public sealed partial class AuthenticationFlowTests
             var resumed = (await freshApi.GetFromJsonAsync<EmergencyActiveCall>(path + "/active?connectionId=" + freshHub.ConnectionId))!.Call!;
             Assert.NotNull(resumed);
             Assert.Equal(call.Id, resumed.Id);
+            resumed = await AnswerRingingCall(role == "MANAGER" ? freshApi : managerApi, resumed,
+                (role == "MANAGER" ? freshHub : managerHub).ConnectionId!);
             var after = new EmergencySignal(call.Id, resumed.Revision, "ice", """{"candidate":"pf04-after-new-session"}""");
             await peerHub.InvokeAsync("Signal", after);
             Assert.Equal(after, await recoveredSignals.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)));
@@ -105,5 +109,14 @@ public sealed partial class AuthenticationFlowTests
                 await db.SaveChangesAsync();
             }
         }
+    }
+
+    private static async Task<EmergencyCallView> AnswerRingingCall(HttpClient manager, EmergencyCallView call, string connectionId)
+    {
+        if (call.Status != "RINGING") return call;
+        using var response = await manager.PostAsJsonAsync($"api/v1/emergency-calls/{call.Id}/answer",
+            new AnswerEmergencyCall(connectionId, call.Revision, true));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<EmergencyCallView>())!;
     }
 }
