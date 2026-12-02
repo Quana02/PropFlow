@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using PropFlow.Api.Composition;
 using PropFlow.Modules.Billing.Contracts;
 using PropFlow.Modules.Billing.Domain.Invoices;
 using PropFlow.Modules.Billing.Infrastructure.Finance;
@@ -12,6 +13,9 @@ using PropFlow.Modules.PropertyAssets.Contracts;
 using PropFlow.Modules.PropertyAssets.Domain.Parking;
 using PropFlow.Modules.PropertyAssets.Infrastructure.Parking;
 using PropFlow.Modules.PropertyAssets.Infrastructure.Persistence;
+using PropFlow.Modules.RemoteOnlineSign.Application;
+using PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence;
+using PropFlow.Modules.Residents.Contracts;
 
 namespace PropFlow.IntegrationTests;
 
@@ -109,13 +113,23 @@ public sealed class ParkingPurchasePostgresTests
             Assert.Equal(winner.user, opened.Buyer);
             Assert.Equal(pdf, opened.Pdf);
             async Task Reconcile() => await Call(async x => { await x.ReconcileAsync(default); return true; });
+            var extendedDeadline = purchase.ExpiresAt.AddDays(2).ToUnixTimeSeconds();
+            gateway.Signing = new("DRAFT", false, false, DateTimeOffset.FromUnixTimeSeconds(extendedDeadline));
+            await Reconcile();
+            var extended = Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Id == purchase.Id);
+            Assert.Equal(extendedDeadline, extended.ExpiresAt.ToUnixTimeSeconds());
             gateway.Signing = new("COMPLETED", true, false);
             await Reconcile();
             Assert.Null(Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Id == purchase.Id).InvoiceId);
+            Assert.Equal(409, (await Assert.ThrowsAsync<ParkingFailure>(() => Call(x => x.IssueAndSendInvoiceAsync(purchase.Id, signingAdmin, default)))).Status);
+            Assert.Equal(404, (await Assert.ThrowsAsync<ParkingFailure>(() => Call(x => x.IssueAndSendInvoiceAsync(purchase.Id, otherAdmin, default)))).Status);
             gateway.Signing = new("COMPLETED", true, true);
             await Reconcile();
             var awaiting = Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Id == purchase.Id);
-            var invoiceId = awaiting.InvoiceId!.Value;
+            Assert.Equal(ParkingPurchaseStatus.AwaitingPayment, awaiting.Status);
+            var invoiceId = Assert.IsType<Guid>(awaiting.InvoiceId);
+            Assert.Equal(invoiceId, await Call(x => x.IssueAndSendInvoiceAsync(purchase.Id, signingAdmin, default)));
+            Assert.Equal(invoiceId, Assert.Single(gateway.NotifiedInvoices));
             var now = clock.UtcNow;
             var firstPayment = new Payment("PARKING-TEST-1", invoiceId, Price - 1, "BANK_TRANSFER", now, now, winner.user);
             var lastPayment = new Payment("PARKING-TEST-2", invoiceId, 1, "BANK_TRANSFER", now, now, winner.user);
@@ -132,17 +146,35 @@ public sealed class ParkingPurchasePostgresTests
             await Reconcile();
             var bought = Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Status == ParkingPurchaseStatus.Sold);
             Assert.Equal(gateway.Buyer.ApartmentId, bought.ApartmentId);
+            Assert.NotNull(bought.ContractId);
+            var managerPurchase = Assert.Single(await Call(x => x.ListAsync("MANAGER", manager, default)), x => x.Id == purchase.Id);
+            Assert.Null(managerPurchase.ContractId);
             Assert.Contains(await Call(x => x.ListAsync("ADMIN", signingAdmin, default)), x => x.Id == purchase.Id && x.Status == ParkingPurchaseStatus.Sold);
             Assert.Equal(new[] { "SOLD", "AVAILABLE", "AVAILABLE", "AVAILABLE" }, (await Read()).Spaces.Select(x => x.ListingStatus));
 
             await Call(x => x.RegisterVehicleAsync(purchase.Id, winner.user, "43A-123.45", default));
-            await Call(x => x.AssignAsync(purchase.Id, manager, staff, default));
+            Assert.Null((await Call(x => x.AssignAsync(purchase.Id, manager, staff, default))).ContractId);
             Assert.Equal(404, (await Assert.ThrowsAsync<ParkingFailure>(() => Call(x => x.OperateAsync(purchase.Id, Guid.NewGuid(), new("HANDOVER", null), default)))).Status);
             foreach (var kind in new[] { "HANDOVER", "VERIFY_VEHICLE", "ENTRY", "EXIT" })
                 await Call(x => x.OperateAsync(purchase.Id, staff, new(kind, null), default));
             var slotAfterExit = (await Read()).Spaces[0];
             Assert.Equal("AVAILABLE", slotAfterExit.Status);
             Assert.Equal("SOLD", slotAfterExit.ListingStatus);
+            var purchaseInfo = Assert.IsType<ParkingSpacePurchaseInfo>(slotAfterExit.Purchase);
+            Assert.Equal(gateway.Buyer.Name, purchaseInfo.BuyerName);
+            Assert.Equal(Price, purchaseInfo.AgreedPriceVnd);
+            Assert.True(purchaseInfo.HandedOver);
+            Assert.Equal("43A12345", purchaseInfo.VehiclePlate);
+            await using (var readDb = new PropertyAssetsDbContext(options))
+            {
+                var store = new EfParkingStore(readDb);
+                var owned = Assert.IsType<PublishedParkingArea>(await store.ReadPublishedAsync(areaId, default, winner.user));
+                Assert.Equal(purchaseInfo, owned.Spaces[0].Purchase);
+                var other = Assert.IsType<PublishedParkingArea>(await store.ReadPublishedAsync(areaId, default, Guid.NewGuid()));
+                Assert.Equal(ParkingListingStatus.Sold, other.Spaces[0].ListingStatus);
+                Assert.Null(other.Spaces[0].Purchase);
+                Assert.Null(other.Spaces[0].PriceVnd);
+            }
             await using var audit = new PropertyAssetsDbContext(options);
             Assert.Equal(1, await audit.Set<ParkingAction>().CountAsync(x => x.Action == "PURCHASE_SOLD"));
             Assert.Equal(1, await audit.Set<ParkingAction>().CountAsync(x => x.Action == "PARKING_EXIT"));
@@ -155,6 +187,46 @@ public sealed class ParkingPurchasePostgresTests
             Assert.Equal(Price, invoice.TotalAmount);
             Assert.Equal(winner.user, (await invoicing.InvoiceRecipients.AsNoTracking().SingleAsync()).UserId);
             Assert.False(invoicing.Database.HasPendingModelChanges());
+
+            var toDelete = await Call(x => x.RequestAsync(areaId, new(slots[1].Id, Price), winner.user, default));
+            using var draftPdf = new MemoryStream(pdf);
+            await Call(x => x.SignAsync(toDelete.Id, signingAdmin, default, draftPdf));
+            gateway.Signing = new("CANCELLED", false, false);
+            await Reconcile();
+            var deleted = Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Id == toDelete.Id);
+            Assert.Equal(ParkingPurchaseStatus.Cancelled, deleted.Status);
+            Assert.False(deleted.HasContractDraft);
+            Assert.Equal("AVAILABLE", (await Read()).Spaces[1].ListingStatus);
+
+            var toRenew = await Call(x => x.RequestAsync(areaId, new(slots[2].Id, Price), winner.user, default));
+            using var renewalPdf = new MemoryStream(pdf);
+            await Call(x => x.SignAsync(toRenew.Id, signingAdmin, default, renewalPdf));
+            gateway.Signing = new("EXPIRED", false, false);
+            await Reconcile();
+            Assert.Equal("AVAILABLE", (await Read()).Spaces[2].ListingStatus);
+            var anotherBuyer = Guid.NewGuid();
+            var otherHold = await Call(x => x.RequestAsync(areaId, new(slots[2].Id, Price), anotherBuyer, default));
+            var newDeadline = clock.UtcNow.AddDays(2);
+            async Task Renew(bool commit = true)
+            {
+                await using var connection = new NpgsqlConnection(target.ConnectionString);
+                await using var contracts = new RemoteOnlineSignDbContext(new DbContextOptionsBuilder<RemoteOnlineSignDbContext>().UseNpgsql(connection).Options);
+                await using var assets = new PropertyAssetsDbContext(new DbContextOptionsBuilder<PropertyAssetsDbContext>().UseNpgsql(connection).Options);
+                var renewal = new ParkingReservationRenewal(contracts, assets, new ActiveResidence(gateway.Buyer), new BuildingTimeZone(), clock);
+                await using var transaction = await contracts.Database.BeginTransactionAsync();
+                await renewal.RenewAsync(toRenew.Id, signingAdmin, winner.user, newDeadline, true, default);
+                if (commit) await transaction.CommitAsync();
+            }
+            Assert.Equal(409, (await Assert.ThrowsAsync<RemoteContractException>(() => Renew())).Status);
+            await Call(x => x.CancelAsync(otherHold.Id, anotherBuyer, default));
+            await Renew(commit: false);
+            Assert.Equal("AVAILABLE", (await Read()).Spaces[2].ListingStatus);
+            await Renew();
+            Assert.Equal("RESERVED", (await Read()).Spaces[2].ListingStatus);
+            var renewed = Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Id == toRenew.Id);
+            Assert.Equal(ParkingPurchaseStatus.Signing, renewed.Status);
+            Assert.Equal(newDeadline.ToUnixTimeSeconds(), renewed.ExpiresAt.ToUnixTimeSeconds());
+            Assert.Equal(toRenew.Id, renewed.ContractId);
         }
         finally { await TestDatabaseSafety.DropAsync(admin, name); }
     }
@@ -172,6 +244,12 @@ public sealed class ParkingPurchasePostgresTests
         public ParkingSigningState? Signing { get; set; }
         public bool FailOpeningDraft { get; set; }
         public (Guid Admin, Guid Buyer, byte[] Pdf)? OpenedDraft { get; private set; }
+        public HashSet<Guid> NotifiedInvoices { get; } = [];
+        public Task NotifyInvoiceAsync(Guid invoice, CancellationToken ct)
+        {
+            NotifiedInvoices.Add(invoice);
+            return Task.CompletedTask;
+        }
         public Task<ParkingBuyer?> GetBuyerAsync(Guid userId, CancellationToken ct) => Task.FromResult<ParkingBuyer?>(Buyer);
         public Task<ParkingStaffOption[]> StaffAsync(CancellationToken ct) => Task.FromResult(new[] { new ParkingStaffOption(StaffId, "Staff thử") });
         public void ValidateContract(byte[] pdf) => Assert.NotEmpty(pdf);
@@ -205,6 +283,17 @@ public sealed class ParkingPurchasePostgresTests
     {
         public Task<IReadOnlyList<BillingHousehold>> ListAsync(DateOnly date, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<BillingHousehold>>([]);
+    }
+
+    private sealed class ActiveResidence(ParkingBuyer buyer) : IResidentResidenceSource
+    {
+        public Task<ActiveResidentResidence?> FindActiveAsync(Guid userId, DateOnly date, CancellationToken ct) =>
+            Task.FromResult<ActiveResidentResidence?>(new(buyer.ResidentId, Guid.NewGuid(), buyer.ApartmentId));
+    }
+
+    private sealed class BuildingTimeZone : ICurrentBuildingTimeZone
+    {
+        public Task<string> GetAsync(CancellationToken ct) => Task.FromResult(TimeZoneInfo.Utc.Id);
     }
 
     private sealed class UnusedRecognition : IParkingPlanRecognition

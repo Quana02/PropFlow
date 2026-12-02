@@ -111,6 +111,11 @@ public sealed partial class BillingCycle(BillingDbContext db, IBillingHouseholdD
         await ReconcileAsync(null, ct);
     }
     public async Task NotifyPaymentAsync(Guid invoiceId, CancellationToken ct) => await ReconcileAsync(invoiceId, ct);
+    public async Task NotifyInvoiceAsync(Guid invoiceId, CancellationToken ct)
+    {
+        await ConfigureTimeZoneAsync(ct);
+        await ReconcileAsync(invoiceId, ct);
+    }
     private async Task ReconcileAsync(Guid? invoiceId, CancellationToken ct)
     {
         var today = Today;
@@ -129,6 +134,7 @@ public sealed partial class BillingCycle(BillingDbContext db, IBillingHouseholdD
                 {
                     InvoiceType.MONTHLY_RENTAL => ("Hóa đơn tiền thuê tháng mới", $"Tiền thuê: {FinanceDocuments.Money(rental)}."),
                     InvoiceType.SERVICE_REQUEST => ("Hóa đơn yêu cầu dịch vụ mới", $"Chi phí yêu cầu: {FinanceDocuments.Money(service)}."),
+                    InvoiceType.PARKING_PURCHASE => ("Hóa đơn mua ô đỗ xe", $"Tiền mua ô đỗ: {FinanceDocuments.Money(service)}."),
                     _ when rentalDetails.Length > 0 => ("Hóa đơn phí dịch vụ mới",
                         $"Phí dịch vụ: {FinanceDocuments.Money(service)}.{rentalDetails} Tổng cộng: {FinanceDocuments.Money(service + rental)}."),
                     _ => ("Hóa đơn phí dịch vụ mới", $"Tổng phí dịch vụ: {FinanceDocuments.Money(service)}.")

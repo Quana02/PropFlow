@@ -42,10 +42,12 @@ public sealed partial class ParkingHttpTests
         using var create = await client.PutAsync($"{purchase}/contract", upload);
         using var resume = await client.PostAsync($"{purchase}/contract", null);
         using var reject = await client.PostAsJsonAsync($"{purchase}/reject", new ParkingPurchaseDecision("Từ chối"));
+        using var invoice = await client.PostAsync($"{purchase}/invoice", null);
         Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, resume.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, reject.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, invoice.StatusCode);
         await app.StopAsync();
     }
 
