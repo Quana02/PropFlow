@@ -14,6 +14,7 @@ public sealed partial class AuthenticationFlowTests
 {
     [Theory]
     [InlineData("WAITING")]
+    [InlineData("RINGING")]
     [InlineData("CONNECTING")]
     [InlineData("CONNECTED")]
     [Trait("Security", "PF-AUTHZ-04")]
@@ -49,6 +50,8 @@ public sealed partial class AuthenticationFlowTests
             using var opened = await residentApi.PostAsJsonAsync(path, new StartEmergencyCall(requestId, residentHub.ConnectionId));
             Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
             var call = (await opened.Content.ReadFromJsonAsync<EmergencyCallView>())!;
+            if (phase is "CONNECTING" or "CONNECTED")
+                call = await AnswerRingingCall(managerApi, call, managerHub.ConnectionId!);
             if (phase == "CONNECTED")
             {
                 await residentHub.InvokeAsync("MediaConnected", call.Id, call.Revision);
@@ -56,7 +59,7 @@ public sealed partial class AuthenticationFlowTests
             }
             var before = (await residentApi.GetFromJsonAsync<EmergencyActiveCall>(path + "/active?connectionId=" + residentHub.ConnectionId))!.Call!;
             Assert.Equal(phase, before.Status);
-            if (phase != "WAITING")
+            if (phase is "CONNECTING" or "CONNECTED")
             {
                 var positive = new EmergencySignal(call.Id, call.Revision, "ice", """{"candidate":"pf04-phase-before"}""");
                 await residentHub.InvokeAsync("Signal", positive);
@@ -83,6 +86,7 @@ public sealed partial class AuthenticationFlowTests
             await recovered.StartAsync(); await recovered.InvokeAsync("Heartbeat");
             var current = (await newApi.GetFromJsonAsync<EmergencyActiveCall>(path + "/active?connectionId=" + recovered.ConnectionId))!.Call!;
             Assert.Equal(call.Id, current.Id);
+            current = await AnswerRingingCall(managerApi, current, managerHub.ConnectionId!);
             var after = new EmergencySignal(call.Id, current.Revision, "ice", """{"candidate":"pf04-phase-after"}""");
             await managerHub.InvokeAsync("Signal", after);
             Assert.Equal(after, await recoveredFrames.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)));

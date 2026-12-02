@@ -46,6 +46,7 @@ deploy/tls/
 api.production.json
 postgres-password.txt
 deploy/docker/sdk-cache/
+deploy/docker/release-bundle/
 *.pubxml
 *.publishsettings
 

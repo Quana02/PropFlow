@@ -14,6 +14,18 @@ internal static class ParkingPlanText
     private static readonly Lazy<Glyph[]> Templates = new(BuildTemplates);
     private sealed record Glyph(char Value, double Aspect, float[] Coverage);
 
+    // Skia's no-dependencies Linux build can have an empty system font manager.
+    // Load an owned typeface from the assembly so raster OCR works in slim images too.
+    private static SKTypeface CreateReferenceTypeface(bool bold)
+    {
+        var name = bold ? "DejaVuSans-Bold.ttf" : "DejaVuSans.ttf";
+        using var stream = typeof(ParkingPlanText).Assembly.GetManifestResourceStream("PropFlow.Parking.Fonts." + name)
+            ?? throw new InvalidOperationException("Không tìm thấy font tham chiếu nhận diện sơ đồ.");
+        using var data = SKData.Create(stream);
+        return SKTypeface.FromData(data)
+            ?? throw new InvalidOperationException("Không đọc được font tham chiếu nhận diện sơ đồ.");
+    }
+
     internal static string? ReadBay(SKBitmap source, ParkingShape bay, ParkingDrawing drawing)
     {
         var scaleX = (double)source.Width / drawing.Width;
@@ -239,11 +251,9 @@ internal static class ParkingPlanText
         using var bitmap = new SKBitmap(70, 66);
         using var canvas = new SKCanvas(bitmap);
         using var paint = new SKPaint { Color = SKColors.White, IsAntialias = true };
-        foreach (var family in new[] { "Arial", "Segoe UI", "DejaVu Sans" })
-        foreach (var style in new[] { SKFontStyle.Normal, SKFontStyle.Bold })
+        void AddTypeface(SKTypeface face)
         {
-            using var face = SKTypeface.FromFamilyName(family, style);
-            using var font = new SKFont(face ?? SKTypeface.Default, 50);
+            using var font = new SKFont(face, 50);
             foreach (var value in Alphabet)
             {
                 canvas.Clear(SKColors.Black);
@@ -252,6 +262,18 @@ internal static class ParkingPlanText
                 if (Normalize(ink, bitmap.Width, new SKRectI(0, 0, bitmap.Width, bitmap.Height), value) is { } glyph)
                     result.Add(glyph);
             }
+        }
+        foreach (var bold in new[] { false, true })
+        {
+            using var face = CreateReferenceTypeface(bold);
+            AddTypeface(face);
+        }
+        // Preserve additional installed-font coverage on hosts which provide it.
+        foreach (var family in new[] { "Arial", "Segoe UI", "DejaVu Sans" })
+        foreach (var style in new[] { SKFontStyle.Normal, SKFontStyle.Bold })
+        {
+            using var face = SKTypeface.FromFamilyName(family, style);
+            if (face is { GlyphCount: > 0 }) AddTypeface(face);
         }
         return result.ToArray();
     }

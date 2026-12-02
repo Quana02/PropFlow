@@ -484,6 +484,7 @@ public sealed partial class AuthenticationFlowTests(AuthDatabaseFixture database
         using var accepted = await browser.PostAsJsonAsync(path, start);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         var call = (await accepted.Content.ReadFromJsonAsync<EmergencyCallView>())!;
+        call = await AnswerRingingCall(managerApi, call, managerHub.ConnectionId!);
         await residentHub.InvokeAsync("MediaConnected", call.Id, call.Revision);
         await managerHub.InvokeAsync("MediaConnected", call.Id, call.Revision);
 
@@ -599,7 +600,7 @@ public sealed partial class AuthenticationFlowTests(AuthDatabaseFixture database
     }
 
     [Fact]
-    public void All_seven_SignalR_paths_keep_their_endpoint_authorization()
+    public void All_eight_SignalR_paths_keep_their_endpoint_authorization()
     {
         var expected = new (string Route, string Type, string? Role, string? Policy)[]
         {
@@ -608,6 +609,7 @@ public sealed partial class AuthenticationFlowTests(AuthDatabaseFixture database
             ("/hubs/announcements", "AnnouncementHub", null, "announcements.access"),
             ("/hubs/resident-notifications", "ResidentNotificationHub", null, null),
             ("/hubs/notifications", "ResidentNotificationHub", null, null),
+            ("/hubs/remote-online-sign", "RemoteOnlineSignHub", "ADMIN,RESIDENT", null),
             ("/hubs/support-chat", "SupportChatHub", null, "support-chat.use"),
             ("/hubs/emergency-calls", "EmergencyCallHub", null, "support-chat.use")
         };

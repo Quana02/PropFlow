@@ -18,7 +18,7 @@ public sealed partial class AuthenticationFlowTests
     [Theory]
     [MemberData(nameof(ActiveCommunicationRevocationCases))]
     [Trait("Security", "PF-AUTHZ-04")]
-    public async Task Active_chat_preserves_history_and_sends_new_draft_typing_and_message_updates_only_to_current_sessions(string role, string cause)
+    public async Task Active_chat_preserves_private_drafts_and_delivers_typing_and_messages_only_to_current_sessions(string role, string cause)
     {
         await using var permissionRecovery = new PermissionFixtureRecovery(this);
         await using var scope = database.Factory.Services.CreateAsyncScope();
@@ -55,9 +55,8 @@ public sealed partial class AuthenticationFlowTests
         var chat = (await opened.Content.ReadFromJsonAsync<SupportConversationView>())!;
         Assert.Equal("ACTIVE", chat.Status);
         Assert.Equal(m.User.Id, await db.SupportConversations.Where(item => item.Id == chat.Id).Select(item => item.ManagerUserId).SingleAsync());
-        var firstDraftAt = System.Diagnostics.Stopwatch.StartNew();
         await residentHub.InvokeAsync("ResidentDraft", chat.Id, 1L, "PF04 draft before");
-        Assert.Equal("PF04 draft before", (await drafts.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).Text);
+        Assert.False(drafts.Reader.TryRead(out _));
         await managerHub.InvokeAsync("ManagerTyping", chat.Id, true);
         Assert.Equal(chat.Id, (await typing.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).ConversationId);
         var affectedApi = role == "MANAGER" ? managerApi : residentApi;
@@ -87,13 +86,9 @@ public sealed partial class AuthenticationFlowTests
         var liveResident = role == "RESIDENT" ? freshHub : residentHub;
         var liveManager = role == "MANAGER" ? freshHub : managerHub;
         var draftText = "PF04 new private draft " + Guid.NewGuid();
-        output.WriteLine($"Draft interval before recovery frame: {firstDraftAt.Elapsed.TotalMilliseconds:F1} ms");
-        // The unchanged sender connection is subject to the approved 200 ms frame gate.
-        var remaining = TimeSpan.FromMilliseconds(220) - firstDraftAt.Elapsed;
-        if (remaining > TimeSpan.Zero) await Task.Delay(remaining);
         await liveResident.InvokeAsync("ResidentDraft", chat.Id, 2L, draftText);
-        var deliveredDraft = await (role == "MANAGER" ? freshDrafts : drafts).Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Equal(draftText, deliveredDraft.Text);
+        Assert.False(drafts.Reader.TryRead(out _));
+        Assert.False(freshDrafts.Reader.TryRead(out _));
         // A clear frame is not throttled by the preceding positive control.
         await liveManager.InvokeAsync("ManagerTyping", chat.Id, false);
         Assert.Equal(chat.Id, (await (role == "RESIDENT" ? freshTyping : typing).Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).ConversationId);
@@ -108,6 +103,8 @@ public sealed partial class AuthenticationFlowTests
         Assert.False(await db.SupportMessages.AnyAsync(item => item.ConversationId == chat.Id && item.Text == draftText));
         Assert.False((role == "MANAGER" ? drafts.Reader.TryRead(out _) : typing.Reader.TryRead(out _)));
         Assert.False(unrelated.Reader.TryRead(out _));
+        Assert.False(drafts.Reader.TryRead(out _));
+        Assert.False(freshDrafts.Reader.TryRead(out _));
         Assert.Equal(HttpStatusCode.Unauthorized, await BearerStatus(affected.AccessToken));
     }
 }
