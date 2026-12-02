@@ -40,6 +40,7 @@ public sealed class ParkingPurchasePostgresTests
             await using (var payments = new PaymentsDbContext(paymentOptions)) await payments.Database.MigrateAsync();
             var gateway = new SaleDependencies(billingOptions, paymentOptions);
             var manager = Guid.NewGuid();
+            var signingAdmin = Guid.NewGuid();
             var staff = gateway.StaffId;
             Guid areaId;
             var slots = Enumerable.Range(0, 4)
@@ -80,16 +81,33 @@ public sealed class ParkingPurchasePostgresTests
             var purchase = winner.Purchase!;
             Assert.Equal(purchase.Id, (await Call(x => x.RequestAsync(areaId, new(slots[0].Id, Price), winner.user, default))).Id);
             Assert.Equal("RESERVED", (await Read()).Spaces[0].ListingStatus);
+            Assert.Equal(purchase.Id, Assert.Single(await Call(x => x.ListAsync("ADMIN", signingAdmin, default))).Id);
+            Assert.Equal("parking_contract_required", (await Assert.ThrowsAsync<ParkingFailure>(() =>
+                Call(x => x.SignAsync(purchase.Id, signingAdmin, default)))).Code);
             Assert.Equal(404, (await Assert.ThrowsAsync<ParkingFailure>(() => Call(x => x.CancelAsync(purchase.Id, Guid.NewGuid(), default)))).Status);
             foreach (var index in new[] { 1, 2, 3 })
             {
                 var held = await Call(x => x.RequestAsync(areaId, new(slots[index].Id, Price), winner.user, default));
                 if (index == 1) await Call(x => x.CancelAsync(held.Id, winner.user, default));
-                if (index == 2) await Call(x => x.RejectAsync(held.Id, manager, "Từ chối kiểm thử", default));
+                if (index == 2) await Call(x => x.RejectAsync(held.Id, signingAdmin, "Từ chối kiểm thử", default));
             }
-            await Call(x => x.ApproveAsync(purchase.Id, manager, default));
-            await Call(x => x.SubmitContractAsync(purchase.Id, new MemoryStream("%PDF-1.4"u8.ToArray()), manager, default));
-            await Call(x => x.SignAsync(purchase.Id, Guid.NewGuid(), default));
+            var pdf = "%PDF-1.4"u8.ToArray();
+            using var upload = new MemoryStream(pdf);
+            gateway.FailOpeningDraft = true;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Call(x => x.SignAsync(purchase.Id, signingAdmin, default, upload)));
+            var saved = Assert.Single(await Call(x => x.ListAsync("ADMIN", signingAdmin, default)), x => x.Id == purchase.Id);
+            Assert.Equal(ParkingPurchaseStatus.Signing, saved.Status);
+            Assert.True(saved.HasContractDraft);
+            var otherAdmin = Guid.NewGuid();
+            Assert.DoesNotContain(await Call(x => x.ListAsync("ADMIN", otherAdmin, default)), x => x.Id == purchase.Id);
+            Assert.Equal(409, (await Assert.ThrowsAsync<ParkingFailure>(() => Call(x => x.SignAsync(purchase.Id, otherAdmin, default)))).Status);
+            Assert.Null(Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Id == purchase.Id).ContractId);
+            var signing = await Call(x => x.SignAsync(purchase.Id, signingAdmin, default));
+            Assert.Equal(purchase.Id, signing.ContractId);
+            var opened = gateway.OpenedDraft!.Value;
+            Assert.Equal(signingAdmin, opened.Admin);
+            Assert.Equal(winner.user, opened.Buyer);
+            Assert.Equal(pdf, opened.Pdf);
             async Task Reconcile() => await Call(async x => { await x.ReconcileAsync(default); return true; });
             gateway.Signing = new("COMPLETED", true, false);
             await Reconcile();
@@ -114,6 +132,7 @@ public sealed class ParkingPurchasePostgresTests
             await Reconcile();
             var bought = Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Status == ParkingPurchaseStatus.Sold);
             Assert.Equal(gateway.Buyer.ApartmentId, bought.ApartmentId);
+            Assert.Contains(await Call(x => x.ListAsync("ADMIN", signingAdmin, default)), x => x.Id == purchase.Id && x.Status == ParkingPurchaseStatus.Sold);
             Assert.Equal(new[] { "SOLD", "AVAILABLE", "AVAILABLE", "AVAILABLE" }, (await Read()).Spaces.Select(x => x.ListingStatus));
 
             await Call(x => x.RegisterVehicleAsync(purchase.Id, winner.user, "43A-123.45", default));
@@ -151,10 +170,21 @@ public sealed class ParkingPurchasePostgresTests
         public ParkingBuyer Buyer { get; } = new(Guid.NewGuid(), Guid.NewGuid(), "Cư dân thử");
         public Guid StaffId { get; } = Guid.NewGuid();
         public ParkingSigningState? Signing { get; set; }
+        public bool FailOpeningDraft { get; set; }
+        public (Guid Admin, Guid Buyer, byte[] Pdf)? OpenedDraft { get; private set; }
         public Task<ParkingBuyer?> GetBuyerAsync(Guid userId, CancellationToken ct) => Task.FromResult<ParkingBuyer?>(Buyer);
         public Task<ParkingStaffOption[]> StaffAsync(CancellationToken ct) => Task.FromResult(new[] { new ParkingStaffOption(StaffId, "Staff thử") });
         public void ValidateContract(byte[] pdf) => Assert.NotEmpty(pdf);
-        public Task OpenSigningAsync(Guid id, Guid admin, Guid buyer, string label, DateTimeOffset deadline, byte[] pdf, CancellationToken ct) => Task.CompletedTask;
+        public Task OpenSigningAsync(Guid id, Guid admin, Guid buyer, string label, DateTimeOffset deadline, byte[] pdf, CancellationToken ct)
+        {
+            if (FailOpeningDraft)
+            {
+                FailOpeningDraft = false;
+                throw new InvalidOperationException("Gián đoạn khi mở bản nháp ký.");
+            }
+            OpenedDraft = (admin, buyer, pdf);
+            return Task.CompletedTask;
+        }
         public Task<ParkingSigningState?> ReadSigningAsync(Guid id, Guid buyer, DateTimeOffset now, CancellationToken ct) => Task.FromResult(Signing);
         public async Task<Guid> IssueInvoiceAsync(Guid id, ParkingBuyer buyer, Guid user, string label, Guid manager, decimal price, CancellationToken ct)
         {

@@ -50,16 +50,9 @@ public sealed class ParkingPurchase
 
     internal bool CanCancel => Status is ParkingPurchaseStatus.Requested or ParkingPurchaseStatus.Approved;
 
-    internal void Approve(Guid actor, DateTimeOffset now)
-    {
-        RequireState(ParkingPurchaseStatus.Requested);
-        ApprovedBy = actor;
-        SetStatus(ParkingPurchaseStatus.Approved, now);
-    }
-
     internal void BeginSigning(Guid admin, DateTimeOffset now)
     {
-        RequireState(ParkingPurchaseStatus.Approved);
+        if (!CanCancel) throw StateChanged();
         SigningAdminId = admin;
         SetStatus(ParkingPurchaseStatus.Signing, now);
     }
