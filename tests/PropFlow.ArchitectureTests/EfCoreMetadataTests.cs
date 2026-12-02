@@ -997,7 +997,7 @@ public class EfCoreMetadataTests
             && index.GetFilter() == "\"Status\" <> 'ENDED'");
         Assert.Contains(emergencyEntity.GetIndexes(), index => index.IsUnique
             && index.Properties.Select(property => property.Name).SequenceEqual([nameof(EmergencyCall.ManagerUserId)])
-            && index.GetFilter() == "\"Status\" IN ('CONNECTING','CONNECTED')");
+            && index.GetFilter() == "\"Status\" IN ('RINGING','CONNECTING','CONNECTED')");
         var emergencyConnectionEntity = model.FindEntityType(typeof(EmergencyConnection));
         Assert.NotNull(emergencyConnectionEntity);
         Assert.Equal("emergency_connections", emergencyConnectionEntity.GetTableName());

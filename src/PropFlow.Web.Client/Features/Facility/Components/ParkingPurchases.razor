@@ -147,10 +147,10 @@
                                 <h3>Phân công bàn giao</h3>
                                 <div class="purchase-actions">
                                     <label>Nhân viên bàn giao
-                                        <select @bind="draft.Staff" disabled="@busy">
-                                            <option value="@Guid.Empty">Chọn nhân viên</option>
-                                            @foreach (var staff in staffOptions) { <option value="@staff.UserId">@staff.Name</option> }
-                                        </select>
+                                        <PropFlowSelect Value="@draft.Staff.ToString()"
+                                                        ValueChanged="value => draft.Staff = Guid.TryParse(value, out var staffId) ? staffId : Guid.Empty"
+                                                        Options="@(staffOptions.Select(staff => new PropFlowSelectOption(staff.UserId.ToString(), staff.Name)).Prepend(new PropFlowSelectOption(Guid.Empty.ToString(), "Chọn nhân viên")).ToArray())"
+                                                        AriaLabel="Nhân viên bàn giao" Searchable="true" Disabled="@busy" />
                                     </label>
                                     <button class="purchase-button is-primary" type="button" disabled="@(busy || draft.Staff == Guid.Empty)"
                                             @onclick='() => ChangeAsync(row, "staff", new AssignParkingStaff(draft.Staff), HttpMethod.Put)'>Phân công</button>

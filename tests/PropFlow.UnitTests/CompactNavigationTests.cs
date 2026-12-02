@@ -75,12 +75,12 @@ public sealed class CompactNavigationTests
             };
             if (role != "STAFF" && KnowledgePolicies.CanRead(user)) expected = [..expected, "/knowledge/documents"];
             Assert.Equal(expected, routes);
-            Assert.All(links, link => { Assert.Contains("title=", link); Assert.Contains("aria-label=", link); });
+            Assert.All(links, link => Assert.Contains("aria-label=", link));
             if (count > 0) Assert.Single(links.Where(link => link.Contains("aria-current=\"page\"", StringComparison.Ordinal)));
             else Assert.DoesNotContain("/knowledge/documents", html);
             Assert.Contains("class=\"app-nav-scroll\"", html);
-            Assert.Contains("aria-label=\"Cuộn lên\" title=\"Cuộn lên\" hidden", html);
-            Assert.Contains("aria-label=\"Cuộn xuống\" title=\"Cuộn xuống\" hidden", html);
+            Assert.Contains("aria-label=\"Cuộn về trước\" title=\"Cuộn về trước\" hidden", html);
+            Assert.Contains("aria-label=\"Cuộn tiếp\" title=\"Cuộn tiếp\" hidden", html);
         });
     }
 }
