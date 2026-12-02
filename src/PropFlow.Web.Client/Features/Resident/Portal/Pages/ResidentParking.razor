@@ -12,60 +12,132 @@
 <PageTitle>Bãi đỗ xe — PropFlow</PageTitle>
 
 <section class="resident-parking" aria-busy="@(loading ? "true" : "false")">
-    <header class="resident-parking-header">
-        <div>
-            <a href="/resident">← Dịch vụ cư dân</a>
-            <h1>Bãi đỗ xe</h1>
+    <a class="parking-back" href="/resident">
+        <svg class="parking-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
+        Dịch vụ cư dân
+    </a>
+    <header class="resident-parking-header parking-panel">
+        <div class="parking-heading">
+            <span class="parking-icon" aria-hidden="true">
+                <svg class="parking-glyph" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M9 17V7h3.5a3 3 0 0 1 0 6H9" /></svg>
+            </span>
+            <div>
+                <h1>Bãi đỗ xe</h1>
+                <p>Xem sơ đồ, giá niêm yết và gửi yêu cầu mua ô đỗ.</p>
+            </div>
         </div>
-        <button type="button" disabled="@loading" @onclick="ReloadAsync">Tải lại</button>
-        <a href="/resident/parking/purchases">Yêu cầu mua và ô đỗ của tôi</a>
+        <div class="parking-actions">
+            <button class="parking-button parking-refresh" type="button" title="Tải lại" aria-label="Tải lại" disabled="@loading" @onclick="ReloadAsync">
+                <svg class="parking-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5m5 0a8 8 0 1 0-2 5" /></svg>
+            </button>
+            <a class="parking-button is-primary" href="/resident/parking/purchases">
+                <svg class="parking-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21V3Zm4 5h6m-6 4h6" /></svg>
+                Yêu cầu mua và ô đỗ của tôi
+            </a>
+        </div>
     </header>
 
-    @if (error is not null) { <p role="alert" class="parking-feedback glass-panel">@error</p> }
-    @if (notice is not null) { <p role="status" class="parking-feedback glass-panel">@notice</p> }
-    @if (loading) { <p role="status" class="parking-feedback glass-panel">Đang tải sơ đồ…</p> }
-    else if (error is null && areas.Length == 0) { <p class="parking-feedback glass-panel">Ban quản lý chưa xuất bản sơ đồ bãi đỗ.</p> }
+    @if (error is not null)
+    {
+        <p role="alert" class="parking-feedback parking-panel is-error">
+            @error
+        </p>
+    }
+    @if (notice is not null)
+    {
+        <p role="status" class="parking-feedback parking-panel is-success">
+            @notice
+        </p>
+    }
 
     @if (areas.Length > 1)
     {
-        <div class="resident-parking-areas" role="group" aria-label="Chọn bãi đỗ xe">
+        <div class="resident-parking-areas parking-panel" role="group" aria-labelledby="parking-areas-label">
+            <span id="parking-areas-label">Chọn bãi đỗ</span>
             @foreach (var item in areas)
             {
-                <button type="button" aria-pressed="@(item.Id == current?.Id ? "true" : "false")" disabled="@loading"
+                <button class="parking-button" type="button" aria-pressed="@(item.Id == activeAreaId ? "true" : "false")" disabled="@loading"
                         @onclick="() => LoadAsync(item.Id)">@item.Name</button>
             }
         </div>
     }
 
-    @if (current is { } area)
+    @if (loading)
+    {
+        <div class="parking-page-state parking-panel" role="status">
+            <strong>Đang tải sơ đồ…</strong>
+        </div>
+    }
+    else if (error is null && areas.Length == 0)
+    {
+        <div class="parking-page-state parking-panel">
+            <strong>Chưa có sơ đồ bãi đỗ</strong>
+            <p>Sơ đồ sẽ hiển thị khi Ban quản lý xuất bản.</p>
+        </div>
+    }
+    else if (current is { } area)
     {
         <div class="resident-parking-layout">
-            <section class="resident-parking-map glass-panel" aria-label="Sơ đồ bãi đỗ">
-                <h2>@area.Name</h2>
-                <div class="resident-parking-controls">
-                    <ParkingListingLegend Drawing="area.Drawing" ShowStatuses="@(area.Spaces.Length > 0)" />
-                </div>
-                <ParkingCanvas @key="area.Id" Drawing="area.Drawing" Spaces="mapSpaces"
-                               ShowListings="true" BlockSoldSpaces="true" Selected="SelectSpace" Failure="ShowCanvasError" />
-            </section>
-            <aside class="resident-parking-info glass-panel" aria-live="polite">
-                <h2>Thông tin ô đỗ</h2>
-                @if (selected is { } space)
-                {
-                    <strong class="resident-space-label">@area.Drawing.Shapes.First(shape => shape.Id == space.Id).Label</strong>
-                    <dl>
-                        <dt>STT ô đỗ</dt><dd>@space.Number</dd>
-                        <dt>Giá niêm yết</dt><dd>@ParkingListingPresentation.Price(space.PriceVnd)</dd>
-                        <dt>Trạng thái</dt><dd>@ParkingListingPresentation.Label(space.ListingStatus)</dd>
-                    </dl>
-                    @if (space.IsForSale && space.ListingStatus == ParkingListingStatus.Available && space.PriceVnd is > 0)
+            <section class="resident-parking-map parking-panel" aria-labelledby="parking-map-title">
+                <header class="parking-card-heading parking-map-heading">
+                    <div class="parking-heading">
+                        <span class="parking-icon" aria-hidden="true">
+                            <svg class="parking-glyph" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15" /></svg>
+                        </span>
+                        <div>
+                            <h2 id="parking-map-title">@area.Name</h2>
+                            <p>Sơ đồ bãi đỗ</p>
+                        </div>
+                    </div>
+                    @if (area.Spaces.Length > 0)
                     {
-                        <button type="button" disabled="@loading" @onclick="() => confirmPurchase = space">Gửi yêu cầu mua</button>
+                        <span class="parking-capacity"><strong>@availableSpaces</strong> / @area.Spaces.Length ô trống</span>
                     }
-                }
-                else if (area.Spaces.Length == 0) { <p>Sơ đồ này chưa có ô đỗ.</p> }
-                else if (area.Spaces.All(space => space.ListingStatus == ParkingListingStatus.Sold)) { <p>Tất cả các ô đã được mua.</p> }
-                else { <p>Chọn một ô màu xanh hoặc vàng để xem giá và số thứ tự.</p> }
+                </header>
+                <div class="parking-map-body">
+                    <ParkingCanvas @key="area.Id" Drawing="area.Drawing" Spaces="mapSpaces"
+                                   ShowListings="true" BlockSoldSpaces="true" Selected="SelectSpace" Failure="ShowCanvasError" />
+                    <div class="resident-parking-controls">
+                        <ParkingListingLegend Drawing="area.Drawing" ShowStatuses="@(area.Spaces.Length > 0)" />
+                    </div>
+                </div>
+            </section>
+            <aside class="resident-parking-info parking-panel" aria-labelledby="parking-detail-title">
+                <header class="parking-card-heading parking-heading">
+                    <span class="parking-icon" aria-hidden="true">
+                        <svg class="parking-glyph" viewBox="0 0 24 24"><path d="m5 11 1.7-4.6A2 2 0 0 1 8.6 5h6.8a2 2 0 0 1 1.9 1.4L19 11M5 17v2m14-2v2m-11-5h.01m7.99 0h.01" /><rect x="3" y="11" width="18" height="6" rx="2" /></svg>
+                    </span>
+                    <h2 id="parking-detail-title">Thông tin ô đỗ</h2>
+                </header>
+                <div class="parking-info-body" aria-live="polite">
+                    @if (selected is { } space)
+                    {
+                        <strong class="resident-space-label">@area.Drawing.Shapes.First(shape => shape.Id == space.Id).Label</strong>
+                        <dl class="parking-facts">
+                            <div><dt>STT ô đỗ</dt><dd>@space.Number</dd></div>
+                            <div><dt>Trạng thái</dt><dd><span class="parking-state" data-state="@space.ListingStatus">@ParkingListingPresentation.Label(space.ListingStatus)</span></dd></div>
+                            <div class="parking-price"><dt>Giá niêm yết</dt><dd>@ParkingListingPresentation.Price(space.PriceVnd)</dd></div>
+                        </dl>
+                        @if (space.IsForSale && space.ListingStatus == ParkingListingStatus.Available && space.PriceVnd is > 0)
+                        {
+                            <button class="parking-button is-primary parking-buy" type="button" disabled="@(loading || buying)" @onclick="() => confirmPurchase = space">
+                                Gửi yêu cầu mua
+                            </button>
+                        }
+                    }
+                    else
+                    {
+                        <div class="parking-info-empty">
+                            @if (area.Spaces.Length == 0) { <strong>Sơ đồ này chưa có ô đỗ</strong> }
+                            else if (area.Spaces.All(space => space.ListingStatus == ParkingListingStatus.Sold)) { <strong>Tất cả các ô đã được mua</strong> }
+                            else
+                            {
+                                <strong>Chọn ô trên sơ đồ</strong>
+                                <p>Chọn ô màu xanh hoặc vàng để xem giá và trạng thái.</p>
+                            }
+                        </div>
+                    }
+                </div>
             </aside>
         </div>
     }
@@ -74,7 +146,7 @@
 @if (confirmPurchase is { } offer && current is { } offerArea)
 {
     <PropFlowConfirmationDialog Title="Gửi yêu cầu mua ô đỗ?"
-        Message="@($"Giá niêm yết {ParkingListingPresentation.Price(offer.PriceVnd)}. Hệ thống sẽ giữ ô chờ Ban quản lý xét duyệt.")"
+        Message="@($"Giá niêm yết {ParkingListingPresentation.Price(offer.PriceVnd)}. Hệ thống giữ ô tối đa 48 giờ để chủ đầu tư và bạn hoàn tất ký hợp đồng.")"
         Tone="DialogTone.Confirm" ConfirmText="Gửi yêu cầu" Busy="buying"
         OnConfirm="() => BuyAsync(offerArea.Id, offer)" OnCancel="() => confirmPurchase = null" />
 }
@@ -83,7 +155,9 @@
     private readonly CancellationTokenSource lifetime = new();
     private PublishedParkingAreaSummary[] areas = [];
     private PublishedParkingArea? current;
+    private Guid? activeAreaId;
     private PublishedParkingSpace? selected;
+    private int availableSpaces;
     private ParkingSpaceView[] mapSpaces = [];
     private bool loading;
     private string? error;
@@ -93,7 +167,7 @@
 
     protected override Task OnInitializedAsync() => ReloadAsync();
 
-    private Task ReloadAsync() => LoadAsync(current?.Id, refreshList: true);
+    private Task ReloadAsync() => LoadAsync(activeAreaId, refreshList: true);
 
     private async Task LoadAsync(Guid? id, bool refreshList = false)
     {
@@ -102,6 +176,7 @@
         error = null;
         selected = null;
         current = null;
+        activeAreaId = id;
 
         try
         {
@@ -115,6 +190,7 @@
                 }
                 areas = list.Data;
                 if (!areas.Any(area => area.Id == id)) id = areas.FirstOrDefault()?.Id;
+                activeAreaId = id;
             }
 
             if (id is not { } areaId) return;
@@ -126,6 +202,7 @@
             }
 
             current = result.Data;
+            availableSpaces = current.Spaces.Count(space => space.ListingStatus == ParkingListingStatus.Available);
             mapSpaces = current.Spaces.Select(space =>
                 new ParkingSpaceView(space.Id, "", space.Number, space.PriceVnd, space.ListingStatus)).ToArray();
         }
@@ -151,7 +228,7 @@
             buying = false;
             return;
         }
-        notice = "Đã gửi yêu cầu mua. Theo dõi tiến độ trong mục Yêu cầu mua và ô đỗ của tôi.";
+        notice = "Đã gửi yêu cầu mua tới chủ đầu tư. Theo dõi tiến độ trong mục Yêu cầu mua và ô đỗ của tôi.";
         buying = false;
         await LoadAsync(areaId);
         SelectSpace(offer.Id);

@@ -50,7 +50,7 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
         query = scope switch
         {
             "RESIDENT" => query.Where(p => p.BuyerUserId == actor),
-            "ADMIN" => query.Where(p => p.Status == ParkingPurchaseStatus.Approved || p.Status == ParkingPurchaseStatus.Signing && p.SigningAdminId == actor),
+            "ADMIN" => query.Where(p => p.Status == ParkingPurchaseStatus.Requested || p.Status == ParkingPurchaseStatus.Approved || p.SigningAdminId == actor),
             "STAFF" => query.Where(p => p.Status == ParkingPurchaseStatus.Sold && p.StaffUserId == actor),
             "MANAGER" => query,
             _ => throw NotFound()
@@ -62,18 +62,11 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
             : View(row.Purchase, row.HasDraft)).ToArray();
     }
 
-    public Task<ParkingPurchaseView> ApproveAsync(Guid id, Guid actor, CancellationToken ct) =>
-        ChangeAsync(id, actor, "PURCHASE_APPROVED", (purchase, _, now) =>
-        {
-            CheckExpiry(purchase, now);
-            purchase.Approve(actor, now);
-            return Task.CompletedTask;
-        }, ct);
-
     public Task<ParkingPurchaseView> RejectAsync(Guid id, Guid actor, string? reason, CancellationToken ct) =>
         ChangeAsync(id, actor, "PURCHASE_REJECTED", (purchase, space, now) =>
         {
             if (!purchase.CanCancel) throw ParkingPurchase.StateChanged();
+            CheckExpiry(purchase, now);
             Release(purchase, space, ParkingPurchaseStatus.Rejected, RequiredNote(reason), now);
             return Task.CompletedTask;
         }, ct);
@@ -87,29 +80,27 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
             return Task.CompletedTask;
         }, ct);
 
-    public async Task<ParkingPurchaseView> SubmitContractAsync(Guid id, Stream input, Guid actor, CancellationToken ct)
+    public async Task<ParkingPurchaseView> SignAsync(Guid id, Guid admin, CancellationToken ct, Stream? input = null)
     {
-        var pdf = await ParkingWorkspace.ReadFileAsync(input, "application/pdf", ct);
-        services.ValidateContract(pdf);
-        return await ChangeAsync(id, actor, "PURCHASE_CONTRACT_SUBMITTED", async (purchase, _, now) =>
+        byte[]? pdf = null;
+        if (input is not null)
         {
-            purchase.RequireState(ParkingPurchaseStatus.Approved);
-            CheckExpiry(purchase, now);
-            var prior = await db.Set<ParkingPurchaseDocument>().FindAsync([id], ct);
-            if (prior is null) db.Add(new ParkingPurchaseDocument(id, pdf));
-            else prior.Replace(pdf);
-        }, ct, hasDraft: true);
-    }
-
-    public async Task<ParkingPurchaseView> SignAsync(Guid id, Guid admin, CancellationToken ct)
-    {
+            pdf = await ParkingWorkspace.ReadFileAsync(input, "application/pdf", ct);
+            services.ValidateContract(pdf);
+        }
         var claim = await ChangeAsync(id, admin, "PURCHASE_SIGNING_OPENED", async (purchase, _, now) =>
         {
             CheckExpiry(purchase, now);
             if (purchase.SigningAdminId == admin && purchase.Status == ParkingPurchaseStatus.Signing) return;
-            if (!await db.Set<ParkingPurchaseDocument>().AnyAsync(document => document.PurchaseId == id, ct))
-                throw new ParkingFailure(409, "parking_contract_required", "Manager chưa gửi PDF hợp đồng.");
+            var prior = await db.Set<ParkingPurchaseDocument>().FindAsync([id], ct);
+            if (pdf is null && prior is null)
+                throw new ParkingFailure(409, "parking_contract_required", "Chọn tệp PDF để tạo hợp đồng mua ô đỗ.");
             purchase.BeginSigning(admin, now);
+            if (pdf is not null)
+            {
+                if (prior is null) db.Add(new ParkingPurchaseDocument(id, pdf));
+                else prior.Replace(pdf);
+            }
         }, ct, hasDraft: true);
         var source = await db.Set<ParkingPurchaseDocument>().AsNoTracking().SingleAsync(document => document.PurchaseId == id, ct);
         var buyer = await Purchases.Where(p => p.Id == id).Select(p => p.BuyerUserId).SingleAsync(ct);
@@ -183,7 +174,7 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
 
     private async Task ReconcilePurchaseAsync(ParkingPurchase purchase, CancellationToken ct)
     {
-        var actor = purchase.ApprovedBy ?? purchase.BuyerUserId;
+        var actor = purchase.SigningAdminId ?? purchase.ApprovedBy ?? purchase.BuyerUserId;
         if (purchase.CanCancel)
         {
             await ReleaseFromWorkerAsync(purchase, actor, ParkingPurchaseStatus.Expired, ct);
