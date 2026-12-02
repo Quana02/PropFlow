@@ -159,3 +159,9 @@ jobs:
             artifacts/excel-real-e2e/**/receipt.json
             artifacts/excel-real-e2e/**/browser-result.json
             artifacts/excel-real-e2e/**/javascript-evidence.json
+            artifacts/excel-real-e2e/**/browser-failure.txt
+            artifacts/excel-real-e2e/**/browser.stderr.log
+            artifacts/excel-real-e2e/**/progress.log
+            artifacts/excel-real-e2e/**/network-evidence.json
+            artifacts/excel-real-e2e/**/asset-loading-evidence.json
+            artifacts/excel-real-e2e/**/failure-*.png

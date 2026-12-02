@@ -80,7 +80,10 @@ public sealed class EmergencyCallClient(EmergencyCallApi api, AuthSession sessio
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); deadline.CancelAfter(TimeSpan.FromSeconds(5));
             await hub.StartAsync(deadline.Token); Notify();
         }
-        catch (Exception e) when (e is HubException or HttpRequestException or InvalidOperationException or OperationCanceledException)
+        catch (Exception e) when (e is HubException or HttpRequestException or InvalidOperationException or OperationCanceledException
+            or Microsoft.AspNetCore.Http.Connections.Client.TransportFailedException
+            || e is AggregateException transports && transports.InnerExceptions.Count > 0
+                && transports.InnerExceptions.All(error => error is Microsoft.AspNetCore.Http.Connections.Client.TransportFailedException))
         { if (!disposed) { logger.LogDebug("Emergency connection pending ({Kind}).", e.GetType().Name); Notify(); } }
         finally { setupGate.Release(); }
     }
