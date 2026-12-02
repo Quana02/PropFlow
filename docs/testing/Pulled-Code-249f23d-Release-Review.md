@@ -88,3 +88,13 @@ Main sau merge PR161: `a1ea3ecf5d5ba6d8d637e2ab428cc62cc869e622`. [Run 467853008
 Log Docker gốc: `unknown shorthand flag: 'U' in -U`, exit125. Image PostgreSQL đã pull thành công. Nguyên nhân là `services.postgres.options` dùng nháy đơn quanh health command: runner truyền raw process arguments, khiến `-U` tách thành Docker create flag. Đổi sang nháy kép; không đổi image/phiên bản PostgreSQL hoặc giảm health check. Lỗi upload artifact sau đó là hệ quả chưa có output; chỉ chạy upload khi có artifact, vẫn giữ chế độ error nếu upload thực sự được yêu cầu mà không có file.
 
 Kiểm thử hồi quy `tests/deployment/Verify-PostgresServiceOptions.ps1` dùng Docker CLI thật qua `ProcessStartInfo.Arguments`, thêm `--help` để không liên hệ daemon hoặc tạo container. Trước sửa tái hiện đúng exit125/unknown -U; sau sửa PASS. Actionlint và diff-check PASS. Chưa xác minh container healthy trên runner GitHub sau sửa; cần chủ dự án commit/push workflow, test và báo cáo, merge dev → main rồi chạy workflow mới với SHA mới, publish_images=false. Re-run jobs của run cũ không nhận file sửa mới.
+
+### CI lần 2 — font OCR trên Linux
+
+[Run 46786691028](https://github.com/Quana02/PropFlow/actions/runs/46786691028), main `345b3f9dfa97e4173bed43d34bb3fff64e2e4a09`: PostgreSQL/container, main guards, SDK và build PASS. Unit: 1.504 PASS, 1 FAIL, 1 SKIP. Test lỗi `Asphalt_plan_keeps_real_bay_rows_separate_from_zebra_crossings_and_planted_islands` chờ A01–A05 nhưng nhận P-001–P-005. Các gate sau unit chưa chạy; chưa publish/deploy.
+
+Tái hiện cùng DLL/SDK8.0.314: Windows PASS, Ubuntu24.04 WSL FAIL đúng assertion. Probe Skia Linux cho Arial, Segoe UI và DejaVu Sans đều trả typeface rỗng, GlyphCount0, MeasureText0 và không có pixel chữ. Đây là ảnh hưởng của native font manager, không phải PostgreSQL hay quota AI. Test tự vẽ ảnh bằng font hệ thống nên đầu vào bị thiếu chữ; production OCR cũng tạo template qua cùng font manager rỗng.
+
+Sửa: nhúng DejaVu Sans regular/bold có giấy phép vào PropertyAssets, nạp trực tiếp bằng SKData để luôn có template; giữ thêm font hệ thống khi có glyph. Test tạo ảnh bằng font nhúng, bảo đảm nhãn thực sự có chữ và vừa crop, giữ nguyên assertion A01–A05 và các kiểm tra hình học/human review. Không nâng package/runtime, không đổi endpoint/permission/schema/SMTP/SePay. Giấy phép và hash font nằm trong `src/Modules/PropertyAssets/Fonts/`.
+
+Đã xác minh bản sửa cùng pull0728c24: unit suite Windows và Linux đều1.505 PASS/1SKIP, nhóm parking Linux68PASS và browser thật PASS; chi tiết tại `docs/testing/Pulled-Code-0728c24-Release-Review.md`. Chưa báo GitHub CI PASS cho commit sửa mới vì các sửa vẫn chưa commit/push.
