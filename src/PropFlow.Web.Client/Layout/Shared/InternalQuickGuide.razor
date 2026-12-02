@@ -1,0 +1,60 @@
+@using PropFlow.Web.Client.Shared.Feedback
+@using GuideStep = PropFlow.Web.Client.Shared.Feedback.QuickGuide.GuideStep
+
+<QuickGuide Steps="@Steps" TriggerLabel="Hướng dẫn sử dụng giao diện nội bộ" />
+
+@code {
+    [Parameter, EditorRequired] public string Role { get; set; } = string.Empty;
+
+    private static readonly GuideStep Home =
+        new(".app-header .app-brand", "Trang làm việc", "Bấm vào logo PropFlow để về trang làm việc chính của bạn.");
+
+    private static readonly GuideStep NavigationHandle =
+        new(".app-nav-drag", "Thanh điều hướng", "Rê chuột lên biểu tượng để xem tên chức năng. Giữ tay nắm để kéo thanh sang mép trái hoặc phải.");
+
+    private static readonly GuideStep Notifications =
+        new(".app-header .notification-trigger", "Thông báo", "Bấm chuông để xem các cập nhật liên quan đến công việc của bạn.");
+
+    private static readonly GuideStep Profile =
+        new(".app-header .app-profile summary", "Tài khoản", "Mở hồ sơ cá nhân, đổi mật khẩu hoặc đăng xuất.");
+
+    private static readonly GuideStep[] ManagerSteps =
+    [
+        Home, NavigationHandle,
+        NavigationStep("/residents", "Quản lý cư dân", "Tra cứu hồ sơ cư dân và thông tin cư trú."),
+        NavigationStep("/manager/service-requests", "Yêu cầu dịch vụ", "Tiếp nhận, phân công và theo dõi yêu cầu cư dân gửi."),
+        NavigationStep("/operations/utility-insights", "Phân tích điện nước", "Xem mức tiêu thụ theo căn hộ và rà soát chỉ số bất thường."),
+        NavigationStep("/operations/parking", "Bãi đỗ xe", "Quản lý sơ đồ, giá ô đỗ và yêu cầu mua của cư dân."),
+        Notifications, Profile
+    ];
+
+    private static readonly GuideStep[] StaffSteps =
+    [
+        Home, NavigationHandle,
+        NavigationStep("/staff/service-requests", "Yêu cầu được giao", "Mở yêu cầu được phân công và cập nhật tiến độ xử lý."),
+        NavigationStep("/my-maintenance", "Công việc bảo trì", "Xem lịch và cập nhật các công việc bảo trì của bạn."),
+        NavigationStep("/staff/complaints", "Công việc phản ánh", "Tiếp nhận công việc phản ánh được giao và cập nhật kết quả."),
+        Notifications, Profile
+    ];
+
+    private static readonly GuideStep[] AdminSteps =
+    [
+        Home, NavigationHandle,
+        NavigationStep("/admin/dashboard?tab=accounts", "Tài khoản Ban quản lý", "Quản lý tài khoản nội bộ và quyền truy cập theo vai trò."),
+        NavigationStep("/admin/dashboard?tab=payment", "Cấu hình thanh toán", "Xem và quản lý cấu hình nhận thanh toán của hệ thống."),
+        NavigationStep("/admin/dashboard?tab=activity", "Nhật ký hệ thống", "Tra cứu lịch sử hoạt động quản trị được ghi nhận."),
+        NavigationStep("/remote-contracts", "Hợp đồng ký từ xa", "Chuẩn bị tài liệu, gửi hợp đồng và theo dõi tiến độ ký."),
+        Notifications, Profile
+    ];
+
+    private IReadOnlyList<GuideStep> Steps => Role switch
+    {
+        "MANAGER" => ManagerSteps,
+        "STAFF" => StaffSteps,
+        "ADMIN" => AdminSteps,
+        _ => []
+    };
+
+    private static GuideStep NavigationStep(string path, string title, string description) =>
+        new($".app-nav-scroll a[href='{path}']", title, description);
+}

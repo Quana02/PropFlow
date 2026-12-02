@@ -1,18 +1,18 @@
-import { openDialog } from '../../../../Shared/Feedback/PropFlowConfirmationDialog.razor.js?v=20261120-sepay1';
+import { openDialog } from './PropFlowConfirmationDialog.razor.js?v=20261120-sepay1';
 
-function findTarget(portal, selector) {
-    const target = portal?.querySelector(selector);
+function findTarget(scope, selector) {
+    const target = scope?.querySelector(selector);
     return target?.getClientRects().length && getComputedStyle(target).visibility === 'visible' ? target : null;
 }
 
 export function visibleTargets(trigger, selectors) {
-    const portal = trigger?.closest('.resident-portal');
-    return selectors.filter(selector => findTarget(portal, selector));
+    const scope = trigger?.closest('[data-quick-guide-scope]');
+    return selectors.filter(selector => findTarget(scope, selector));
 }
 
 export function open(dialog, trigger, firstSelector) {
     if (!dialog?.isConnected || !trigger?.isConnected) return { show() {}, close() {} };
-    const portal = trigger.closest('.resident-portal');
+    const scope = trigger.closest('[data-quick-guide-scope]');
     const card = dialog.querySelector('.guide-card');
     const spotlight = dialog.querySelector('.guide-spotlight');
     const pointer = dialog.querySelector('.guide-pointer');
@@ -37,7 +37,7 @@ export function open(dialog, trigger, firstSelector) {
         const maxHeight = area.bottom - area.top;
         const height = Math.min(card.scrollHeight + 2, maxHeight);
 
-        const rect = findTarget(portal, selector)?.getBoundingClientRect();
+        const rect = findTarget(scope, selector)?.getBoundingClientRect();
         const anchor = rect && {
             left: Math.max(left, rect.left - halo),
             top: Math.max(top, rect.top - halo),
@@ -89,9 +89,9 @@ export function open(dialog, trigger, firstSelector) {
     function show(nextSelector) {
         selector = nextSelector;
         if (target) observer.unobserve(target);
-        target = findTarget(portal, selector);
+        target = findTarget(scope, selector);
         if (target) {
-            target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+            revealTarget(target);
             observer.observe(target);
         }
         position();
@@ -114,6 +114,22 @@ export function open(dialog, trigger, firstSelector) {
             modal.close();
         }
     };
+}
+
+function revealTarget(target) {
+    const rail = target.closest('[data-quick-guide-scroll]');
+    if (!rail) {
+        target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        return;
+    }
+
+    const area = rail.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    rail.scrollBy({
+        left: (rect.left + rect.right - area.left - area.right) / 2,
+        top: (rect.top + rect.bottom - area.top - area.bottom) / 2,
+        behavior: 'instant'
+    });
 }
 
 function clamp(value, min, max) {

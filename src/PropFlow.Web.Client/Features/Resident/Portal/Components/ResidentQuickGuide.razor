@@ -1,51 +1,9 @@
-@implements IAsyncDisposable
-@inject IJSRuntime JS
-@inject NavigationManager Navigation
+@using PropFlow.Web.Client.Shared.Feedback
 
-<button type="button" class="guide-trigger glass-panel" aria-haspopup="dialog" @ref="trigger"
-        aria-label="Hướng dẫn sử dụng cổng cư dân" title="Hướng dẫn sử dụng cổng cư dân" @onclick="StartAsync">
-    <span class="material-symbols-outlined" aria-hidden="true">help</span>
-</button>
-
-@if (availableSteps.Length > 0)
-{
-    var step = availableSteps[stepIndex];
-    <dialog class="resident-guide" @ref="dialog" aria-labelledby="resident-guide-title" aria-describedby="resident-guide-description">
-        <div class="guide-spotlight" aria-hidden="true"></div>
-        <div class="guide-pointer" aria-hidden="true" hidden></div>
-        <section class="guide-card">
-            <header class="guide-heading">
-                <div class="guide-progress" role="progressbar" aria-label="Tiến độ hướng dẫn"
-                     aria-valuemin="0" aria-valuemax="@availableSteps.Length" aria-valuenow="@(stepIndex + 1)">
-                    @for (var index = 0; index < availableSteps.Length; index++)
-                    {
-                        <span class="@(index == stepIndex ? "is-current" : index < stepIndex ? "is-complete" : null)"></span>
-                    }
-                </div>
-                <button class="guide-close" data-dialog-close type="button" @onclick="CloseAsync" aria-label="Thoát hướng dẫn" title="Thoát hướng dẫn">
-                    <span class="material-symbols-outlined" aria-hidden="true">close</span>
-                </button>
-            </header>
-            <div aria-live="polite" aria-atomic="true">
-                <h2 id="resident-guide-title" tabindex="-1">@step.Title</h2>
-                <p id="resident-guide-description">@step.Description</p>
-            </div>
-            <footer class="guide-actions">
-                <div class="guide-actions-group">
-                    <span class="guide-step" aria-hidden="true">@(stepIndex + 1)/@availableSteps.Length</span>
-                    <button class="guide-skip" type="button" @onclick="CloseAsync">Bỏ qua</button>
-                </div>
-                <div class="guide-actions-group guide-navigation">
-                    <button class="guide-back" type="button" disabled="@(stepIndex == 0)" @onclick="Back">Quay lại</button>
-                    <button class="guide-next" type="button" autofocus @onclick="AdvanceAsync">@(stepIndex + 1 == availableSteps.Length ? "Hoàn tất" : "Tiếp theo")</button>
-                </div>
-            </footer>
-        </section>
-    </dialog>
-}
+<QuickGuide Steps="@Steps" TriggerLabel="Hướng dẫn sử dụng cổng cư dân" />
 
 @code {
-    private static readonly GuideStep[] Steps =
+    private static readonly QuickGuide.GuideStep[] Steps =
     [
         new("#navHome", "Trang chủ", "Mở các dịch vụ như hóa đơn, bãi đỗ xe và Tiện ích AI."),
         new("#navApartment", "Căn hộ của tôi", "Xem thông tin căn hộ và hồ sơ cư trú của bạn."),
@@ -56,93 +14,4 @@
         new("#navContracts", "Ký hợp đồng", "Mở và ký các hợp đồng được gửi cho bạn."),
         new("[data-guide-target='CONTACT']", "Liên hệ Ban quản lý", "Bấm vào đây để trò chuyện với Ban quản lý.")
     ];
-
-    private GuideStep[] availableSteps = [];
-    private int stepIndex, positionedIndex = -1;
-    private bool starting, disposed;
-    private ElementReference trigger, dialog;
-    private IJSObjectReference? module, tour;
-
-    protected override void OnInitialized() => Navigation.LocationChanged += LocationChanged;
-
-    private async Task StartAsync()
-    {
-        if (starting || disposed || availableSteps.Length > 0) return;
-        starting = true;
-        var location = Navigation.Uri;
-        try
-        {
-            if (module is null)
-            {
-                var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./Features/Resident/Portal/Components/ResidentQuickGuide.razor.js?v=20261201.1");
-                if (disposed) { await imported.DisposeAsync(); return; }
-                module = imported;
-            }
-            var targets = await module.InvokeAsync<string[]>("visibleTargets", trigger, Steps.Select(step => step.Selector).ToArray());
-            if (disposed || location != Navigation.Uri) return;
-            availableSteps = Steps.Where(step => targets.Contains(step.Selector)).ToArray();
-            stepIndex = 0;
-            positionedIndex = -1;
-        }
-        finally { starting = false; }
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (disposed || module is null || availableSteps.Length == 0 || stepIndex == positionedIndex) return;
-        var steps = availableSteps;
-        var selector = steps[stepIndex].Selector;
-        positionedIndex = stepIndex;
-        if (tour is not null)
-        {
-            await tour.InvokeVoidAsync("show", selector);
-            return;
-        }
-
-        var opened = await module.InvokeAsync<IJSObjectReference>("open", dialog, trigger, selector);
-        if (disposed || !ReferenceEquals(steps, availableSteps)) await ReleaseAsync(opened);
-        else tour = opened;
-    }
-
-    private void Back() => stepIndex = Math.Max(0, stepIndex - 1);
-
-    private Task AdvanceAsync()
-    {
-        if (stepIndex + 1 >= availableSteps.Length) return CloseAsync();
-        stepIndex++;
-        return Task.CompletedTask;
-    }
-
-    private async Task CloseAsync()
-    {
-        availableSteps = [];
-        if (tour is not { } opened) return;
-        tour = null;
-        await ReleaseAsync(opened);
-    }
-
-    private void LocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args)
-    {
-        if (availableSteps.Length == 0) return;
-        _ = InvokeAsync(async () => { await CloseAsync(); StateHasChanged(); });
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        disposed = true;
-        Navigation.LocationChanged -= LocationChanged;
-        try
-        {
-            await CloseAsync();
-            if (module is not null) await module.DisposeAsync();
-        }
-        catch (JSDisconnectedException) { }
-    }
-
-    private static async ValueTask ReleaseAsync(IJSObjectReference opened)
-    {
-        await using (opened) await opened.InvokeVoidAsync("close");
-    }
-
-    private sealed record GuideStep(string Selector, string Title, string Description);
 }
