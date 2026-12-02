@@ -113,6 +113,15 @@ public sealed class DirectoryExcelRealE2ETests
         };
         var webEnvironment = new Dictionary<string,string>(common) { ["DataProtection__KeyPath"]=Path.Combine(owned,"web-dp") };
 
+        string SafeDiagnostic(string text)
+        {
+            foreach(var secret in new[]{fixturePassword,certificatePassword,target.Password,target.ConnectionString,
+                apiEnvironment["Authentication__PrivateKeyPem"],apiEnvironment["Authentication__OtpHashKey"]})
+                if(!string.IsNullOrEmpty(secret)) text=text.Replace(secret,"<REDACTED>",StringComparison.Ordinal);
+            text=System.Text.RegularExpressions.Regex.Replace(text,@"\bBearer\s+[A-Za-z0-9._~+/=-]+","Bearer <REDACTED>",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return System.Text.RegularExpressions.Regex.Replace(text,@"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b","<REDACTED>");
+        }
+
         Process Start(string executable, string[] args, string cwd, IReadOnlyDictionary<string,string> environment, string label, bool protocol=false)
         {
             var info = new ProcessStartInfo(executable) { WorkingDirectory=cwd, UseShellExecute=false, CreateNoWindow=true,
@@ -125,11 +134,11 @@ public sealed class DirectoryExcelRealE2ETests
             var process = Process.Start(info)!;
             processes.Add(process); processRecords.Add(new {label,pid=process.Id});
             File.WriteAllText(Path.Combine(artifacts,"owned-processes.json"),JsonSerializer.Serialize(processRecords));
-            process.ErrorDataReceived += (_, e) => { if(e.Data is not null) lock(processRecords) File.AppendAllText(Path.Combine(artifacts,label+".stderr.log"),e.Data+Environment.NewLine); };
+            process.ErrorDataReceived += (_, e) => { if(e.Data is not null) lock(processRecords) File.AppendAllText(Path.Combine(artifacts,label+".stderr.log"),SafeDiagnostic(e.Data)+Environment.NewLine); };
             process.BeginErrorReadLine();
             if(!protocol)
             {
-                process.OutputDataReceived += (_, e) => { if(e.Data is not null) lock(processRecords) File.AppendAllText(Path.Combine(artifacts,label+".stdout.log"),e.Data+Environment.NewLine); };
+                process.OutputDataReceived += (_, e) => { if(e.Data is not null) lock(processRecords) File.AppendAllText(Path.Combine(artifacts,label+".stdout.log"),SafeDiagnostic(e.Data)+Environment.NewLine); };
                 process.BeginOutputReadLine();
             }
             return process;
@@ -236,7 +245,16 @@ public sealed class DirectoryExcelRealE2ETests
                 await browserTest.StandardInput.WriteLineAsync("{\"ok\":true}");
             }
             await browserTest.WaitForExitAsync(timeout.Token);
-            Assert.Equal(0,browserTest.ExitCode); Assert.True(completed,"Real browser journey did not complete.");
+            if(browserTest.ExitCode != 0)
+            {
+                var failurePath=Path.Combine(artifacts,"browser-failure.txt");
+                var stderrPath=Path.Combine(artifacts,"browser.stderr.log");
+                var failure=File.Exists(failurePath)?await File.ReadAllTextAsync(failurePath,timeout.Token)
+                    :File.Exists(stderrPath)?await File.ReadAllTextAsync(stderrPath,timeout.Token):"Browser exited without diagnostic output.";
+                failure=SafeDiagnostic(failure);
+                Assert.Fail("Real browser journey failed: "+failure[..Math.Min(failure.Length,12000)]);
+            }
+            Assert.True(completed,"Real browser journey did not complete.");
             journeyPassed=true;
         }
         finally
