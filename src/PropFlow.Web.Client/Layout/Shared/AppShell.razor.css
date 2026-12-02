@@ -475,7 +475,7 @@
 }
 
 .app-header-resident :is(.app-brand, .app-motion-button, .app-theme-button, .app-profile summary),
-.app-header-resident ::deep :is(.notification-trigger, .resident-weather),
+.app-header-resident ::deep :is(.notification-trigger, .resident-weather, .guide-trigger),
 .app-shell-internal :is(.app-page-heading, .app-local-time-clock),
 .app-shell-internal ::deep .app-floating-nav {
     border: 1px solid var(--internal-panel-line);
@@ -526,6 +526,7 @@
 
 .app-header-resident .app-header-actions { gap: .75rem; }
 .app-header-resident ::deep .notification-bell { order: 1; }
+.app-header-resident ::deep .guide-trigger { order: 2; }
 .app-header-resident .app-motion-button, .app-header-resident .app-theme-button { order: 2; }
 .app-header-resident .app-profile { order: 3; }
 
@@ -635,9 +636,21 @@
 @media (max-width: 32.5rem) {
     .app-header-resident .app-brand { padding: .35rem; }
     .app-header-resident .app-brand-copy { display: none; }
-    .app-header-resident .app-header-actions { display: grid; grid-template-columns: repeat(3, auto) auto; }
+    .app-header-resident .app-header-actions { display: grid; grid-template-columns: repeat(5, auto); }
     .app-header-resident ::deep .resident-weather { grid-column: 1 / -1; grid-row: 2; justify-self: end; }
     .app-header-resident > .app-brand { align-self: flex-start; }
+}
+
+@media (max-width: 22.5rem) {
+    .app-header-resident { --resident-header-control-height: 2.75rem; }
+    .app-header-resident .app-header-actions { gap: .25rem; }
+    .app-header-resident .app-brand-mark { width: 1.9rem; height: 1.9rem; }
+    .app-header-resident .app-profile summary {
+        width: var(--resident-header-control-height);
+        justify-content: center;
+        padding: .2rem;
+    }
+    .app-header-resident .app-profile-arrow { display: none; }
 }
 
 .app-workspace {
