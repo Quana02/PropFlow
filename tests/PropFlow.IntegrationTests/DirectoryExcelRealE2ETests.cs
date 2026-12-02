@@ -205,14 +205,16 @@ public sealed class DirectoryExcelRealE2ETests
                     Assert.Equal(1,await db.ApartmentUnits.CountAsync(x=>x.UnitNumber=="OTHER-E2E"));
                     Assert.Equal(1,await db.ApartmentOwnerships.CountAsync());
                     await using var residentDb=Context<ResidentsDbContext>(target.ConnectionString,"residents");
-                    Assert.Equal(2,await residentDb.ResidentApartments.CountAsync());
+                    var parkingFixture = (Environment.GetEnvironmentVariable("PROPFLOW_FILTER_QA_FEATURES")??"").Split(',').Contains("parking");
+                    Assert.Equal(parkingFixture ? 3 : 2,await residentDb.ResidentApartments.CountAsync());
                     await using var authDb=Context<AuthenticationDbContext>(target.ConnectionString,"auth");
                     Assert.Equal(users.Count,await authDb.UserAccounts.CountAsync());
                     await using var auditDb=Context<AdministrationDbContext>(target.ConnectionString,"administration");
                     var audits=await auditDb.AuditLogs.Where(x=>x.EntityType=="ApartmentUnit").ToArrayAsync();
                     Assert.Equal(count,audits.Length);Assert.All(audits,x=>Assert.Equal(users["MANAGER"],x.ActorUserId));
                     var protectedAfter=await ProtectedFacts(target.ConnectionString,timeout.Token);
-                    foreach(var entry in protectedBaseline)Assert.Equal(entry.Value,protectedAfter[entry.Key]);
+                    foreach(var entry in protectedBaseline)
+                        Assert.True(entry.Value == protectedAfter[entry.Key], $"Protected fixture table changed: {entry.Key}");
                     checkpoints.Add(new {action,phase=command.GetProperty("phase").GetString(),rows=rows.Length,audits=audits.Length,accountOrRelationshipSideEffects=0,protectedTablesPreserved=protectedAfter.Count,verified=true});
                 }
                 else if(action=="api-offline")
@@ -302,7 +304,10 @@ public sealed class DirectoryExcelRealE2ETests
         // Nonempty, synthetic protected records make preservation checks stronger than zero row counts.
         var existingUnit=await apartments.ApartmentUnits.SingleAsync(x=>x.UnitNumber=="OTHER-E2E");
         var existingPerson=await residents.Residents.SingleAsync(x=>x.ResidentCode=="OTHER-PERSON");
-        if ((Environment.GetEnvironmentVariable("PROPFLOW_FILTER_QA_FEATURES")??"").Split(',').Contains("remote"))
+        var qaFeatures = (Environment.GetEnvironmentVariable("PROPFLOW_FILTER_QA_FEATURES")??"").Split(',');
+        if (qaFeatures.Contains("parking"))
+            residents.Residents.Add(new PropFlow.Modules.Residents.Domain.Residents.Resident("PARKING-LINKED","Z Cư dân mua ô đỗ",DateTimeOffset.UtcNow,userId:users["RESIDENT"],email:"parking@example.invalid"));
+        else if (qaFeatures.Contains("remote"))
             residents.Residents.Add(new PropFlow.Modules.Residents.Domain.Residents.Resident("REMOTE-LINKED","Z Cư dân ký hợp đồng",DateTimeOffset.UtcNow,userId:users["RESIDENT"],email:"remote@example.invalid"));
         await residents.SaveChangesAsync();
         var now=DateTimeOffset.UtcNow;var today=DateOnly.FromDateTime(now.UtcDateTime);
@@ -327,7 +332,21 @@ public sealed class DirectoryExcelRealE2ETests
         apartments.ApartmentOwnerships.Add(new PropFlow.Modules.Apartments.Domain.ApartmentUnits.ApartmentOwnership(existingUnit.Id,existingPerson.Id,today.AddDays(-90),now,null));await apartments.SaveChangesAsync();
         var ended=new PropFlow.Modules.Residents.Domain.ResidentApartments.ResidentApartment(existingPerson.Id,existingUnit.Id,PropFlow.Modules.Residents.Domain.ResidentApartments.HouseholdRole.HOUSEHOLD_HEAD,PropFlow.Modules.Residents.Domain.ResidentApartments.ResidencyType.OWNER_OCCUPIED,today.AddDays(-60),now);
         ended.EndResidency(today.AddDays(-30),null,now);residents.ResidentApartments.Add(ended);await residents.SaveChangesAsync();
-        residents.ResidentApartments.Add(new(existingPerson.Id,existingUnit.Id,PropFlow.Modules.Residents.Domain.ResidentApartments.HouseholdRole.HOUSEHOLD_HEAD,PropFlow.Modules.Residents.Domain.ResidentApartments.ResidencyType.OWNER_OCCUPIED,today.AddDays(-10),now));await residents.SaveChangesAsync();
+        var activeHead = new PropFlow.Modules.Residents.Domain.ResidentApartments.ResidentApartment(existingPerson.Id,existingUnit.Id,PropFlow.Modules.Residents.Domain.ResidentApartments.HouseholdRole.HOUSEHOLD_HEAD,PropFlow.Modules.Residents.Domain.ResidentApartments.ResidencyType.OWNER_OCCUPIED,today.AddDays(-10),now);
+        residents.ResidentApartments.Add(activeHead);await residents.SaveChangesAsync();
+        if (qaFeatures.Contains("parking"))
+        {
+            // A separate household member can buy parking without onboarding the
+            // protected invoice payer and triggering unrelated finance notices.
+            var buyer = await residents.Residents.SingleAsync(x=>x.ResidentCode=="PARKING-LINKED");
+            residents.ResidentApartments.Add(new(buyer.Id,existingUnit.Id,
+                PropFlow.Modules.Residents.Domain.ResidentApartments.HouseholdRole.HOUSEHOLD_MEMBER,
+                PropFlow.Modules.Residents.Domain.ResidentApartments.ResidencyType.OWNER_OCCUPIED,today.AddDays(-5),now,
+                activeHead.Id,PropFlow.Modules.Residents.Domain.ResidentApartments.HouseholdRelationship.SIBLING));
+            await residents.SaveChangesAsync();
+            Assert.Equal(buyer.Id, (await new PropFlow.Modules.Residents.Infrastructure.ResidentResidenceSource(residents)
+                .FindActiveAsync(users["RESIDENT"], today, default))?.ResidentId);
+        }
         await using(var requests=Context<ServiceRequestsDbContext>(connection,"service_requests"))
         {
             var catA=new PropFlow.Modules.ServiceRequests.Domain.ServiceRequestCategories.ServiceRequestCategory("QA-A","QA Yêu cầu A",now);
