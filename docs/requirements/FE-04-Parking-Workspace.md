@@ -22,8 +22,8 @@ Thao tác Manager yêu cầu vai trò MANAGER có `MANAGE_OPERATIONS`, qua polic
 ## Giao dịch mua ô đỗ
 
 - Ô phải được mở bán, có giá dương và đang trống. Hệ thống kiểm tra cư trú đang hoạt động và ghi snapshot cư dân, căn hộ, giá tại lúc gửi yêu cầu. PostgreSQL khóa theo bãi và áp dụng chỉ mục duy nhất cho giao dịch chưa giải phóng theo ô. Gửi trùng từ cùng tài khoản trả lại yêu cầu hiện có.
-- Hạn giữ và ký là 48 giờ từ lúc cư dân gửi yêu cầu. Manager duyệt hoặc từ chối và gửi PDF hợp đồng. Admin tiếp nhận PDF và ký phía chủ đầu tư qua module ký từ xa, rồi gửi đúng tài khoản người mua ký OTP. Chế độ ký, tài khoản người mua và hạn ký của hợp đồng mua ô được khóa.
-- Từ chối, người mua hủy trước khi Admin tiếp nhận hoặc hết hạn khi hợp đồng chưa hoàn tất sẽ giải phóng ô. Cư dân có thể từ chối hợp đồng đã được gửi trong module ký. Sau khi ký xong và phát hành hóa đơn, yêu cầu tiếp tục giữ ô để đối soát thanh toán.
+- Hạn giữ và ký là 48 giờ từ lúc cư dân gửi yêu cầu trực tiếp đến Admin. Tại **Hợp đồng ký từ xa → Yêu cầu mua ô đỗ xe**, Admin đại diện chủ đầu tư từ chối yêu cầu hoặc tải PDF để tạo hợp đồng. Admin ký phía chủ đầu tư qua module ký từ xa, rồi gửi đúng tài khoản người mua ký OTP. Chế độ ký, tài khoản người mua và hạn ký của hợp đồng mua ô được khóa.
+- Admin từ chối, người mua hủy trước khi Admin tạo hợp đồng hoặc hết hạn khi hợp đồng chưa hoàn tất đều giải phóng ô. Cư dân có thể từ chối hợp đồng đã được gửi trong module ký. Sau khi ký xong và phát hành hóa đơn, yêu cầu tiếp tục giữ ô để đối soát thanh toán.
 - Tác vụ nền đối chiếu tài liệu hoàn tất và hai chữ ký, phát hành một hóa đơn `PARKING_PURCHASE` cho đúng người mua và theo dõi số tiền đã xác nhận. Hệ thống chuyển sang `SOLD` khi đã thanh toán đủ. Hồ sơ mua đã hoàn tất lưu người sở hữu và căn hộ. Ô đang giữ chỗ hoặc đã bán được bảo vệ khi sửa hoặc gỡ sơ đồ.
 - Cư dân đăng ký biển số cho ô đã mua. Manager phân công Staff. Staff được giao ghi nhận bàn giao, xác minh phương tiện, xe vào/ra và nội dung xử lý vi phạm. Xe ra chỉ cập nhật trạng thái vận hành; giao dịch và quyền sở hữu giữ nguyên.
 

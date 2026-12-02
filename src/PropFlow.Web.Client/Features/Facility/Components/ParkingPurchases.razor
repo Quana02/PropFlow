@@ -70,7 +70,7 @@
                     <span class="purchase-icon material-symbols-outlined" aria-hidden="true">local_parking</span>
                     <h2>Ô @row.SpaceLabel</h2>
                 </div>
-                <span class="purchase-status" data-status="@row.Status">@Status(row.Status)</span>
+                <span class="purchase-status" data-status="@row.Status">@Status(row)</span>
             </header>
             <div class="purchase-content">
                 <div class="purchase-summary">
@@ -106,67 +106,20 @@
 
                 @if (Scope == "manager")
                 {
-                    @if (row.CanCancel || row.Status is ParkingPurchaseStatus.Approved or ParkingPurchaseStatus.Sold)
+                    @if (row.Status == ParkingPurchaseStatus.Sold)
                     {
                         <div class="purchase-work">
-                            @if (row.Status == ParkingPurchaseStatus.Requested && row.CanCancel)
-                            {
-                                <h3>Xét duyệt yêu cầu</h3>
-                                <button class="purchase-button is-primary" type="button" disabled="@busy" @onclick='() => ChangeAsync(row, "approve")'>
-                                    <span class="material-symbols-outlined" aria-hidden="true">check</span>Duyệt yêu cầu
-                                </button>
-                            }
-                            @if (row.Status == ParkingPurchaseStatus.Approved)
-                            {
-                                <div class="purchase-work-heading">
-                                    <h3>Hợp đồng mua ô đỗ</h3>
-                                    @if (row.HasContractDraft) { <span class="purchase-status is-complete">Đã gửi PDF</span> }
-                                </div>
-                                <label class="purchase-upload">
-                                    <InputFile @key="draft.FileInputVersion" class="purchase-file-input" OnChange="args => SelectContractPdf(draft, args)"
-                                               aria-label="Chọn tệp PDF hợp đồng" aria-invalid="@(draft.PdfError is not null ? "true" : null)"
-                                               aria-describedby="@($"purchase-pdf-hint-{row.Id}" + (draft.PdfError is null ? "" : $" purchase-pdf-error-{row.Id}"))"
-                                               accept=".pdf,application/pdf" disabled="@busy" />
-                                    <span class="purchase-icon material-symbols-outlined" aria-hidden="true">@(draft.Pdf is null ? "upload_file" : "picture_as_pdf")</span>
-                                    <span class="purchase-upload-info">
-                                        <strong>@(draft.Pdf?.Name ?? "Chọn tệp PDF")</strong>
-                                        <small id="@($"purchase-pdf-hint-{row.Id}")">PDF · Tối đa 8 MB</small>
-                                    </span>
-                                    <span class="purchase-upload-action" aria-hidden="true">@(draft.Pdf is null ? "Chọn tệp" : "Đổi tệp")</span>
+                            <h3>Phân công bàn giao</h3>
+                            <div class="purchase-actions">
+                                <label>Nhân viên bàn giao
+                                    <select @bind="draft.Staff" disabled="@busy">
+                                        <option value="@Guid.Empty">Chọn nhân viên</option>
+                                        @foreach (var staff in staffOptions) { <option value="@staff.UserId">@staff.Name</option> }
+                                    </select>
                                 </label>
-                                @if (draft.PdfError is not null)
-                                {
-                                    <p class="purchase-inline-error" id="@($"purchase-pdf-error-{row.Id}")" role="alert">@draft.PdfError</p>
-                                }
-                                <button class="purchase-button is-primary" type="button" disabled="@(busy || draft.Pdf is null)" @onclick="() => SubmitContractAsync(row, draft)">
-                                    <span class="material-symbols-outlined" aria-hidden="true">send</span>Gửi PDF cho Admin
-                                </button>
-                            }
-                            @if (row.Status == ParkingPurchaseStatus.Sold)
-                            {
-                                <h3>Phân công bàn giao</h3>
-                                <div class="purchase-actions">
-                                    <label>Nhân viên bàn giao
-                                        <PropFlowSelect Value="@draft.Staff.ToString()"
-                                                        ValueChanged="value => draft.Staff = Guid.TryParse(value, out var staffId) ? staffId : Guid.Empty"
-                                                        Options="@(staffOptions.Select(staff => new PropFlowSelectOption(staff.UserId.ToString(), staff.Name)).Prepend(new PropFlowSelectOption(Guid.Empty.ToString(), "Chọn nhân viên")).ToArray())"
-                                                        AriaLabel="Nhân viên bàn giao" Searchable="true" Disabled="@busy" />
-                                    </label>
-                                    <button class="purchase-button is-primary" type="button" disabled="@(busy || draft.Staff == Guid.Empty)"
-                                            @onclick='() => ChangeAsync(row, "staff", new AssignParkingStaff(draft.Staff), HttpMethod.Put)'>Phân công</button>
-                                </div>
-                            }
-                            @if (row.CanCancel)
-                            {
-                                <details class="purchase-reject">
-                                    <summary>Từ chối yêu cầu</summary>
-                                    <div class="purchase-actions">
-                                        <label>Lý do từ chối <input maxlength="400" @bind="draft.Note" @bind:event="oninput" disabled="@busy" /></label>
-                                        <button class="purchase-button is-danger" type="button" disabled="@(busy || string.IsNullOrWhiteSpace(draft.Note))"
-                                                @onclick='() => ChangeAsync(row, "reject", new ParkingPurchaseDecision(draft.Note))'>Từ chối</button>
-                                    </div>
-                                </details>
-                            }
+                                <button class="purchase-button is-primary" type="button" disabled="@(busy || draft.Staff == Guid.Empty)"
+                                        @onclick='() => ChangeAsync(row, "staff", new AssignParkingStaff(draft.Staff), HttpMethod.Put)'>Phân công</button>
+                            </div>
                         </div>
                     }
                 }
@@ -203,12 +156,56 @@
                 }
                 else if (Scope == "admin")
                 {
-                    <div class="purchase-work">
-                        <h3>Ký hợp đồng</h3>
-                        @if (!row.HasContractDraft) { <p>Chờ Manager gửi PDF hợp đồng.</p> }
-                        <button class="purchase-button is-primary" type="button" disabled="@(busy || !row.HasContractDraft)"
-                                @onclick='() => ChangeAsync(row, "contract", openContract: true)'>Mở hợp đồng để ký</button>
-                    </div>
+                    @if (row.CanCancel)
+                    {
+                        <div class="purchase-work">
+                            <h3>Tạo hợp đồng mua ô đỗ</h3>
+                            <label class="purchase-upload">
+                                <InputFile class="purchase-file-input" OnChange="args => SelectContractPdf(draft, args)"
+                                           aria-label="Chọn tệp PDF hợp đồng" aria-invalid="@(draft.PdfError is not null ? "true" : null)"
+                                           aria-describedby="@($"purchase-pdf-hint-{row.Id}" + (draft.PdfError is null ? "" : $" purchase-pdf-error-{row.Id}"))"
+                                           accept=".pdf,application/pdf" disabled="@busy" />
+                                <span class="purchase-icon material-symbols-outlined" aria-hidden="true">@(draft.Pdf is null ? "upload_file" : "picture_as_pdf")</span>
+                                <span class="purchase-upload-info">
+                                    <strong>@(draft.Pdf?.Name ?? "Chọn tệp PDF")</strong>
+                                    <small id="@($"purchase-pdf-hint-{row.Id}")">PDF · Tối đa 8 MB</small>
+                                </span>
+                                <span class="purchase-upload-action" aria-hidden="true">@(draft.Pdf is null ? "Chọn tệp" : "Đổi tệp")</span>
+                            </label>
+                            @if (draft.PdfError is not null)
+                            {
+                                <p class="purchase-inline-error" id="@($"purchase-pdf-error-{row.Id}")" role="alert">@draft.PdfError</p>
+                            }
+                            <button class="purchase-button is-primary" type="button"
+                                    disabled="@(busy || draft.PdfError is not null || (draft.Pdf is null && !row.HasContractDraft))"
+                                    @onclick="() => OpenContractAsync(row, draft.Pdf)">
+                                <span class="material-symbols-outlined" aria-hidden="true">edit_document</span>
+                                @(draft.Pdf is null && row.HasContractDraft ? "Dùng PDF đã lưu" : "Tạo hợp đồng")
+                            </button>
+                            <details class="purchase-reject">
+                                <summary>Từ chối yêu cầu</summary>
+                                <div class="purchase-actions">
+                                    <label>Lý do từ chối <input maxlength="400" @bind="draft.Note" @bind:event="oninput" disabled="@busy" /></label>
+                                    <button class="purchase-button is-danger" type="button" disabled="@(busy || string.IsNullOrWhiteSpace(draft.Note))"
+                                            @onclick='() => ChangeAsync(row, "reject", new ParkingPurchaseDecision(draft.Note))'>Từ chối</button>
+                                </div>
+                            </details>
+                        </div>
+                    }
+                    else if (row.ContractId is { } contract)
+                    {
+                        <div class="purchase-work">
+                            <a class="purchase-button" href="@($"/remote-contracts/{contract}")">Xem hợp đồng</a>
+                        </div>
+                    }
+                    else if (row.Status == ParkingPurchaseStatus.Signing && row.HasContractDraft)
+                    {
+                        <div class="purchase-work">
+                            <h3>Ký hợp đồng</h3>
+                            <button class="purchase-button is-primary" type="button" disabled="@busy"
+                                    @onclick="() => OpenContractAsync(row, null)">Mở hợp đồng để ký</button>
+                        </div>
+                    }
                 }
                 else
                 {
@@ -245,7 +242,6 @@
     private string Heading => Scope switch
     {
         "resident" => "Yêu cầu mua và ô đỗ của tôi",
-        "admin" => "Hợp đồng mua ô đỗ chờ ký",
         "staff" => "Bàn giao và vận hành ô đỗ",
         _ => "Yêu cầu mua ô đỗ xe"
     };
@@ -257,7 +253,6 @@
         public Guid Staff { get; set; }
         public IBrowserFile? Pdf { get; set; }
         public string? PdfError { get; set; }
-        public int FileInputVersion { get; set; }
     }
 
     private PurchaseForm Form(Guid id)
@@ -281,16 +276,11 @@
         else staffOptions = staff.Data ?? [];
     }
 
-    private Task ChangeAsync(ParkingPurchaseView row, string action, object? input = null, HttpMethod? method = null, bool openContract = false) =>
+    private Task ChangeAsync(ParkingPurchaseView row, string action, object? input = null, HttpMethod? method = null) =>
         RunAsync(async () =>
         {
             var result = await Api.ChangePurchaseAsync(Scope, row.Id, action, method ?? HttpMethod.Post, input, lifetime.Token);
             if (!Accept(result)) return;
-            if (openContract && result.Data?.ContractId is { } contract)
-            {
-                Navigation.NavigateTo($"/remote-contracts/{contract}");
-                return;
-            }
             forms.Remove(row.Id);
             await RefreshAsync();
         });
@@ -314,18 +304,24 @@
             draft.Pdf = file;
     }
 
-    private Task SubmitContractAsync(ParkingPurchaseView row, PurchaseForm draft) => RunAsync(async () =>
+    private Task OpenContractAsync(ParkingPurchaseView row, IBrowserFile? file) => RunAsync(async () =>
     {
-        if (draft.Pdf is not { } file) return;
-        using var body = new MultipartFormDataContent();
-        using var source = new StreamContent(file.OpenReadStream(MaxContractPdfSize, lifetime.Token));
-        source.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
-        body.Add(source, "file", file.Name);
-        if (!Accept(await Api.SubmitPurchaseContractAsync(row.Id, body, lifetime.Token))) return;
-        draft.Pdf = null;
-        draft.FileInputVersion++;
-        notice = "Đã gửi PDF hợp đồng cho Admin.";
-        await RefreshAsync();
+        ApiResult<ParkingPurchaseView> result;
+        if (file is null)
+        {
+            result = await Api.ChangePurchaseAsync("admin", row.Id, "contract", HttpMethod.Post, null, lifetime.Token);
+        }
+        else
+        {
+            using var body = new MultipartFormDataContent();
+            using var source = new StreamContent(file.OpenReadStream(MaxContractPdfSize, lifetime.Token));
+            source.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+            body.Add(source, "file", file.Name);
+            result = await Api.CreatePurchaseContractAsync(row.Id, body, lifetime.Token);
+        }
+
+        if (Accept(result) && result.Data?.ContractId is { } contract)
+            Navigation.NavigateTo($"/remote-contracts/{contract}");
     });
 
     private Task OperateAsync(ParkingPurchaseView row, string kind, string? note = null) =>
@@ -351,17 +347,17 @@
     private static string VehicleStatus(ParkingPurchaseView row) =>
         $"{row.VehiclePlate ?? "Chưa đăng ký xe"} · {(row.VehicleVerified ? "Đã xác minh xe" : "Chưa xác minh xe")} · {(row.HandedOver ? "Đã bàn giao" : "Chưa bàn giao")} · {(row.VehicleInside ? "Xe trong bãi" : "Xe ngoài bãi")}";
 
-    private static string Status(string status) => status switch
+    private static string Status(ParkingPurchaseView row) => row.Status switch
     {
-        ParkingPurchaseStatus.Requested => "Chờ Manager duyệt",
-        ParkingPurchaseStatus.Approved => "Đã duyệt · Chuẩn bị hợp đồng",
-        ParkingPurchaseStatus.Signing => "Đang ký hợp đồng",
+        ParkingPurchaseStatus.Requested => "Chờ chủ đầu tư xử lý",
+        ParkingPurchaseStatus.Approved => "Chờ chủ đầu tư tạo hợp đồng",
+        ParkingPurchaseStatus.Signing => row.ContractId is null ? "Chờ chủ đầu tư ký và gửi" : "Chờ cư dân ký",
         ParkingPurchaseStatus.AwaitingPayment => "Chờ thanh toán",
         ParkingPurchaseStatus.Sold => "Đã mua",
         ParkingPurchaseStatus.Rejected => "Đã từ chối",
         ParkingPurchaseStatus.Cancelled => "Đã hủy",
         ParkingPurchaseStatus.Expired => "Đã hết hạn",
-        _ => status
+        _ => row.Status
     };
 
     public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }

@@ -25,6 +25,7 @@ const fakes=`(()=>{
   const spaces=shapes.slice(0,3).map((item,i)=>({id:item.id,number:i+1,status:'AVAILABLE',listingStatus:['AVAILABLE','PROCESSING','SOLD'][i],priceVnd:[12500000,15000000,17000000][i],isForSale:residentPurchase&&i===0}));
   areas.push({id,name:'Bãi đỗ B1',version:crypto.randomUUID(),draft:drawing,published:drawing,spaces,publishedAt:new Date().toISOString()});
   areas.push({id:crypto.randomUUID(),name:'B2 bản nháp',version:crypto.randomUUID(),draft:drawing,published:null,spaces:[]});
+  if(listingRole==='RESIDENT')areas.push({id:crypto.randomUUID(),name:'Bãi đỗ B3',published:{...drawing,shapes:[shape('WALL','Tường',100,70,380,10)]},spaces:[]});
  }
  window.fetch=async(input,init)=>{
   const url=new URL(typeof input==='string'?input:input.url,location.href),p=url.pathname,method=init?.method||'GET';
@@ -127,6 +128,18 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
  async function field(selector,value){await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('change',{bubbles:true}));})()`);await wait(80);}
  if(listingRole){
   await until("document.querySelectorAll('.parking-canvas .kind-space').length===3");
+  if(listingRole==='RESIDENT'){
+   assert.equal(await evaluate("document.querySelector('.resident-parking-areas [aria-pressed=true]').textContent.includes('Bãi đỗ B1')"),true);
+   await evaluate("document.querySelector('.resident-parking-areas [aria-pressed=false]').click()");
+   await until("document.querySelector('#parking-map-title')?.textContent==='Bãi đỗ B3'");
+   assert.match(await evaluate("document.querySelector('.resident-parking-info').textContent"),/Sơ đồ này chưa có ô đỗ/);
+   await evaluate("document.querySelector('.resident-parking-areas [aria-pressed=false]').click()");
+   await until("document.querySelectorAll('.parking-canvas .kind-space').length===3");
+   await evaluate("document.documentElement.dataset.theme='dark'");
+   assert.equal(await evaluate("getComputedStyle(document.querySelector('.parking-refresh')).color"),'rgb(241, 247, 255)');
+   assert.equal(await evaluate("getComputedStyle(document.querySelector('.listing-available .parking-body')).fill"),'rgb(21, 60, 52)');
+   await evaluate("document.documentElement.classList.remove('dark');document.documentElement.dataset.theme='light'");
+  }
   const mapFrame=()=>evaluate("document.querySelector('.published-map svg').getAttribute('viewBox')");
   const originalFrame=await mapFrame();
   assert.ok(Number(originalFrame.split(' ')[2])<650,'Fits actual geometry even for a drawing with a large saved sheet');
@@ -143,12 +156,12 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
   await pointer('.listing-available');await until(`document.querySelector('${info}')?.innerText.includes('P-01')`);
   assert.match(await text(),/STT ô đỗ\s+1/);assert.match(await text(),/12[.\s]500[.\s]000/);
   if(residentPurchase){
-   await click('Gửi yêu cầu mua');await click('Gửi yêu cầu');
+   await evaluate("document.querySelector('.parking-buy').click()");await click('Gửi yêu cầu');
    await until("document.querySelector('.listing-reserved')&&document.querySelector('.resident-parking-info')?.innerText.includes('Đang giữ chỗ')");
    assert.equal(await evaluate("parkingTest.purchase.priceVnd"),12500000);
-   assert.equal(await evaluate("[...document.querySelectorAll('.resident-parking-info button')].some(b=>b.innerText==='Gửi yêu cầu mua')"),false);
+   assert.equal(await evaluate("!!document.querySelector('.parking-buy')"),false);
    await evaluate("document.querySelector('a[href=\"/resident/parking/purchases\"]').click()");
-   await until("document.querySelector('.purchase-row')?.innerText.includes('Chờ Manager duyệt')");
+   await until("document.querySelector('.purchase-row')?.innerText.includes('Chờ chủ đầu tư xử lý')");
    console.log(JSON.stringify({passed:true,residentCanRequestParking:true,reservationVisible:true,purchaseListVisible:true}));return;
   }
   await select('.listing-processing',' ');await until(`document.querySelector('${info}')?.innerText.includes('P-02')`);
@@ -193,8 +206,13 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
   }
   const palette=await evaluate("['available','processing','sold'].map(state=>getComputedStyle(document.querySelector('.listing-'+state+' .parking-body')).fill)");
   assert.deepEqual(palette,['rgb(220, 252, 231)','rgb(254, 243, 199)','rgb(254, 226, 226)']);
+  if(listingRole==='RESIDENT'){
+   await send('Emulation.setDeviceMetricsOverride',{width:1180,height:900,deviceScaleFactor:1,mobile:false},session);
+   await until("document.querySelector('.resident-parking').getBoundingClientRect().right<document.querySelector('.resident-floating-nav').getBoundingClientRect().left");
+  }
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false},session);
   await until("document.documentElement.scrollWidth<=innerWidth+2");
+  if(listingRole==='RESIDENT')assert.equal(await evaluate("document.querySelector('.resident-parking-info').getBoundingClientRect().top>=document.querySelector('.resident-parking-map').getBoundingClientRect().bottom"),true);
   if(listingRole==='MANAGER'){
    await evaluate("[...document.querySelectorAll('.parking-lot')].find(button=>button.textContent.includes('B2 bản nháp')).click()");
    await click('Xóa bản nháp');
