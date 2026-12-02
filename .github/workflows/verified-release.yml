@@ -33,7 +33,7 @@ jobs:
           POSTGRES_PASSWORD: fixture-ci-only
           POSTGRES_DB: propflow_test
         ports: ['5432:5432']
-        options: --health-cmd 'pg_isready -U fixture_owner -d propflow_test' --health-interval 5s --health-timeout 5s --health-retries 15
+        options: --health-cmd "pg_isready -U fixture_owner -d propflow_test" --health-interval 5s --health-timeout 5s --health-retries 15
     env:
       RELEASE_COMMIT: ${{ inputs.release_commit }}
       PROPFLOW_TEST_DATABASE: Host=127.0.0.1;Port=5432;Database=propflow_test;Username=fixture_owner;Password=fixture-ci-only
@@ -147,7 +147,7 @@ jobs:
             echo 'Use the guided server command only after reviewing this run and its verification artifacts.'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload release and verification receipts
-        if: always()
+        if: ${{ always() && hashFiles('artifacts/ci-results/*.trx', 'artifacts/ci-release/**', 'artifacts/excel-real-e2e/**/receipt.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-release-${{ inputs.release_commit }}-${{ github.run_id }}

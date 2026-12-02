@@ -77,4 +77,14 @@ Workflow CI được chuẩn bị vì repository chưa có pipeline tại đầu
 
 ### Chốt nguồn phát hành: main
 
+Checkpoint dưới đây ghi trạng thái trước lần chạy CI đầu tiên; kết quả mới được bổ sung ở cuối báo cáo.
+
 Chủ dự án tự push. Workflow chỉ chấp nhận chạy từ `refs/heads/main` và SHA đã thuộc lịch sử `origin/main` (fetch đầy đủ lịch sử); image labels, release bundle và receipt server ghi `main`. Server từ chối image/bundle không có nguồn này trước khi dừng API. Đã chạy các block Bash thật trên Git fixture tạm: chấp nhận main/tổ tiên main; từ chối dev, SHA sai định dạng, feature chưa merge và checkout khác SHA. Fixture đã dọn. Actionlint và Python 3.10 syntax PASS. Chưa chạy workflow trên GitHub; kiểm nhãn không thay thế việc review đúng Actions run/digests.
+
+### CI lần 1 — lỗi khởi tạo PostgreSQL đã sửa local
+
+Main sau merge PR161: `a1ea3ecf5d5ba6d8d637e2ab428cc62cc869e622`. [Run 46785300896](https://github.com/Quana02/PropFlow/actions/runs/46785300896) thất bại tại Initialize containers; các bước checkout/build/test/publish chưa chạy, không có AWS deployment.
+
+Log Docker gốc: `unknown shorthand flag: 'U' in -U`, exit125. Image PostgreSQL đã pull thành công. Nguyên nhân là `services.postgres.options` dùng nháy đơn quanh health command: runner truyền raw process arguments, khiến `-U` tách thành Docker create flag. Đổi sang nháy kép; không đổi image/phiên bản PostgreSQL hoặc giảm health check. Lỗi upload artifact sau đó là hệ quả chưa có output; chỉ chạy upload khi có artifact, vẫn giữ chế độ error nếu upload thực sự được yêu cầu mà không có file.
+
+Kiểm thử hồi quy `tests/deployment/Verify-PostgresServiceOptions.ps1` dùng Docker CLI thật qua `ProcessStartInfo.Arguments`, thêm `--help` để không liên hệ daemon hoặc tạo container. Trước sửa tái hiện đúng exit125/unknown -U; sau sửa PASS. Actionlint và diff-check PASS. Chưa xác minh container healthy trên runner GitHub sau sửa; cần chủ dự án commit/push workflow, test và báo cáo, merge dev → main rồi chạy workflow mới với SHA mới, publish_images=false. Re-run jobs của run cũ không nhận file sửa mới.
