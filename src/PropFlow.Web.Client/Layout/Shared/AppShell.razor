@@ -35,7 +35,7 @@
     </div>;
 }
 
-<div class="app-shell @(ShowAmbientBackground ? "app-shell-ambient" : "") @(IsInternalRole ? "app-shell-internal" : null)">
+<div class="app-shell @(ShowAmbientBackground ? "app-shell-ambient" : "") @(IsInternalRole ? "app-shell-internal" : null)" data-quick-guide-scope>
     @if (ShowAmbientBackground)
     {
         <div class="app-aurora app-aurora-one" aria-hidden="true"></div>
@@ -71,6 +71,10 @@
                         <small @ref="weatherDescription">TP.HCM · Đang tải</small>
                     </span>
                 </div>
+            }
+            @if (IsInternalRole)
+            {
+                <InternalQuickGuide @key="Session.User!.Role" Role="@(Session.User!.Role)" />
             }
             @if (ShowAmbientBackground)
             {
