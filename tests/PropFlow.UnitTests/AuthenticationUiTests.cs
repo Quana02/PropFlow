@@ -86,7 +86,7 @@ public sealed class AuthenticationUiTests
         {
             Assert.Contains("app-nav-scroll", html, StringComparison.Ordinal);
             Assert.Contains("app-ambient-canvas", html, StringComparison.Ordinal);
-            Assert.Contains("app-weather", html, StringComparison.Ordinal);
+            Assert.Contains(role is "ADMIN" or "MANAGER" or "STAFF" ? "data-purpose=\"weather-widget\"" : "app-weather", html, StringComparison.Ordinal);
             Assert.Contains("app-local-time", html, StringComparison.Ordinal);
             Assert.Equal(role == "MANAGER", html.Contains("class=\"support-presence\"", StringComparison.Ordinal));
             Assert.Contains($"href=\"{workspaceLink}\"", html, StringComparison.Ordinal);
@@ -137,6 +137,8 @@ public sealed class AuthenticationUiTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Equal(HttpMethod.Get, request.Method);
+            if (request.RequestUri?.AbsolutePath == "/api/v1/buildings/current/weather")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             if (request.RequestUri?.AbsolutePath == "/api/v1/support-chat/availability")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {

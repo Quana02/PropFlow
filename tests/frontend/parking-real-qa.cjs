@@ -21,14 +21,13 @@ exports.verify=async function(h){
  area=(await apiRequest(p,'GET','/api/v1/parking-areas/'+id)).body;assert.equal(area.spaces.length,1);assert.equal(area.spaces[0].status,'AVAILABLE');
  await evaluate(p,"document.querySelector('.parking-canvas .kind-space').scrollIntoView({block:'center'})");await wait(150);
  const spacePoint=await evaluate(p,"(()=>{const r=document.querySelector('.parking-canvas .kind-space').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()");
- console.error('parking-hit',JSON.stringify(await evaluate(p,`({point:${JSON.stringify(spacePoint)},hit:document.elementFromPoint(${spacePoint.x},${spacePoint.y})?.outerHTML.slice(0,400),inert:!!document.querySelector('.parking-map-row[inert]')})`)));
  await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...spacePoint},p.session);
  await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,...spacePoint},p.session);
  await until(p,"!!document.querySelector('button[aria-label=\"Trạng thái vận hành\"]')");await evaluate(p,"document.querySelector('button[aria-label=\"Trạng thái vận hành\"]').click()");
  await until(p,"!!document.querySelector('[role=listbox]:popover-open')");await evaluate(p,"[...document.querySelectorAll('[role=listbox]:popover-open [role=option]')].find(x=>x.textContent.includes('Đang sử dụng')).click()");await click('Cập nhật trạng thái');
  await until(p,"!document.querySelector('.parking-progress')&&document.querySelector('.parking-notice[role=status]')?.textContent.includes('Đã cập nhật')");
  area=(await apiRequest(p,'GET','/api/v1/parking-areas/'+id)).body;assert.equal(area.spaces[0].status,'IN_USE');
- await evaluate(p,"document.querySelector('details.parking-space-settings').open=true;const input=document.querySelector('#parking-listing-price');input.value='12500000';input.dispatchEvent(new Event('change',{bubbles:true}))");
+ await evaluate(p,"document.querySelector('details.parking-space-settings').open=true;const input=document.querySelector('#parking-listing-price');input.value='12500000';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))");
  await click('Lưu thông tin ô');await until(p,"!document.querySelector('.parking-progress')");
  area=(await apiRequest(p,'GET','/api/v1/parking-areas/'+id)).body;
  assert.equal(area.spaces[0].priceVnd,12500000);assert.equal(area.spaces[0].listingStatus,'AVAILABLE');assert.equal(area.spaces[0].status,'IN_USE');

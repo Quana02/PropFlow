@@ -19,12 +19,8 @@
         <fieldset class="utility-period" disabled="@(loading || busy)">
             <legend>Kỳ sử dụng</legend>
             <div class="utility-fields">
-                <select @bind="filterMonth" aria-label="Tháng sử dụng">
-                    @for (var monthNumber = 1; monthNumber <= 12; monthNumber++)
-                    {
-                        <option value="@monthNumber">Tháng @monthNumber</option>
-                    }
-                </select>
+                <PropFlowSelect Value="@filterMonth.ToString()" ValueChanged="value => filterMonth = int.TryParse(value, out var month) ? month : 0"
+                                Options="MonthOptions" AriaLabel="Tháng sử dụng" Disabled="@(loading || busy)" />
                 <input type="number" @bind="filterYear" min="1" max="9999" required aria-label="Năm sử dụng" />
             </div>
         </fieldset>
@@ -202,6 +198,8 @@
 </section>
 
 @code {
+    private static readonly PropFlowSelectOption[] MonthOptions = Enumerable.Range(1, 12)
+        .Select(month => new PropFlowSelectOption(month.ToString(), $"Tháng {month}")).ToArray();
     [SupplyParameterFromQuery(Name = "month")] private string? LinkedMonth { get; set; }
     [SupplyParameterFromQuery(Name = "apartment")] private string? LinkedApartment { get; set; }
     [SupplyParameterFromQuery(Name = "unit")] private string? LinkedUnit { get; set; }
