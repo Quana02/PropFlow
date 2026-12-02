@@ -55,7 +55,8 @@ public class ModuleBoundaryTests
             .Where(l => l.StartsWith("Project(") && !l.Contains(SolutionFolderGuid))
             .ToList();
 
-        Assert.Equal(32, projectLines.Count);
+        Assert.Equal(33, projectLines.Count);
+        Assert.Single(projectLines.Where(x => x.Contains("\"PropFlow.Modules.RemoteOnlineSign\"")));
         Assert.Equal(10, projectLines.Count(x => x.Contains(".Contracts.csproj")));
     }
 

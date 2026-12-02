@@ -500,6 +500,10 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
                     b.Property<string>("DraftJson")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -543,6 +547,163 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("parking_areas", "property_assets");
+                });
+
+            modelBuilder.Entity("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingPurchase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ApartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("apartment_id");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by");
+
+                    b.Property<Guid>("AreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("area_id");
+
+                    b.Property<Guid>("BuyerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("buyer_user_id");
+
+                    b.Property<bool>("ContractReady")
+                        .HasColumnType("boolean")
+                        .HasColumnName("contract_ready");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<bool>("HandedOver")
+                        .HasColumnType("boolean")
+                        .HasColumnName("handed_over");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<decimal>("PriceVnd")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasColumnName("price_vnd");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<Guid>("ResidentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resident_id");
+
+                    b.Property<string>("ResidentName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("resident_name");
+
+                    b.Property<Guid?>("SigningAdminId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("signing_admin_id");
+
+                    b.Property<DateTimeOffset?>("SoldAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sold_at");
+
+                    b.Property<Guid>("SpaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("space_id");
+
+                    b.Property<string>("SpaceLabel")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("space_label");
+
+                    b.Property<Guid?>("StaffUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<bool>("VehicleInside")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vehicle_inside");
+
+                    b.Property<string>("VehiclePlate")
+                        .HasMaxLength(14)
+                        .HasColumnType("character varying(14)")
+                        .HasColumnName("vehicle_plate");
+
+                    b.Property<bool>("VehicleVerified")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vehicle_verified");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AreaId");
+
+                    b.HasIndex("SpaceId")
+                        .IsUnique()
+                        .HasFilter("released_at IS NULL");
+
+                    b.HasIndex("BuyerUserId", "CreatedAt");
+
+                    b.HasIndex("StaffUserId", "Status");
+
+                    b.HasIndex("Status", "ExpiresAt");
+
+                    b.ToTable("parking_purchases", "property_assets", t =>
+                        {
+                            t.HasCheckConstraint("ck_parking_purchase_price", "price_vnd > 0");
+
+                            t.HasCheckConstraint("ck_parking_purchase_release", "(released_at IS NOT NULL) = (status IN ('REJECTED','CANCELLED','EXPIRED'))");
+
+                            t.HasCheckConstraint("ck_parking_purchase_sold", "(sold_at IS NOT NULL) = (status = 'SOLD') AND (status <> 'SOLD' OR invoice_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_parking_purchase_state", "status IN ('REQUESTED','APPROVED','SIGNING','AWAITING_PAYMENT','SOLD','REJECTED','CANCELLED','EXPIRED')");
+                        });
+                });
+
+            modelBuilder.Entity("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingPurchaseDocument", b =>
+                {
+                    b.Property<Guid>("PurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_id");
+
+                    b.Property<byte[]>("Pdf")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("pdf");
+
+                    b.HasKey("PurchaseId");
+
+                    b.ToTable("parking_purchase_documents", "property_assets", t =>
+                        {
+                            t.HasCheckConstraint("ck_parking_purchase_pdf_size", "octet_length(pdf) BETWEEN 5 AND 8388608");
+                        });
                 });
 
             modelBuilder.Entity("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingRevision", b =>
@@ -640,6 +801,10 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("area_id");
 
+                    b.Property<bool>("IsForSale")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_for_sale");
+
                     b.Property<string>("ListingStatus")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -665,7 +830,9 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
 
                     b.ToTable("parking_spaces", "property_assets", t =>
                         {
-                            t.HasCheckConstraint("ck_parking_space_listing_status", "listing_status IN ('AVAILABLE','PROCESSING','SOLD')");
+                            t.HasCheckConstraint("ck_parking_space_for_sale", "NOT is_for_sale OR (price_vnd IS NOT NULL AND price_vnd > 0)");
+
+                            t.HasCheckConstraint("ck_parking_space_listing_status", "listing_status IN ('AVAILABLE','PROCESSING','RESERVED','SOLD')");
 
                             t.HasCheckConstraint("ck_parking_space_price", "price_vnd IS NULL OR price_vnd >= 0");
 
@@ -779,6 +946,30 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AreaId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingPurchase", b =>
+                {
+                    b.HasOne("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingArea", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingSpace", null)
+                        .WithMany()
+                        .HasForeignKey("SpaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingPurchaseDocument", b =>
+                {
+                    b.HasOne("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingPurchase", null)
+                        .WithOne()
+                        .HasForeignKey("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingPurchaseDocument", "PurchaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

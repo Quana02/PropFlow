@@ -1,0 +1,25 @@
+# Allow only release build inputs. Private data never enters the build context.
+**
+!global.json
+!Directory.Build.props
+!src/
+!src/**
+!deploy/
+!deploy/docker/
+!deploy/docker/**
+**/bin/**
+**/obj/**
+**/App_Data/**
+**/appsettings.*.json
+**/appsettings.Local.json
+**/appsettings.*.Local.json
+**/appsettings.*.local.json
+**/*.secrets.json
+**/.env*
+**/*.pfx
+**/*.p12
+**/*.pem
+**/*.key
+**/*.dump
+**/*.log
+**/*.user

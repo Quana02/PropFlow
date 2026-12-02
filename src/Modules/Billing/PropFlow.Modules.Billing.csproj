@@ -10,6 +10,7 @@
     <ProjectReference Include="../Billing.Contracts/PropFlow.Modules.Billing.Contracts.csproj" />
     <ProjectReference Include="../Payments.Contracts/PropFlow.Modules.Payments.Contracts.csproj" />
     <ProjectReference Include="../PropertyAssets.Contracts/PropFlow.Modules.PropertyAssets.Contracts.csproj" />
+    <ProjectReference Include="../../Shared/PropFlow.Shared.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 

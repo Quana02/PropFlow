@@ -8,13 +8,14 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
-<div class="app-floating-nav" @ref="railRef" aria-label="Điều hướng ứng dụng">
+<div class="app-floating-nav @(UseBottomDockOnMobile ? "app-mobile-dock" : null)" @ref="railRef" aria-label="Điều hướng ứng dụng">
     <div class="app-nav-drag" role="button" tabindex="0"
-         title="Kéo để di chuyển menu" aria-label="Di chuyển menu bằng cách kéo hoặc phím mũi tên">
+         title="@(UseBottomDockOnMobile ? "Giữ để kéo, thả để neo vào mép" : "Kéo để di chuyển menu")"
+         aria-label="Di chuyển menu bằng cách kéo hoặc phím mũi tên">
         <span aria-hidden="true">⋮⋮</span>
     </div>
-    <button type="button" class="app-nav-scroll-edge app-nav-scroll-up" aria-label="Cuộn lên" title="Cuộn lên" hidden></button>
-    <div class="app-nav-scroll" role="group" aria-label="Danh sách chức năng" tabindex="-1">
+    <button type="button" class="app-nav-scroll-edge app-nav-scroll-up" aria-label="Cuộn về trước" title="Cuộn về trước" hidden></button>
+    <div class="app-nav-scroll" role="group" aria-label="Danh sách chức năng" tabindex="-1" data-quick-guide-scroll>
         <div class="app-nav-scroll-content">
             <AuthorizeView Roles="ADMIN"><AdminNavMenu /></AuthorizeView>
             <AuthorizeView Roles="ACCOUNTANT"><AccountantNavMenu /></AuthorizeView>
@@ -22,10 +23,13 @@
             <AuthorizeView Roles="STAFF" Policy="@AssetPermissions.ViewPolicy"><StaffNavMenu /></AuthorizeView>
         </div>
     </div>
-    <button type="button" class="app-nav-scroll-edge app-nav-scroll-down" aria-label="Cuộn xuống" title="Cuộn xuống" hidden></button>
+    <button type="button" class="app-nav-scroll-edge app-nav-scroll-down" aria-label="Cuộn tiếp" title="Cuộn tiếp" hidden></button>
+    <span class="app-nav-tooltip" aria-hidden="true" hidden></span>
 </div>
 
 @code {
+    [Parameter] public bool UseBottomDockOnMobile { get; set; }
+
     private bool disposed;
     private ElementReference railRef;
     private IJSObjectReference? module;
@@ -34,7 +38,7 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./js/app-shell-nav.js?v=20261112-3");
+        var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./js/app-shell-nav.js?v=20261202-dock-drag");
         if (disposed) { await imported.DisposeAsync(); return; }
         module = imported;
         var initialized = await module.InvokeAsync<IJSObjectReference>("initialize", railRef);

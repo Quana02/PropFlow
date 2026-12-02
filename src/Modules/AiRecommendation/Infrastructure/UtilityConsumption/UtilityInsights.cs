@@ -18,11 +18,26 @@ public sealed class UtilityInsights(AiRecommendationDbContext db, IUtilityConsum
     private static UtilityInsightView View(UtilityInsight x) => new(x.Id, x.ApartmentId, x.UnitNumber, x.Month,
         x.Fingerprint, x.Revision, x.IsFinal, x.Review, x.ReviewedAt, x.ReviewNote,
         JsonSerializer.Deserialize<UtilityAnalysis>(x.AnalysisJson, Json)!, x.AiExplanation, x.AiMode, x.CalculatedAt);
-    public async Task<UtilityInsightPage> ListAsync(DateOnly month, int page, int size, string? search, CancellationToken ct)
+    public async Task<UtilityInsightPage> ListAsync(DateOnly month, int page, int size, string? search, CancellationToken ct, bool needsReview = false)
     {
         if (page < 1 || size is < 1 or > 50 || (long)(page - 1) * size > int.MaxValue) throw Failure(400, "invalid_page", "Trang phải từ một, tối đa năm mươi dòng.");
         var apartments = (await source.ApartmentsAsync(ct)).Where(x => string.IsNullOrWhiteSpace(search) ||
             x.UnitNumber.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.UnitNumber).ToArray();
+        if (needsReview)
+        {
+            var apartmentIds = apartments.Select(x => x.Id).ToArray();
+            var alerts = db.UtilityInsights.AsNoTracking()
+                .Where(x => x.Month == month && x.Review == "PENDING" && apartmentIds.Contains(x.ApartmentId))
+                .Where(x => EF.Functions.JsonContains(x.AnalysisJson, """{"electricity":{"severity":"HIGH"}}""") ||
+                            EF.Functions.JsonContains(x.AnalysisJson, """{"water":{"severity":"HIGH"}}""") ||
+                            EF.Functions.JsonContains(x.AnalysisJson, """{"electricity":{"severity":"WATCH"}}""") ||
+                            EF.Functions.JsonContains(x.AnalysisJson, """{"water":{"severity":"WATCH"}}"""));
+            var pageItems = await alerts
+                .OrderByDescending(x => EF.Functions.JsonContains(x.AnalysisJson, """{"electricity":{"severity":"HIGH"}}""") ||
+                                        EF.Functions.JsonContains(x.AnalysisJson, """{"water":{"severity":"HIGH"}}"""))
+                .ThenBy(x => x.UnitNumber).ThenBy(x => x.Id).Skip((page - 1) * size).Take(size).ToArrayAsync(ct);
+            return new(pageItems.Select(View).ToArray(), page, size, await alerts.CountAsync(ct));
+        }
         var result = new List<UtilityInsightView>();
         foreach (var apartment in apartments.Skip((page - 1) * size).Take(size))
             result.Add(await GetAsync(apartment.Id, month, ct));
@@ -32,6 +47,15 @@ public sealed class UtilityInsights(AiRecommendationDbContext db, IUtilityConsum
     private async Task<UtilityInsight> GetEntityAsync(Guid apartment, DateOnly month, CancellationToken ct)
     {
         var window = await source.ReadAsync(apartment, month, ct) ?? throw Failure(404, "utility_not_found", "Không tìm thấy kỳ điện nước được phép xem.");
+        return await GetEntityAsync(window, ct);
+    }
+
+    internal async Task<UtilityInsightView> RefreshAsync(UtilityConsumptionWindow window, CancellationToken ct) =>
+        View(await GetEntityAsync(window, ct));
+
+    private async Task<UtilityInsight> GetEntityAsync(UtilityConsumptionWindow window, CancellationToken ct)
+    {
+        var (apartment, _, month, _, _) = window;
         var existing = await db.UtilityInsights.SingleOrDefaultAsync(x => x.ApartmentId == apartment && x.Month == month, ct);
         if (existing is not null && existing.Fingerprint == Fingerprint(window) && existing.MethodVersion == UtilityConsumptionAnalyzer.Version) return existing;
         var analysis = analyzer.Analyze(window);
@@ -97,8 +121,8 @@ public sealed class UtilityInsights(AiRecommendationDbContext db, IUtilityConsum
     {
         var entity = await GetEntityAsync(apartment, month, ct);
         if (input.Fingerprint != entity.Fingerprint) throw Failure(409, "utility_changed", "Số liệu đã thay đổi. Vui lòng tải lại.");
+        if (entity.AiExplanation is not null && entity.AiMode == UtilityInsight.InvestigationMode) return View(entity);
         if (!explanation.Ready) return View(entity) with { AiMode = "NOT_CONFIGURED" };
-        if (entity.AiExplanation is not null) return View(entity);
         UtilityAiAttempt attempt;
         await using (var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null)
         {
@@ -112,7 +136,7 @@ public sealed class UtilityInsights(AiRecommendationDbContext db, IUtilityConsum
             if (tx is not null) await tx.CommitAsync(ct);
         }
         // No transaction or lock is held during the external AI call.
-        var result = await explanation.ExplainAsync(View(entity).Analysis, ct);
+        var result = await explanation.ExplainAsync(View(entity).Analysis, month, ct);
         await using (var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null)
         {
             await LockAsync($"utility:{apartment}:{month:yyyy-MM-dd}", ct); await db.Entry(entity).ReloadAsync(ct);

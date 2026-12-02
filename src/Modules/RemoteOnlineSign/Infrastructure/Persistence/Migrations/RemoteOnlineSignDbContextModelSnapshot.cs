@@ -308,6 +308,9 @@ namespace PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.Migration
                     b.Property<DateTimeOffset>("MetadataUpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ParkingBuyerUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("ResidentId")
                         .HasColumnType("uuid");
 

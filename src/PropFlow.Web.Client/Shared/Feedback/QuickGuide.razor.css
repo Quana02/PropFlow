@@ -1,0 +1,135 @@
+.guide-trigger {
+    display: grid;
+    flex: none;
+    width: var(--resident-header-control-height);
+    height: var(--resident-header-control-height);
+    place-items: center;
+    padding: 0;
+    border-radius: var(--resident-header-control-radius);
+    color: var(--pf-info);
+    cursor: pointer;
+}
+
+.guide-trigger .material-symbols-outlined { font-size: 1.4rem; }
+.guide-trigger:hover { color: var(--pf-accent); }
+.guide-trigger:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
+
+.quick-guide {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: clip;
+    border: 0;
+    background: transparent;
+    color: var(--pf-text);
+}
+
+.quick-guide::backdrop { background: transparent; }
+.quick-guide[data-unanchored]::backdrop { background: #081425b8; }
+
+.guide-spotlight {
+    position: fixed;
+    pointer-events: none;
+    border: 2px solid #7dd3fc;
+    border-radius: 1rem;
+    box-shadow: 0 0 0 200vmax #081425b8, 0 0 0 3px #0284c744;
+}
+
+.guide-pointer {
+    position: fixed;
+    z-index: 2;
+    width: 12px;
+    height: 12px;
+    border: 0 solid var(--pf-line);
+    background: var(--pf-menu-surface);
+    transform: translate(-50%, -50%) rotate(45deg);
+    pointer-events: none;
+}
+
+.guide-pointer[data-direction="up"], .guide-pointer[data-direction="right"] { border-top-width: 1px; }
+.guide-pointer[data-direction="right"], .guide-pointer[data-direction="down"] { border-right-width: 1px; }
+.guide-pointer[data-direction="down"], .guide-pointer[data-direction="left"] { border-bottom-width: 1px; }
+.guide-pointer[data-direction="left"], .guide-pointer[data-direction="up"] { border-left-width: 1px; }
+
+.guide-card {
+    position: fixed;
+    z-index: 1;
+    display: grid;
+    box-sizing: border-box;
+    width: 22rem;
+    gap: .8rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: .85rem 1rem 1rem;
+    border: 1px solid var(--pf-line);
+    border-radius: 1rem;
+    background: var(--pf-menu-surface);
+    box-shadow: 0 14px 42px #02061750;
+}
+
+.guide-heading, .guide-actions, .guide-actions-group {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .55rem;
+}
+
+.guide-progress {
+    display: flex;
+    flex: 1;
+    gap: .25rem;
+}
+
+.guide-progress span {
+    flex: 1;
+    height: .25rem;
+    border-radius: 99px;
+    background: var(--pf-line);
+}
+
+.guide-progress .is-complete, .guide-progress .is-current { background: var(--pf-action-bg); }
+.guide-progress .is-complete { opacity: .55; }
+.guide-actions { flex-wrap: wrap; }
+.guide-navigation { margin-inline-start: auto; }
+.guide-step { color: var(--pf-info); font-size: .8rem; font-weight: 750; white-space: nowrap; }
+.guide-close {
+    display: grid;
+    flex: none;
+    width: 1.85rem;
+    height: 1.85rem;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: .5rem;
+    background: var(--pf-list-heading);
+    color: var(--pf-muted);
+    cursor: pointer;
+}
+
+.guide-close span { font-size: 1.05rem; }
+.guide-card h2 { margin: 0; font-size: 1.12rem; font-weight: 760; line-height: 1.3; }
+.guide-card p { margin: .3rem 0 0; color: var(--pf-muted); font-size: .86rem; line-height: 1.48; }
+
+.guide-back, .guide-next, .guide-skip {
+    padding: .48rem .65rem;
+    border: 1px solid var(--pf-line);
+    border-radius: .6rem;
+    background: var(--pf-list-heading);
+    color: var(--pf-text);
+    font-size: .82rem;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.guide-skip { padding-inline: .2rem; border-color: transparent; background: transparent; color: var(--pf-muted); }
+.guide-next { border-color: transparent; background: var(--pf-action-bg); color: var(--pf-action-text); }
+.guide-next:hover { background: var(--pf-action-hover-bg); }
+.guide-back:disabled { opacity: .5; cursor: default; }
+.guide-close:hover, .guide-back:hover:not(:disabled), .guide-skip:hover { color: var(--pf-info); }
+.guide-card button:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }

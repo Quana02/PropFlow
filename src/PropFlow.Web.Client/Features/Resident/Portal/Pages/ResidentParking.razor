@@ -5,6 +5,7 @@
 @using PropFlow.Web.Client.Features.Facility.Components
 @using PropFlow.Web.Client.Features.Facility.Models
 @using PropFlow.Web.Client.Features.Facility.Services
+@using PropFlow.Web.Client.Shared.Feedback
 @inject ParkingApi Api
 @implements IDisposable
 
@@ -17,9 +18,11 @@
             <h1>Bãi đỗ xe</h1>
         </div>
         <button type="button" disabled="@loading" @onclick="ReloadAsync">Tải lại</button>
+        <a href="/resident/parking/purchases">Yêu cầu mua và ô đỗ của tôi</a>
     </header>
 
     @if (error is not null) { <p role="alert" class="parking-feedback glass-panel">@error</p> }
+    @if (notice is not null) { <p role="status" class="parking-feedback glass-panel">@notice</p> }
     @if (loading) { <p role="status" class="parking-feedback glass-panel">Đang tải sơ đồ…</p> }
     else if (error is null && areas.Length == 0) { <p class="parking-feedback glass-panel">Ban quản lý chưa xuất bản sơ đồ bãi đỗ.</p> }
 
@@ -40,16 +43,9 @@
             <section class="resident-parking-map glass-panel" aria-label="Sơ đồ bãi đỗ">
                 <h2>@area.Name</h2>
                 <div class="resident-parking-controls">
-                    <ParkingListingLegend />
-                    <div class="resident-parking-tools" role="group" aria-label="Khung nhìn sơ đồ">
-                        <button type="button" aria-label="Thu nhỏ" @onclick='() => MapAction("zoom-out")'>−</button>
-                        <button type="button" aria-label="Phóng to" @onclick='() => MapAction("zoom-in")'>+</button>
-                        <button type="button" @onclick='() => MapAction("fit")'>Vừa khung</button>
-                        <button type="button" @onclick='() => MapAction("tool", "pan")'>Kéo bản đồ</button>
-                        <button type="button" @onclick='() => MapAction("tool", "select")'>Chọn ô</button>
-                    </div>
+                    <ParkingListingLegend Drawing="area.Drawing" ShowStatuses="@(area.Spaces.Length > 0)" />
                 </div>
-                <ParkingCanvas @key="area.Id" @ref="canvas" Drawing="area.Drawing" Spaces="mapSpaces"
+                <ParkingCanvas @key="area.Id" Drawing="area.Drawing" Spaces="mapSpaces"
                                ShowListings="true" BlockSoldSpaces="true" Selected="SelectSpace" Failure="ShowCanvasError" />
             </section>
             <aside class="resident-parking-info glass-panel" aria-live="polite">
@@ -62,6 +58,10 @@
                         <dt>Giá niêm yết</dt><dd>@ParkingListingPresentation.Price(space.PriceVnd)</dd>
                         <dt>Trạng thái</dt><dd>@ParkingListingPresentation.Label(space.ListingStatus)</dd>
                     </dl>
+                    @if (space.IsForSale && space.ListingStatus == ParkingListingStatus.Available && space.PriceVnd is > 0)
+                    {
+                        <button type="button" disabled="@loading" @onclick="() => confirmPurchase = space">Gửi yêu cầu mua</button>
+                    }
                 }
                 else if (area.Spaces.Length == 0) { <p>Sơ đồ này chưa có ô đỗ.</p> }
                 else if (area.Spaces.All(space => space.ListingStatus == ParkingListingStatus.Sold)) { <p>Tất cả các ô đã được mua.</p> }
@@ -71,15 +71,25 @@
     }
 </section>
 
+@if (confirmPurchase is { } offer && current is { } offerArea)
+{
+    <PropFlowConfirmationDialog Title="Gửi yêu cầu mua ô đỗ?"
+        Message="@($"Giá niêm yết {ParkingListingPresentation.Price(offer.PriceVnd)}. Hệ thống sẽ giữ ô chờ Ban quản lý xét duyệt.")"
+        Tone="DialogTone.Confirm" ConfirmText="Gửi yêu cầu" Busy="buying"
+        OnConfirm="() => BuyAsync(offerArea.Id, offer)" OnCancel="() => confirmPurchase = null" />
+}
+
 @code {
     private readonly CancellationTokenSource lifetime = new();
     private PublishedParkingAreaSummary[] areas = [];
     private PublishedParkingArea? current;
     private PublishedParkingSpace? selected;
     private ParkingSpaceView[] mapSpaces = [];
-    private ParkingCanvas? canvas;
     private bool loading;
     private string? error;
+    private string? notice;
+    private PublishedParkingSpace? confirmPurchase;
+    private bool buying;
 
     protected override Task OnInitializedAsync() => ReloadAsync();
 
@@ -129,8 +139,23 @@
         selected = current.Spaces.SingleOrDefault(space => space.Id == id && space.ListingStatus != ParkingListingStatus.Sold);
     }
 
-    private Task MapAction(string action, string? value = null) =>
-        canvas?.ActionAsync(action, value) ?? Task.CompletedTask;
+    private async Task BuyAsync(Guid areaId, PublishedParkingSpace offer)
+    {
+        if (buying || offer.PriceVnd is not { } price) return;
+        buying = true;
+        var result = await Api.BuyAsync(areaId, new(offer.Id, price), lifetime.Token);
+        confirmPurchase = null;
+        if (!result.IsSuccess)
+        {
+            error = result.Message ?? "Chưa gửi được yêu cầu mua.";
+            buying = false;
+            return;
+        }
+        notice = "Đã gửi yêu cầu mua. Theo dõi tiến độ trong mục Yêu cầu mua và ô đỗ của tôi.";
+        buying = false;
+        await LoadAsync(areaId);
+        SelectSpace(offer.Id);
+    }
 
     private void ShowCanvasError(string message) => error = message;
 

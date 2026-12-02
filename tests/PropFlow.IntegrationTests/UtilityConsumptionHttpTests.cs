@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -18,6 +19,7 @@ using PropFlow.Modules.AiRecommendation.Infrastructure.UtilityConsumption;
 using PropFlow.Modules.Billing.Contracts;
 using PropFlow.Modules.Billing.Domain.ElectricityUsages;
 using PropFlow.Modules.Billing.Domain.Invoices;
+using PropFlow.Modules.Billing.Infrastructure.Finance;
 using PropFlow.Modules.Billing.Infrastructure.Persistence;
 using PropFlow.Modules.PropertyAssets.Contracts;
 
@@ -26,7 +28,7 @@ namespace PropFlow.IntegrationTests;
 [Trait("Feature", "UtilityConsumption-Task1")]
 public sealed class UtilityConsumptionHttpTests : IAsyncLifetime
 {
-    private readonly Guid apartment = Guid.NewGuid(), resident = Guid.NewGuid(), manager = Guid.NewGuid();
+    private readonly Guid apartment = Guid.NewGuid(), draftApartment = Guid.NewGuid(), resident = Guid.NewGuid(), manager = Guid.NewGuid();
     private static readonly DateOnly Month = new(2026, 10, 1);
     private string databaseName = "", adminConnection = "";
     private Factory factory = null!;
@@ -41,13 +43,13 @@ public sealed class UtilityConsumptionHttpTests : IAsyncLifetime
         connection.Database = databaseName;
         await TestDatabaseSafety.VerifyFixtureAsync(connection.ConnectionString, databaseName, TestDatabaseSafety.ProcessOwner,
             TestDatabaseConfiguration.GetConnectionString());
-        factory = new(connection.ConnectionString, new Directory(apartment));
+        factory = new(connection.ConnectionString, new Directory(apartment, draftApartment), manager);
         using var scope = factory.Services.CreateScope();
         var billing = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
         var insights = scope.ServiceProvider.GetRequiredService<AiRecommendationDbContext>();
         Assert.Equal(databaseName, billing.Database.GetDbConnection().Database);
         Assert.Equal(databaseName, insights.Database.GetDbConnection().Database);
-        await billing.Database.ExecuteSqlRawAsync(billing.Database.GenerateCreateScript());
+        await billing.Database.MigrateAsync();
         var audit = scope.ServiceProvider.GetRequiredService<PropFlow.Modules.Administration.Infrastructure.Persistence.AdministrationDbContext>();
         await audit.Database.ExecuteSqlRawAsync(audit.Database.GenerateCreateScript());
         await insights.Database.MigrateAsync();
@@ -57,6 +59,8 @@ public sealed class UtilityConsumptionHttpTests : IAsyncLifetime
             var month = Month.AddMonths(i); var days = DateTime.DaysInMonth(month.Year, month.Month);
             var electricity = (i == 0 ? 30m : 10m) * days;
             billing.ElectricityUsages.Add(new ElectricityUsage(apartment, month, electricity, .4m * days, manager, now));
+            if (i < -1)
+                billing.ElectricityUsages.Add(new ElectricityUsage(draftApartment, month, 10m * days, .4m * days, manager, now));
             var period = month.AddMonths(1);
             var invoice = new Invoice($"UTILITY-{month:yyyyMM}", apartment, period, period.AddMonths(1).AddDays(-1), manager, now);
             invoice.AddItem("ELECTRICITY_KWH_MONTHLY", "Điện", "PER_KWH", electricity, 1000, manager, now);
@@ -64,6 +68,46 @@ public sealed class UtilityConsumptionHttpTests : IAsyncLifetime
             billing.Invoices.Add(invoice); billing.InvoiceRecipients.Add(new(invoice.Id, resident, "Cư dân kiểm thử", null, "A-101", 80));
         }
         await billing.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Saving_readings_creates_a_durable_manager_alert_and_filtered_result()
+    {
+        using var managerClient = Client("MANAGER", manager);
+        var url = $"/api/v1/billing/cycle/apartments/{draftApartment}/utilities";
+        async Task Save(DateOnly date, decimal reading)
+        {
+            using var response = await managerClient.PutAsJsonAsync(url, new { usageMonth = date, currentElectricityReading = reading });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        await Save(Month.AddMonths(-1), 300m);
+        await Save(Month, 1230m);
+        await Save(Month, 1230m);
+        await Save(Month, 1250m);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var billing = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
+            Assert.Equal(3, await billing.UtilityReadingEvents.CountAsync());
+            var dispatcher = scope.ServiceProvider.GetRequiredService<UtilityReadingDispatcher>();
+            await dispatcher.DispatchAsync(default);
+            await dispatcher.DispatchAsync(default);
+            Assert.Equal(3, await billing.UtilityReadingEvents.CountAsync(x => x.Status == "Delivered"));
+        }
+
+        var notice = Assert.Single(factory.Publisher.Notices);
+        Assert.Equal(manager, notice.UserId);
+        Assert.Contains($"apartment={draftApartment}", notice.ActionPath);
+        var alerts = await managerClient.GetFromJsonAsync<UtilityInsightPage>("/api/v1/utility-insights?month=2026-10-01&needsReview=true");
+        var alert = Assert.Single(alerts!.Items);
+        Assert.Equal(1, alerts.Total);
+        Assert.Equal(draftApartment, alert.ApartmentId);
+        Assert.Equal("HIGH", alert.Analysis.Electricity.Severity);
+        Assert.Equal(950m, alert.Analysis.Electricity.Current);
+        Assert.False(alert.IsFinal);
+        using var residentClient = Client("RESIDENT", resident);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await residentClient.GetAsync("/api/v1/utility-insights?month=2026-10-01&needsReview=true")).StatusCode);
     }
     public async Task DisposeAsync()
     {
@@ -114,7 +158,7 @@ public sealed class UtilityConsumptionHttpTests : IAsyncLifetime
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new("https://localhost") });
         client.DefaultRequestHeaders.Add("X-Test-Role", role); client.DefaultRequestHeaders.Add("X-Test-User", user.ToString()); return client;
     }
-    private sealed class Factory(string connection, Directory directory) : PropFlowApiFactory(connection)
+    private sealed class Factory(string connection, Directory directory, Guid manager) : PropFlowApiFactory(connection)
     {
         public Publisher Publisher { get; } = new();
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -127,19 +171,32 @@ public sealed class UtilityConsumptionHttpTests : IAsyncLifetime
                 services.RemoveAll<IBillingHouseholdDirectory>(); services.AddSingleton<IBillingHouseholdDirectory>(directory);
                 services.RemoveAll<ICurrentBuildingTimeZone>(); services.AddSingleton<ICurrentBuildingTimeZone, Zone>();
                 services.RemoveAll<IFinanceNoticePublisher>(); services.AddSingleton<IFinanceNoticePublisher>(Publisher);
+                services.RemoveAll<IUtilityAlertRecipients>();
+                services.AddSingleton<IUtilityAlertRecipients>(new AlertRecipients(manager));
             });
         }
     }
-    private sealed class Directory(Guid apartment) : IBillingHouseholdDirectory
+    private sealed class Directory(Guid apartment, Guid draftApartment) : IBillingHouseholdDirectory
     {
-        public Task<IReadOnlyList<BillingApartment>> ManagedApartmentsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<BillingApartment>>([new(apartment, "A-101")]);
+        public Task<IReadOnlyList<BillingApartment>> ManagedApartmentsAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<BillingApartment>>([new(apartment, "A-101"), new(draftApartment, "B-102")]);
         public Task<IReadOnlyList<BillingHousehold>> ListAsync(DateOnly date, CancellationToken ct) => Task.FromResult<IReadOnlyList<BillingHousehold>>([]);
     }
     private sealed class Zone : ICurrentBuildingTimeZone { public Task<string> GetAsync(CancellationToken ct) => Task.FromResult("Asia/Ho_Chi_Minh"); }
     private sealed class Publisher : IFinanceNoticePublisher
     {
-        public List<FinanceNotice> Notices = [];
-        public Task PublishAsync(FinanceNotice notice, CancellationToken ct) { Notices.Add(notice); return Task.CompletedTask; }
+        private readonly ConcurrentDictionary<(Guid EventId, Guid? UserId), FinanceNotice> notices = new();
+        public IReadOnlyCollection<FinanceNotice> Notices => notices.Values.ToArray();
+        public Task PublishAsync(FinanceNotice notice, CancellationToken ct)
+        {
+            notices.TryAdd((notice.EventId, notice.UserId), notice);
+            return Task.CompletedTask;
+        }
+    }
+    private sealed class AlertRecipients(Guid manager) : IUtilityAlertRecipients
+    {
+        public Task<IReadOnlyList<Guid>> GetUserIdsAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Guid>>([manager]);
     }
     private sealed class TestAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)

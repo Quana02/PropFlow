@@ -1,0 +1,17 @@
+@using PropFlow.Web.Client.Shared.Feedback
+
+<QuickGuide Steps="@Steps" TriggerLabel="Hướng dẫn sử dụng cổng cư dân" />
+
+@code {
+    private static readonly QuickGuide.GuideStep[] Steps =
+    [
+        new("#navHome", "Trang chủ", "Mở các dịch vụ như hóa đơn, bãi đỗ xe và Tiện ích AI."),
+        new("#navApartment", "Căn hộ của tôi", "Xem thông tin căn hộ và hồ sơ cư trú của bạn."),
+        new("[data-guide-target='OTHER']", "Yêu cầu dịch vụ", "Bấm vào đây để gửi yêu cầu hỗ trợ cho Ban quản lý."),
+        new("#navProcessing", "Xử lý yêu cầu", "Theo dõi tiến độ các yêu cầu bạn đã gửi."),
+        new("[data-guide-target='BILLING']", "Hóa đơn", "Xem phí dịch vụ, số tiền còn phải trả và cách thanh toán."),
+        new("#navNotifications", "Thông báo", "Đọc bản tin của Ban quản lý và thông báo dành cho bạn."),
+        new("#navContracts", "Ký hợp đồng", "Mở và ký các hợp đồng được gửi cho bạn."),
+        new("[data-guide-target='CONTACT']", "Liên hệ Ban quản lý", "Bấm vào đây để trò chuyện với Ban quản lý.")
+    ];
+}

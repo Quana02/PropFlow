@@ -10,7 +10,7 @@ export function sourceUrl(bytes, mime) { return URL.createObjectURL(new Blob([by
 export function releaseUrl(url) { if (url?.startsWith('blob:')) URL.revokeObjectURL(url); }
 
 const operationalStatusLabels = { AVAILABLE: 'Trống', IN_USE: 'Đang sử dụng', MAINTENANCE: 'Bảo trì' };
-const listingStatusLabels = { AVAILABLE: 'Trống', PROCESSING: 'Đang xử lý', SOLD: 'Đã mua' };
+const listingStatusLabels = { AVAILABLE: 'Trống', PROCESSING: 'Đang xử lý', RESERVED: 'Đang giữ chỗ', SOLD: 'Đã mua' };
 
 export function create(root, dotnet, initial, initialSpaces, editing, showListings = false, blockSoldSpaces = false) {
   const indexSpaces = (spaces) => new Map((spaces || []).map(space => [space.id, space]));
@@ -27,9 +27,14 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
   const notify = (name, ...args) => { if (!disposed) void dotnet.invokeMethodAsync(name, ...args).catch(() => {}); };
   const element = (name, attrs = {}) => { const e = document.createElementNS(NS, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
   function fit() {
-    const bounds=drawing.infiniteCanvas?drawing.shapes.filter(s=>s.kind!=='TRACE').map(shapeBounds):[];
-    if(bounds.length){const x=Math.min(...bounds.map(b=>b.left)),y=Math.min(...bounds.map(b=>b.top)),w=Math.max(100,Math.max(...bounds.map(b=>b.right))-x),h=Math.max(100,Math.max(...bounds.map(b=>b.bottom))-y),pad=Math.max(w,h)*.08;view={x:x-pad,y:y-pad,w:w+2*pad,h:h+2*pad};}
-    else view={x:-30,y:-30,w:drawing.width+60,h:drawing.height+60};viewport();
+    const frame = (!editable || drawing.infiniteCanvas) ? groupFrame(drawing.shapes.filter(shape => shape.kind !== 'TRACE')) : null;
+    if (frame) {
+      const w = Math.max(editable ? 100 : 4, frame.width), h = Math.max(editable ? 100 : 4, frame.height);
+      const pad = Math.max(w, h) * (editable ? .08 : .045);
+      view = { x: frame.x - pad, y: frame.y - pad, w: w + 2 * pad, h: h + 2 * pad };
+    } else view = { x: -30, y: -30, w: drawing.width + 60, h: drawing.height + 60 };
+    if (!editable) root.style.setProperty('--parking-aspect', String(view.w / view.h));
+    viewport();
   }
   function displayScale() { return Math.min(svg.clientWidth / view.w, svg.clientHeight / view.h) || 1; }
   function viewport() { svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);if(drawing.infiniteCanvas)for(const sheet of svg.querySelectorAll('.parking-sheet,.parking-grid-sheet'))for(const [key,value]of Object.entries({x:view.x-view.w,y:view.y-view.h,width:view.w*3,height:view.h*3}))sheet.setAttribute(key,value); svg.querySelectorAll('.parking-resize').forEach(handle => handle.setAttribute('r', 5 / displayScale())); for (const group of svg.querySelectorAll('[data-id]')) { const shape = drawing.shapes.find(s => s.id === group.dataset.id); if (shape) geometry(group, shape); } updateLabels(); renderRulers(); renderGroupControls(); renderLiveGuides(); }
@@ -40,9 +45,10 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
     for (const label of svg.querySelectorAll('.parking-shape text')) {
       const group = label.parentElement;
       const base = Number(label.dataset.baseSize);
-      const note = group.classList.contains('kind-label');
+      const note = group.classList.contains('kind-label') || (!editable && group.matches('.kind-entrance,.kind-exit,.kind-gate'));
       const chosen = group.dataset.id === selected;
-      const minimum = note ? 11 : chosen ? 10 : 0;
+      const slotFits = !editable && group.classList.contains('kind-space') && Number(label.dataset.shapeWidth) * scale >= Math.max(25, label.textContent.length * 5 + 4);
+      const minimum = note ? 11 : chosen ? 10 : slotFits ? 9 : 0;
       label.setAttribute('font-size', Math.max(base, minimum / scale));
       label.style.visibility = minimum > 0 || base * scale >= 8 ? 'visible' : 'hidden';
     }
@@ -106,6 +112,10 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
   function selectMany(ids) { const visible = new Set(drawing.shapes.filter(selectable).map(s => s.id)); selection = new Set(ids.filter(id => visible.has(id))); selected = selection.size === 1 ? [...selection][0] : null; render(); notifySelection(); }
   function commit(previous) { if(drawing.recognitionReview)drawing.recognitionReview.stale=true;undo.push(previous); while (undo.length > 1 && (undo.length > 30 || undo.reduce((sum, x) => sum + JSON.stringify(x).length, 0) > 8000000)) undo.shift(); redo.length = 0; tool = 'select'; if (selected) selection = new Set([selected]); render(); notify('OnParkingChanged', drawing, selected); notifySelection(); }
   function select(id) { selectMany(id ? [id] : []); }
+  function labelText(shape) {
+    if (!editable && !shape.label && ['ENTRANCE', 'EXIT', 'GATE'].includes(shape.kind)) return shapeNames[shape.kind];
+    return shape.label;
+  }
   function transform(shape) { return `rotate(${shape.rotation || 0} ${shape.x + shape.width / 2} ${shape.y + shape.height / 2})`; }
   function geometry(group, shape) {
     group.setAttribute('transform', transform(shape));
@@ -114,7 +124,7 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
     if (polygon) polygon.setAttribute('points', shape.outline.map(p => `${shape.x + p.x * shape.width},${shape.y + p.y * shape.height}`).join(' '));
     if (ellipse) for (const [key, value] of Object.entries({ cx: shape.x + shape.width / 2, cy: shape.y + shape.height / 2, rx: shape.width / 2, ry: shape.height / 2 })) ellipse.setAttribute(key, value);
     for (const path of group.querySelectorAll('path.parking-body,path.parking-hit')) path.setAttribute('d', shapePath(shape));
-    const text = group.querySelector('text'); if (text) { const cx=shape.x+shape.width/2,cy=shape.y+shape.height/2,angle=((shape.rotation||0)%360+360)%360;text.setAttribute('x',cx);text.setAttribute('y',cy);text.setAttribute('transform',angle>90&&angle<=270?`rotate(180 ${cx} ${cy})`:'');text.textContent=shape.label; }
+    const text = group.querySelector('text'); if (text) { const cx=shape.x+shape.width/2,cy=shape.y+shape.height/2,angle=((shape.rotation||0)%360+360)%360;text.setAttribute('x',cx);text.setAttribute('y',cy);text.setAttribute('transform',angle>90&&angle<=270?`rotate(180 ${cx} ${cy})`:'');text.textContent=labelText(shape); }
     for (const handle of group.querySelectorAll('.parking-resize')) {
       const p = handle.dataset.rotate ? { x: .5, y: -24 / displayScale() / shape.height } : handle.dataset.tail ? { x: .5, y: 1 } : handle.dataset.control !== undefined ? shape.controlPoints[Number(handle.dataset.control)] : handle.dataset.vertex === undefined ? { x: 1, y: 1 } : shape.outline[Number(handle.dataset.vertex)];
       handle.setAttribute('cx', shape.x + p.x * shape.width); handle.setAttribute('cy', shape.y + p.y * shape.height);
@@ -147,8 +157,8 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
       const group = element('g', { 'data-id': shape.id, class: `parking-shape kind-${shape.kind.toLowerCase()} state-${state.toLowerCase()}${listing ? ' listing-' + listing.toLowerCase() : ''}${shape.needsReview ? ' needs-review' : ''}${sourceIssues.has(shape.id)?' has-source-issue':''}${selection.has(shape.id) ? ' is-selected' : ''}` });
       if (pathKinds.has(shape.kind)) group.append(element('path', { class: 'parking-hit', fill: 'none', stroke: 'transparent', 'stroke-width': 14, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'stroke' }));
       group.append(element(pathKinds.has(shape.kind) ? 'path' : ellipseKinds.has(shape.kind) ? 'ellipse' : shape.outline?.length === 4 ? 'polygon' : 'rect', { class: 'parking-body', 'fill-rule': 'evenodd' }));
-      const fontSize = Math.max(9, Math.min(drawing.width / 70, shape.height * .55, shape.width / Math.max(1, shape.label.length) * 1.3));
-      const text = element('text', { 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': fontSize, 'data-base-size': fontSize }); group.append(text);
+      const fontSize = Math.max(9, Math.min(drawing.width / 70, shape.height * .55, shape.width / Math.max(1, labelText(shape).length) * 1.3));
+      const text = element('text', { 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': fontSize, 'data-base-size': fontSize, 'data-shape-width': shape.width }); group.append(text);
       const name = shape.label || shapeNames[shape.kind] || 'Đối tượng sơ đồ';
       const stateLabel = listing ? listingStatusLabels[listing] : operationalStatusLabels[state];
       const title = element('title'); title.textContent = listing ? `${name}: ${stateLabel}` : name; group.append(title);
@@ -179,6 +189,17 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
   const align = value => snap ? Math.round(value / 10) * 10 : Math.round(value);
   function down(event) {
     if (event.button !== 0 && event.button !== 1) return;
+    if (!editable) {
+      if (event.button !== 0) return;
+      const item = event.target.closest('[data-id]');
+      const shape = drawing.shapes.find(value => value.id === item?.dataset.id);
+      if (shape && selectable(shape)) {
+        event.preventDefault();
+        select(shape.id);
+        svg.querySelector(`[data-id="${CSS.escape(shape.id)}"]`)?.focus({ preventScroll: true });
+      }
+      return;
+    }
     clearGuides();
     svg.focus({ preventScroll: true }); const matrix = svg.getScreenCTM().inverse(), p = point(event, matrix);
     if(editable&&event.button===0&&event.target.closest('[data-group-rotate]')) {
@@ -193,7 +214,6 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
       if (Math.hypot(end.x - scaleStart.x, end.y - scaleStart.y) < 4) return;
       const before = copyDrawing(drawing); drawing.scale = { start: scaleStart, end, length: drawing.scale?.length || 0, unit: drawing.scale?.unit || '', confirmed: false }; scaleStart = null; tool = 'select'; commit(before); return;
     }
-    else if (!editable) { const item = event.target.closest('[data-id]'); const shape = drawing.shapes.find(x => x.id === item?.dataset.id); if (shape && selectable(shape)) select(shape.id); return; }
     else if (tool === 'region' && !event.target.closest('.parking-resize')) { const previousSelection = [...selection]; selection.clear(); selected = null; render(); dragging = { mode: 'region', p, matrix, previousSelection }; }
     else if (tool !== 'select' && !event.target.closest('.parking-resize')) { if (drawing.shapes.filter(s => s.kind !== 'TRACE').length >= 1000) return; const start=bounded(p);dragging = { mode: 'draw', p: { x: align(start.x), y: align(start.y) } }; }
     else {
@@ -291,12 +311,12 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
   }
   function action(name, input) {
     if (disposed) return;
+    if (!editable) return;
     clearGuides();
     if(name==='smart-guides'){smartGuides=input!==false;return;}
     if (name === 'fit') { fit(); return; }
     if (name === 'zoom-in' || name === 'zoom-out') { const f = name === 'zoom-in' ? .8 : 1.25; zoom(f, { x: view.x + view.w / 2, y: view.y + view.h / 2 }); return; }
     if (name === 'tool') { tool = kinds.includes(input) || ['select', 'region', 'pan', 'calibrate'].includes(input) ? input : 'select'; scaleStart = null; if (tool === 'region') select(null); else render(); return; }
-    if (!editable) return;
     if(name==='rotate-group') {
       const result=rotatedShapes(chosenShapes(),drawing.width,drawing.height,input,drawing.infiniteCanvas);
       if(result.error){notify('OnParkingRejected',result.error);return;}
@@ -358,8 +378,10 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
   function zoom(factor, p) { const width = view.w * factor; if (width < 4 || width > (drawing.infiniteCanvas?2e9:drawing.width*8)) return; view = { x: p.x - (p.x - view.x) * factor, y: p.y - (p.y - view.y) * factor, w: width, h: view.h * factor }; viewport(); }
   on(svg, 'pointerdown', down); on(svg, 'pointermove', move); on(svg, 'pointerup', up);
   on(window, 'resize', viewport);
+  const mapResize = new ResizeObserver(() => { if (!editable && !disposed) viewport(); });
+  mapResize.observe(root);
   on(svg, 'pointercancel', event => { clearGuides();if (dragging?.before) drawing = dragging.before; const previous = dragging?.previousSelection; dragging = null; preview = null; marquee?.remove(); marquee = null; if (previous) selectMany(previous); else render(); });
-  on(svg, 'wheel', event => { event.preventDefault();if (event.ctrlKey||event.metaKey) zoom(event.deltaY < 0 ? .9 : 1.1, point(event));else{const scale=displayScale();view.x+=(event.deltaX+(event.shiftKey?event.deltaY:0))/scale;view.y+=(event.shiftKey?0:event.deltaY)/scale;viewport();} }, { passive: false });
+  on(svg, 'wheel', event => { if (!editable) return; event.preventDefault();if (event.ctrlKey||event.metaKey) zoom(event.deltaY < 0 ? .9 : 1.1, point(event));else{const scale=displayScale();view.x+=(event.deltaX+(event.shiftKey?event.deltaY:0))/scale;view.y+=(event.shiftKey?0:event.deltaY)/scale;viewport();} }, { passive: false });
   on(svg, 'keydown', event => {
     const targetId = event.target.closest('[data-id]')?.dataset.id;
     if (targetId && (event.key === 'Enter' || (!editable && event.key === ' '))) {
@@ -392,6 +414,6 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
       selection = new Set([...selection].filter(id => drawing.shapes.some(shape => shape.id === id && selectable(shape))));
       selected = selection.size === 1 ? [...selection][0] : null; undo.length = redo.length = 0; fit(); render();
     },
-    dispose() { disposed = true; listeners.forEach(off => off()); root.replaceChildren(); }
+    dispose() { disposed = true; mapResize.disconnect(); listeners.forEach(off => off()); root.replaceChildren(); }
   };
 }

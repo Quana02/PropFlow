@@ -11,14 +11,14 @@ const root = path.resolve(__dirname, '../..');
 const announcementSource = fs.readFileSync(path.join(root, 'src/PropFlow.Web.Client/Features/Communication/Components/ResidentAnnouncementCard.razor'), 'utf8');
 const emptyMarkup = announcementSource.match(/<div class="announcement-empty"[\s\S]*?<\/div>/)?.[0];
 if (!emptyMarkup) throw new Error('Announcement empty state was not found.');
-const announcementMarkup = (`<article class="announcement-card"><header><div><h2>Thông báo ban quản lý</h2><small>Bản tin chính thức dành cho cư dân</small></div><span class="total">0 thông báo</span></header><div class="notice-list">${emptyMarkup}</div><footer><a>Xem tất cả thông báo ›</a></footer></article>`)
+const announcementMarkup = (`<article class="announcement-card glass-panel"><header><h2>Thông báo Ban quản lý</h2></header><div class="notice-list">${emptyMarkup}</div><footer><a>Xem tất cả thông báo ›</a></footer></article>`)
   .replace(/<([a-z][a-z0-9]*)(?=[\s>])/gi, '<$1 data-ann');
 // Mirror CSS isolation for this fixture so the shared card's styles stay scoped.
 const announcementCss = fs.readFileSync(path.join(root, 'src/PropFlow.Web.Client/Features/Communication/Components/ResidentAnnouncementCard.razor.css'), 'utf8')
   .replace(/([^{}]+)\{/g, (_, selectors) => selectors.split(',').map(selector => selector.trim() + '[data-ann]').join(',') + '{');
 const css = fs.readFileSync(path.join(root, 'src/PropFlow.Web.Client/wwwroot/css/resident-portal.css'), 'utf8') + '\n' + announcementCss;
 const razor = fs.readFileSync(path.join(root, 'src/PropFlow.Web.Client/Features/Resident/Portal/Pages/ResidentDashboard.razor'), 'utf8');
-const rowSource = razor.match(/<button class="glass-inner request-list-item"[\s\S]*?<\/button>/)?.[0];
+const rowSource = razor.match(/<button class="request-list-item"[\s\S]*?<\/button>/)?.[0];
 if (!rowSource) throw new Error('Dashboard request row was not found.');
 const titles = [
   'Tôi muốn đăng ký người viếng thăm, khách tên Nguyễn Thị Minh Anh đến thăm gia đình ở căn hộ',
@@ -39,14 +39,15 @@ function serviceIcon(kind, accent) {
 }
 const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/resident.css"></head>
 <body style="margin:0"><div class="resident-portal"><div class="resident-page-frame"><main class="resident-main"><div class="resident-card-grid">
-<article class="resident-dashboard-card glass-panel" data-purpose="request-status-card"><div><header class="card-heading"><span><h2>Tiến độ xử lý yêu cầu</h2><small>Cập nhật từ dữ liệu của bạn</small></span><em class="badge badge-sky">Đã xong 6 / 17</em></header><div class="request-progress"><span style="width:35%"></span></div><div class="resident-card-list"><div class="resident-request-state" data-empty style="display:none">Bạn chưa gửi yêu cầu nào.</div>${rows}</div></div><footer class="card-actions"><button class="resident-text-action">Xem tất cả 17 yêu cầu ›</button><button class="resident-primary-action">+ Tạo yêu cầu mới</button></footer></article>
-<article class="resident-dashboard-card glass-panel" data-purpose="services-catalog-card"><div><header class="card-heading"><span><h2>Dịch vụ cư dân</h2><small>Gửi yêu cầu, thanh toán và liên hệ</small></span><em class="badge badge-neutral">5 mục</em></header><div class="resident-service-grid">
+<article class="resident-dashboard-card glass-panel" data-purpose="services-catalog-card"><header class="card-heading"><h2>Dịch vụ cư dân</h2></header><div class="resident-service-grid">
 <button class="service-btn emergency-service-button">${serviceIcon('EMERGENCY', 'rose')}<strong>Khẩn cấp</strong><small>Gọi thoại với BQL</small></button>
 <button class="service-btn glass-inner">${serviceIcon('OTHER', 'sky')}<strong>Yêu cầu dịch vụ</strong></button>
 <button class="service-btn glass-inner">${serviceIcon('BILLING', 'teal')}<strong>Hóa đơn</strong></button>
 <button class="service-btn glass-inner">${serviceIcon('CONTACT', 'cyan')}<strong>Liên hệ BQL</strong></button>
-<button class="service-btn glass-inner facility-ai-service">${serviceIcon('FACILITIES', 'cyan')}<strong>Tiện ích AI</strong><small>Trò chuyện cùng AI</small></button>
-</div></div><footer class="service-card-footer"><span><i></i>Kết nối với Manager đang sẵn sàng</span><a>Liên hệ BQL →</a></footer></article>
+<button class="service-btn glass-inner facility-ai-service">${serviceIcon('FACILITIES', 'indigo')}<strong>Tiện ích AI</strong><small>Trò chuyện cùng AI</small></button>
+<button class="service-btn glass-inner">${serviceIcon('PARKING', 'sky')}<strong>Bãi đỗ xe</strong></button>
+</div></article>
+<article class="resident-dashboard-card glass-panel" data-purpose="request-status-card"><div><header class="card-heading"><h2>Tiến độ xử lý yêu cầu</h2><span class="badge badge-sky">Đã xong 6/17</span></header><div class="request-progress"><span style="width:35%"></span></div><div class="resident-card-list"><div class="resident-request-state" data-empty style="display:none">Bạn chưa gửi yêu cầu nào.</div>${rows}</div></div><footer class="card-actions"><button class="resident-text-action">Xem tất cả yêu cầu ›</button><button class="resident-primary-action">+ Tạo yêu cầu mới</button></footer></article>
 ${announcementMarkup}
 </div></main></div></div></body></html>`;
 const browserPath = [process.env.RESIDENT_TEST_BROWSER, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium', '/usr/bin/google-chrome'].find(p => p && fs.existsSync(p));
@@ -106,18 +107,21 @@ function send(method, params = {}, sessionId) {
             const svg = icon.querySelector('svg'), style = getComputedStyle(icon);
             return { kind: svg?.dataset.serviceIcon, contrast: contrast(style.color,style.backgroundColor), visible: !!svg && svg.getBoundingClientRect().width >= 24 && svg.getBoundingClientRect().height >= 24 };
           });
-          const iconsVisible = iconChecks.length === 5 && iconChecks.every(icon => icon.visible && icon.contrast >= 3);
+          const iconsVisible = iconChecks.length === 6 && iconChecks.every(icon => icon.visible && icon.contrast >= 3);
           const emergency = services.querySelector('.emergency-service-button');
           const emergencyReadable = contrast(getComputedStyle(emergency.querySelector('strong')).color,getComputedStyle(emergency).backgroundColor) >= 4.5 && contrast(getComputedStyle(emergency.querySelector('small')).color,getComputedStyle(emergency).backgroundColor) >= 4.5;
           const tiles = [...services.querySelectorAll('.service-btn')].map(tile => tile.getBoundingClientRect());
-          const balancedServices = (innerWidth > 760 && innerWidth <= 1024 ? tiles.slice(0,4).every(tile => Math.abs(tile.top - tiles[0].top) < 1) : Math.abs(tiles[0].top - tiles[1].top) < 1 && Math.abs(tiles[2].top - tiles[3].top) < 1 && tiles[2].top > tiles[0].top) && tiles[4].top > tiles[0].top;
-          const filledServices = services.querySelector('footer').getBoundingClientRect().top - services.querySelector('.resident-service-grid').getBoundingClientRect().bottom <= 25;
+          const columns = innerWidth > 1024 ? 6 : innerWidth > 520 ? 3 : 2;
+          const balancedServices = tiles.every((tile, index) => Math.abs(tile.width - tiles[0].width) < 1 && Math.abs(tile.height - tiles[0].height) < 1
+            && Math.abs(tile.top - tiles[Math.floor(index / columns) * columns].top) < 1 && (index < columns || tile.top > tiles[0].top));
           const notice = document.querySelector('.announcement-card'), serviceBounds = services.getBoundingClientRect(), noticeBounds = notice.getBoundingClientRect();
           const noticeFits = notice.querySelector('footer').getBoundingClientRect().bottom <= noticeBounds.bottom + 1;
-          const balancedLayout = innerWidth > 1024 ? Math.abs(bounds.top - serviceBounds.top) < 1 && Math.abs(bounds.top - noticeBounds.top) < 1 && Math.abs(bounds.bottom - serviceBounds.bottom) < 1 && Math.abs(bounds.bottom - noticeBounds.bottom) < 1 && bounds.right < serviceBounds.left && serviceBounds.right < noticeBounds.left : bounds.bottom < serviceBounds.top && serviceBounds.bottom < noticeBounds.top;
+          const balancedLayout = serviceBounds.bottom < bounds.top && (innerWidth > 760
+            ? Math.abs(bounds.top - noticeBounds.top) < 1 && bounds.right < noticeBounds.left && Math.abs(noticeBounds.right - serviceBounds.right) < 1
+            : bounds.bottom < noticeBounds.top);
           const list = card.querySelector('.resident-card-list');
-          const compactProgress = innerWidth <= 1024 || ${empty} || list.scrollHeight > list.clientHeight && list.clientHeight <= 320;
-          resolve({ width: innerWidth, dark: ${dark}, emptyRequests: ${empty}, overflow, statusVisible, fontSize, balancedServices, filledServices, balancedLayout, compactProgress, noticeFits, iconChecks, emergencyReadable, passed: iconsVisible && emergencyReadable && !overflow && statusVisible && balancedServices && filledServices && balancedLayout && compactProgress && noticeFits && fontSize >= 14 && fontFamily.startsWith('Inter') && document.documentElement.scrollWidth <= innerWidth + 1 });
+          const compactProgress = list.scrollHeight <= list.clientHeight + 1 && getComputedStyle(list).overflowY === 'visible';
+          resolve({ width: innerWidth, dark: ${dark}, emptyRequests: ${empty}, overflow, statusVisible, fontSize, balancedServices, balancedLayout, compactProgress, noticeFits, iconChecks, emergencyReadable, passed: iconsVisible && emergencyReadable && !overflow && statusVisible && balancedServices && balancedLayout && compactProgress && noticeFits && fontSize >= 14 && fontFamily.startsWith('Inter') && document.documentElement.scrollWidth <= innerWidth + 1 });
         }))`, awaitPromise: true, returnByValue: true }, session);
         checks.push(result.result.value);
       }

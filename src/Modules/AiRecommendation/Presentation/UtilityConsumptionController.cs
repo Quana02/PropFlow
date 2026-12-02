@@ -14,8 +14,8 @@ public sealed class UtilityConsumptionController(UtilityInsights insights, ICurr
     private Guid Actor => Guid.Parse(User.FindFirstValue("sub")!);
     [HttpGet("api/v1/utility-insights"), Authorize(Roles = "MANAGER,ACCOUNTANT", Policy = "billing.read")]
     [ProducesResponseType(typeof(UtilityInsightPage), 200)]
-    public Task<IActionResult> List(DateOnly month, CancellationToken ct, int page = 1, int pageSize = 20, string? search = null) =>
-        Run(async () => { await Validate(month, ct); return await insights.ListAsync(month, page, pageSize, search, ct); });
+    public Task<IActionResult> List(DateOnly month, CancellationToken ct, int page = 1, int pageSize = 20, string? search = null, bool needsReview = false) =>
+        Run(async () => { await Validate(month, ct); return await insights.ListAsync(month, page, pageSize, search, ct, needsReview); });
     [HttpGet("api/v1/utility-insights/apartments/{apartment:guid}"), Authorize(Roles = "MANAGER,ACCOUNTANT", Policy = "billing.read")]
     [ProducesResponseType(typeof(UtilityInsightView), 200)]
     public Task<IActionResult> Detail(Guid apartment, DateOnly month, CancellationToken ct) =>

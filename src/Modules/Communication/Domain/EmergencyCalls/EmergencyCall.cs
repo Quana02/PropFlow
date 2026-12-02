@@ -33,13 +33,22 @@ public sealed class EmergencyCall
     {
         if (Status != "WAITING") throw new InvalidOperationException("Cuộc gọi đã được phân công.");
         ManagerUserId = manager; ManagerName = name; ManagerConnectionId = connection;
-        ResetMedia(now); Status = "CONNECTING";
+        ResetMedia(now); Status = "RINGING";
+    }
+    public void Accept(Guid manager, DateTimeOffset now)
+    {
+        if (Status != "RINGING" || ManagerUserId != manager)
+            throw new InvalidOperationException("Cuộc gọi không còn chờ người này nhận.");
+        Status = "CONNECTING";
+        UpdatedAt = now;
     }
     public void RebindResident(string connection, DateTimeOffset now)
     {
         if (Status == "ENDED") throw new InvalidOperationException("Cuộc gọi đã kết thúc.");
         if (ResidentConnectionId == connection) return;
-        ResidentConnectionId = connection; ResetMedia(now); Status = ManagerUserId is null ? "WAITING" : "CONNECTING";
+        ResidentConnectionId = connection;
+        ResetMedia(now);
+        if (Status == "CONNECTED") Status = "CONNECTING";
     }
     public void Requeue(DateTimeOffset now)
     {
@@ -66,7 +75,12 @@ public sealed class EmergencyCall
         Status = "CONNECTING"; UpdatedAt = now;
     }
     public void Restart(DateTimeOffset now)
-    { if (Status == "ENDED") throw new InvalidOperationException("Cuộc gọi đã kết thúc."); ResetMedia(now); Status = ManagerUserId is null ? "WAITING" : "CONNECTING"; }
+    {
+        if (Status == "ENDED") throw new InvalidOperationException("Cuộc gọi đã kết thúc.");
+        if (Status == "RINGING") return;
+        ResetMedia(now);
+        if (Status == "CONNECTED") Status = "CONNECTING";
+    }
     private void ResetMedia(DateTimeOffset now)
     { Revision++; ResidentMediaConnected = ManagerMediaConnected = false; UpdatedAt = now; }
 }

@@ -44,7 +44,19 @@ dt { color:var(--admin-muted,#64748b); font-size:.65rem; font-weight:800; text-t
 .spinner { width:2rem; height:2rem; border:.2rem solid rgba(2,132,199,.2); border-top-color:#0284c7; border-radius:50%; animation:spin .8s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media (max-width:58rem) { .details-grid.with-maintenance,.operation-grid { grid-template-columns:minmax(0,1fr); } .wide-panel { grid-column:auto; } }
-@media (max-width:40rem) { .page-header { align-items:flex-start; flex-direction:column; } .primary-action { width:100%; justify-content:center; } .metrics-grid,.field-grid { grid-template-columns:1fr; } .field-grid .wide { grid-column:auto; } }
+@media (max-width:40rem) { .page-header { align-items:flex-start; flex-direction:column; } .primary-action { width:100%; justify-content:center; } .field-grid { grid-template-columns:1fr; } .field-grid .wide { grid-column:auto; } }
+
+@media (max-width:48rem) {
+    .metrics-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem; }
+    .metric-card {
+        grid-template-columns:minmax(0,1fr);
+        align-content:start;
+        justify-items:start;
+        gap:.35rem;
+        padding:.7rem;
+    }
+    .metric-card strong { grid-row:2; line-height:1.15; }
+}
 
 /* Theme overrides are scoped to FE-04; light-mode declarations above stay unchanged. */
 :where(html[data-theme="dark"]) .app-shell .building-details { --detail-surface:#0d1728; --detail-surface-secondary:#111f33; --detail-border:rgba(34,211,238,.13); --detail-text:#f1f5f9; --detail-muted:#94a3b8; }

@@ -2,17 +2,38 @@
 @implements IDisposable
 
 <section class="notification-center" aria-labelledby="notification-center-title">
-    <header><div><span class="eyebrow">Cập nhật dành cho bạn</span><h2 id="notification-center-title">Thông báo</h2><p>Bản tin Ban Quản lý và thông tin tài chính, dịch vụ của bạn.</p></div></header>
-    <div class="categories" role="group" aria-label="Loại thông báo">
-        <button type="button" class="@(!personal ? "active" : "")" aria-pressed="@(!personal)" @onclick="() => personal = false"><span class="material-symbols-outlined" aria-hidden="true">feed</span><span>Thông báo chung<small>Bản tin từ Ban Quản lý</small></span></button>
-        <button type="button" class="@(personal ? "active" : "")" aria-pressed="@personal" @onclick="() => personal = true"><span class="material-symbols-outlined" aria-hidden="true">receipt_long</span><span>Tài chính &amp; cá nhân<small>Phí dịch vụ, thanh toán, phản ánh</small></span>@if (Notices.UnreadCount > 0) { <b>@Notices.UnreadCount mới</b> }</button>
-    </div>
+    <header class="glass-panel inbox-header">
+        <div class="inbox-title">
+            <span class="inbox-icon material-symbols-outlined" aria-hidden="true">notifications</span>
+            <h2 id="notification-center-title">Thông báo</h2>
+        </div>
+        <div class="categories" role="group" aria-label="Loại thông báo">
+            <button type="button" aria-pressed="@(!personal ? "true" : "false")" @onclick="() => personal = false">
+                <span class="material-symbols-outlined" aria-hidden="true">campaign</span>Thông báo chung
+            </button>
+            <button type="button" aria-pressed="@(personal ? "true" : "false")" @onclick="() => personal = true">
+                <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>Tài chính &amp; cá nhân
+                @if (Notices.UnreadCount > 0) { <span class="category-count" aria-label="@($"{Notices.UnreadCount} chưa đọc")">@Notices.UnreadCount</span> }
+            </button>
+        </div>
+    </header>
     <div hidden="@personal">
-        <PropFlow.Web.Client.Features.Communication.Components.AnnouncementWorkspace Embedded="true" />
+        <AnnouncementWorkspace Embedded="true" />
     </div>
-    <section hidden="@(!personal)" aria-label="Thông báo tài chính và cá nhân">
-        <div class="personal-heading pf-list-toolbar"><span>@Notices.UnreadCount thông báo cá nhân chưa đọc</span><button type="button" disabled="@(Notices.Loading || Notices.UnreadCount == 0)" @onclick="Notices.ReadAllAsync">Đánh dấu tất cả đã đọc</button><PropFlowListRefresh OnRefresh="Notices.ReloadAsync" Busy="@Notices.Loading" /></div>
-        <div class="personal-list"><PropFlow.Web.Client.Features.Resident.Portal.Components.ResidentFinanceNotifications Cards="true" /></div>
+    <section class="glass-panel personal-inbox" hidden="@(!personal)" aria-label="Thông báo tài chính và cá nhân">
+        <header class="personal-heading">
+            <p role="status">
+                @if (Notices.UnreadCount > 0) { <strong>@Notices.UnreadCount</strong><span>chưa đọc</span> }
+                else if (!Notices.Loading && Notices.Error is null) { <span>Không có thông báo chưa đọc</span> }
+            </p>
+            <div class="personal-actions">
+                <button class="read-all" type="button" disabled="@(Notices.Loading || Notices.UnreadCount == 0)" @onclick="Notices.ReadAllAsync">
+                    <span class="material-symbols-outlined" aria-hidden="true">done_all</span>Đánh dấu tất cả đã đọc
+                </button>
+                <PropFlowListRefresh OnRefresh="Notices.ReloadAsync" Busy="@Notices.Loading" />
+            </div>
+        </header>
+        <PropFlow.Web.Client.Features.Resident.Portal.Components.ResidentFinanceNotifications Cards="true" />
     </section>
 </section>
 

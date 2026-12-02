@@ -75,14 +75,54 @@ public sealed class EmergencyCallService(CommunicationDbContext db, ISupportChat
         }, ct);
     }
 
-    public async Task<EmergencyCallView?> ActiveAsync(Guid user, string connection, CancellationToken ct)
+    public async Task<EmergencyCallView?> ActiveAsync(Guid user, string connection, CancellationToken ct, Guid? previousCallId = null)
     {
         var actor = await Actor(user, ct);
         if (!await Online(user, connection, ct)) throw Missing();
-        var call = await Scoped(actor).AsNoTracking().SingleOrDefaultAsync(x => x.Status != "ENDED" &&
-            (actor.Role == "RESIDENT" ? x.ResidentConnectionId == connection : x.ManagerConnectionId == connection), ct);
+        var calls = Scoped(actor).AsNoTracking().Where(x =>
+            actor.Role == "RESIDENT" ? x.ResidentConnectionId == connection : x.ManagerConnectionId == connection);
+        var call = await calls.SingleOrDefaultAsync(x => x.Status != "ENDED", ct);
+        if (call is null && previousCallId is { } id)
+            call = await calls.SingleOrDefaultAsync(x => x.Id == id && x.Status == "ENDED", ct);
         return call is null ? null : await View(call, ct);
     }
+
+    public async Task<EmergencyCallView> AnswerAsync(Guid user, Guid id, AnswerEmergencyCall request, CancellationToken ct)
+    {
+        var actor = await Actor(user, ct);
+        if (actor.Role != "MANAGER")
+            throw new SupportChatFailure(403, "emergency_manager_only", "Chỉ Manager có thể trả lời cuộc gọi khẩn cấp.");
+        if (request.Accept is not { } accept || request.Revision < 1 ||
+            string.IsNullOrWhiteSpace(request.ConnectionId) || request.ConnectionId.Length > 128)
+            throw Invalid("Thiếu lựa chọn hoặc thông tin phiên cuộc gọi.");
+
+        return await Mutate(async users =>
+        {
+            var call = await Scoped(actor).SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw Missing();
+            if (call.ManagerConnectionId != request.ConnectionId || call.Revision != request.Revision ||
+                !await Online(user, request.ConnectionId, ct))
+                throw Missing();
+
+            if (call.Status != "RINGING")
+            {
+                if (accept && call.Status is ("CONNECTING" or "CONNECTED") ||
+                    !accept && call.Status == "ENDED" && call.EndedBy == user)
+                    return await View(call, ct);
+                throw new SupportChatFailure(409, "emergency_answer_conflict", "Cuộc gọi không còn chờ trả lời.");
+            }
+
+            if (accept) call.Accept(user, Now);
+            else call.End(user, Now);
+            Touch(call, users);
+            if (!accept)
+            {
+                await db.SaveChangesAsync(ct);
+                await DispatchLocked(users, ct);
+            }
+            return await View(call, ct);
+        }, ct);
+    }
+
     public async Task<EmergencyCallView> EndAsync(Guid user, Guid id, CancellationToken ct)
     {
         var actor = await Actor(user, ct);

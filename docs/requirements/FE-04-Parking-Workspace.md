@@ -1,6 +1,6 @@
 # FE-04 — Mở rộng quản lý sơ đồ bãi đỗ
 
-Theo yêu cầu người dùng ngày 24/11/2026. Đây là scope extension của FE-04, không tự tạo FE/UC ngoài catalogue. Manager quản lý bãi đỗ; **chưa quản lý xe, cư dân sở hữu xe hoặc gán xe vào ô**.
+Phần mở rộng FE-04 bao gồm dựng, xuất bản sơ đồ bãi đỗ và giao dịch mua ô đỗ. Phần vận hành sau mua quản lý phương tiện đăng ký cho từng ô đã bán.
 
 ## Luồng và quyền
 
@@ -11,10 +11,21 @@ Theo yêu cầu người dùng ngày 24/11/2026. Đây là scope extension của
 5. Trên sơ đồ đã xuất bản, Manager chọn ô và cập nhật thủ công Trống / Đang sử dụng / Bảo trì; không suy ra xe hiện diện từ hình ảnh hoặc cảm biến.
 6. Manager có thể xác nhận **Xóa sơ đồ đã xuất bản** trên màn hình quản lý. Thao tác gỡ bản đang hiển thị và lưu trữ các ô cũ, giữ bản nháp, tệp gốc và lịch sử để tiếp tục chỉnh sửa hoặc xuất bản lại. Cần chuyển tất cả ô đang sử dụng hoặc bảo trì về Trống trước. `DELETE /api/v1/parking-areas/{id}/published?expectedVersion=…` dùng cùng quyền và kiểm tra phiên bản như khi xuất bản.
 
-7. Cư dân mở **Dịch vụ cư dân → Bãi đỗ xe** để xem sơ đồ đang xuất bản, chọn ô xanh (Trống) hoặc vàng (Đang xử lý) và xem giá VND, STT. Ô đỏ (Đã mua) hiện trên sơ đồ và không chọn được bằng chuột hoặc bàn phím. STT theo thứ tự các ô trong bản đã xuất bản.
-8. Manager xem được mọi ô, kể cả ô đỏ, và có thể cập nhật giá niêm yết và trạng thái hiển thị của từng ô. Giá chưa thiết lập hiện «Chưa niêm yết». Ba trạng thái này tách khỏi trạng thái vận hành Trống / Đang sử dụng / Bảo trì; không tạo giao dịch mua hay thanh toán.
+7. Cư dân mở **Dịch vụ cư dân → Bãi đỗ xe** để xem STT, giá và tình trạng. Ô đủ điều kiện mở bán có nút gửi yêu cầu mua. Ô đã bán hiển thị màu đỏ; người mua theo dõi ô và hợp đồng trong **Yêu cầu mua và ô đỗ của tôi**.
+8. Manager xem được mọi ô, đặt giá cho ô còn đủ điều kiện và bật hoặc tắt mở bán. Giao dịch kiểm soát trạng thái giữ chỗ và đã bán. Trạng thái niêm yết và trạng thái vận hành được lưu riêng.
+9. Sơ đồ đã xuất bản tự vừa theo biên các đối tượng. Chọn ô hoặc cuộn trang giữ nguyên khung nhìn. Chú giải hiện các trạng thái và ký hiệu có trên sơ đồ, cùng với chú thích đã vẽ.
+10. **Đặt giá cho tất cả ô** cập nhật giá niêm yết của các ô đủ điều kiện trên sơ đồ đã xuất bản. Ô đang giữ chỗ và ô đã bán giữ nguyên giá. `PUT /api/v1/parking-areas/{id}/spaces/prices` kiểm tra phiên bản và lưu giá cùng lịch sử trong một giao dịch.
+11. **Xóa bản nháp** yêu cầu xác nhận và chỉ áp dụng khi bãi chưa có sơ đồ đang xuất bản. `DELETE /api/v1/parking-areas/{id}/draft?expectedVersion=…` ẩn bãi khỏi danh sách, lưu dấu thời gian lưu trữ và giữ lại lịch sử cùng tệp gốc trong cơ sở dữ liệu.
 
-Thao tác Manager yêu cầu vai trò MANAGER có `MANAGE_OPERATIONS`, qua policy `property-assets.manage`. Vai trò RESIDENT chỉ có quyền đọc qua `GET /api/v1/resident/parking-areas` và `GET /api/v1/resident/parking-areas/{id}`; dữ liệu không chứa bản nháp, tệp gốc hoặc lịch sử. Một deployment vẫn là một chung cư. Không thêm chọn chung cư, IoT, thu phí, vé, camera hoặc tự phê duyệt đăng ký xe.
+Thao tác Manager yêu cầu vai trò MANAGER có `MANAGE_OPERATIONS`, qua policy `property-assets.manage`. Bản đồ Resident chỉ chứa sơ đồ đã xuất bản. Quyền mua và vận hành áp dụng riêng theo từng giao dịch. Một deployment vẫn là một chung cư.
+
+## Giao dịch mua ô đỗ
+
+- Ô phải được mở bán, có giá dương và đang trống. Hệ thống kiểm tra cư trú đang hoạt động và ghi snapshot cư dân, căn hộ, giá tại lúc gửi yêu cầu. PostgreSQL khóa theo bãi và áp dụng chỉ mục duy nhất cho giao dịch chưa giải phóng theo ô. Gửi trùng từ cùng tài khoản trả lại yêu cầu hiện có.
+- Hạn giữ và ký là 48 giờ từ lúc cư dân gửi yêu cầu. Manager duyệt hoặc từ chối và gửi PDF hợp đồng. Admin tiếp nhận PDF và ký phía chủ đầu tư qua module ký từ xa, rồi gửi đúng tài khoản người mua ký OTP. Chế độ ký, tài khoản người mua và hạn ký của hợp đồng mua ô được khóa.
+- Từ chối, người mua hủy trước khi Admin tiếp nhận hoặc hết hạn khi hợp đồng chưa hoàn tất sẽ giải phóng ô. Cư dân có thể từ chối hợp đồng đã được gửi trong module ký. Sau khi ký xong và phát hành hóa đơn, yêu cầu tiếp tục giữ ô để đối soát thanh toán.
+- Tác vụ nền đối chiếu tài liệu hoàn tất và hai chữ ký, phát hành một hóa đơn `PARKING_PURCHASE` cho đúng người mua và theo dõi số tiền đã xác nhận. Hệ thống chuyển sang `SOLD` khi đã thanh toán đủ. Hồ sơ mua đã hoàn tất lưu người sở hữu và căn hộ. Ô đang giữ chỗ hoặc đã bán được bảo vệ khi sửa hoặc gỡ sơ đồ.
+- Cư dân đăng ký biển số cho ô đã mua. Manager phân công Staff. Staff được giao ghi nhận bàn giao, xác minh phương tiện, xe vào/ra và nội dung xử lý vi phạm. Xe ra chỉ cập nhật trạng thái vận hành; giao dịch và quyền sở hữu giữ nguyên.
 
 ## Lưu trữ và tính toàn vẹn
 
@@ -307,7 +318,7 @@ Ngày 27/11/2026, cùng ảnh thật nhận 503 hai lần từ Hydrogen; lần t
 
 #### Mở bản AI vừa tạo để chỉnh các ô chồng
 
-Nếu Gemini đã trả hình học đúng định dạng nhưng sau đối chiếu vẫn còn ô chồng, Manager có thể mở bản AI trực tiếp trong trình vẽ và chọn các ô được đánh dấu. Bản này được trả riêng dưới dạng bản để đối chiếu, giữ bản nháp đã lưu và sơ đồ xuất bản. Chỉ khi bấm **Lưu nháp** nó mới trở thành bản nháp của bãi. Mọi ô AI cần xác nhận và máy chủ kiểm tra giao nhau lại khi xuất bản. Lỗi dịch vụ, dữ liệu sai định dạng và nhận diện không tạo ra đối tượng vẫn không có bản để mở.
+Nếu Gemini đã trả hình học đúng định dạng nhưng sau đối chiếu vẫn còn ô chồng, Manager có thể mở bản AI trực tiếp trong trình vẽ và chọn các ô được đánh dấu. Bản này được trả riêng dưới dạng bản để đối chiếu, giữ bản nháp đã lưu và sơ đồ xuất bản. Manager có thể chọn **Lưu nháp**, hoặc sau khi đối chiếu các ô, chọn **Xuất bản sơ đồ → Lưu nháp và xuất bản**. Máy chủ kiểm tra giao nhau khi xuất bản và trả ID của hai ô chồng để Manager chọn đúng đối tượng cần chỉnh. Lỗi dịch vụ, dữ liệu sai định dạng và nhận diện không tạo ra đối tượng vẫn không có bản để mở.
 
 ### Cổng kiểm chứng nhận diện trước khi phát hành hoặc demo
 

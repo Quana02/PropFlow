@@ -1,6 +1,7 @@
 namespace PropFlow.Modules.Communication.Contracts;
 
 public sealed record StartEmergencyCall(Guid ClientRequestId, string? ConnectionId);
+public sealed record AnswerEmergencyCall(string ConnectionId, int Revision, bool? Accept);
 public sealed record EmergencyActiveCall(EmergencyCallView? Call);
 public sealed record EmergencyCallView(Guid Id, string Status, int Revision, string ResidentName, string? Apartment,
     string? ManagerName, bool ResidentOnline, bool ManagerOnline, DateTimeOffset CreatedAt, DateTimeOffset? EndedAt);

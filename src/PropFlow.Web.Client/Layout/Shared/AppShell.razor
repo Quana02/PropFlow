@@ -6,7 +6,36 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<div class="app-shell @(ShowAmbientBackground ? "app-shell-ambient" : "")">
+@{
+    RenderFragment sectionHeading = @<div class="app-page-heading">
+        <span class="app-page-icon material-symbols-outlined" aria-hidden="true">@SectionIcon</span>
+        <div>
+            <div class="app-page-heading-title">
+                <strong>@SectionHeading</strong>
+                <span class="app-status-badge">
+                    <span class="app-status-dot" aria-hidden="true"></span>
+                    Phiên đang hoạt động
+                </span>
+            </div>
+            <span>@SectionDescription</span>
+        </div>
+        @if (ShowWeatherAndClock)
+        {
+            <div class="app-local-time" aria-label="Ngày giờ chung cư">
+                <div class="app-local-time-date">
+                    <span @ref="dateLabel"></span>
+                    <small>@(IsInternalRole ? "Múi giờ chung cư" : "Múi giờ TP. Hồ Chí Minh")</small>
+                </div>
+                <div class="app-local-time-clock">
+                    <strong @ref="clockLabel">--:--</strong>
+                    <span @ref="periodLabel"></span>
+                </div>
+            </div>
+        }
+    </div>;
+}
+
+<div class="app-shell @(ShowAmbientBackground ? "app-shell-ambient" : "") @(IsInternalRole ? "app-shell-internal" : null)" data-quick-guide-scope>
     @if (ShowAmbientBackground)
     {
         <div class="app-aurora app-aurora-one" aria-hidden="true"></div>
@@ -14,21 +43,26 @@
         <canvas class="app-ambient-canvas" @ref="ambientCanvas" aria-hidden="true"></canvas>
     }
 
-    <header class="app-header">
-        <div class="app-brand" aria-label="PropFlow">
+    <header class="app-shell-header" @ref="header">
+      <div class="app-header @(IsInternalRole ? "app-header-resident" : null)">
+        <a class="app-brand" href="@RoleHomeNavigation.Home(Session.User?.Role)" aria-label="Về trang chủ PropFlow">
             <span class="app-brand-mark" aria-hidden="true">P</span>
             <span class="app-brand-copy">
                 <strong>PropFlow <span class="app-badge">@RoleLabel</span></strong>
                 <small>@SectionDescription</small>
             </span>
-        </div>
+        </a>
 
         <div class="app-header-actions">
             @if (Session.User is not null)
             {
                 <PropFlow.Web.Client.Features.Communication.Components.NotificationBell />
             }
-            @if (ShowWeatherAndClock)
+            @if (ShowWeatherAndClock && IsInternalRole && Session.User is not null)
+            {
+                <BuildingWeather Management="true" />
+            }
+            else if (ShowWeatherAndClock)
             {
                 <div class="app-weather" aria-label="Thời tiết Thành phố Hồ Chí Minh">
                     <span class="app-weather-icon" @ref="weatherIcon" aria-hidden="true">☀</span>
@@ -37,6 +71,10 @@
                         <small @ref="weatherDescription">TP.HCM · Đang tải</small>
                     </span>
                 </div>
+            }
+            @if (IsInternalRole)
+            {
+                <InternalQuickGuide @key="Session.User!.Role" Role="@(Session.User!.Role)" />
             }
             @if (ShowAmbientBackground)
             {
@@ -62,55 +100,54 @@
                     </svg>
             </button>
 
-            <details class="app-profile">
+            <details class="app-profile" @ref="profile">
                 <summary aria-label="Mở menu tài khoản">
-                    <span class="app-avatar" aria-hidden="true">@Initials</span>
+                    @if (IsInternalRole)
+                    {
+                        <span class="app-avatar-wrap" aria-hidden="true"><span class="app-avatar">@Initials</span><i></i></span>
+                    }
+                    else { <span class="app-avatar" aria-hidden="true">@Initials</span> }
                     <span class="app-profile-name">
                         <strong>@(Session.User?.DisplayName ?? "Tài khoản")</strong>
-                        <small>@(Session.User?.Role ?? "")</small>
+                        <small>@(IsInternalRole ? RoleLabel : Session.User?.Role)</small>
                     </span>
-                    <span aria-hidden="true">⌄</span>
+                    <svg class="app-profile-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m19 9-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" /></svg>
                 </summary>
                 <div class="app-profile-options">
-                    <strong>@(Session.User?.DisplayName ?? "Tài khoản")</strong>
-                    <small>@Session.User?.Email</small>
-                    <a href="/account">Tài khoản của tôi</a>
-                    <a href="/account/change-password">Đổi mật khẩu</a>
-                    <button type="button" disabled="@busy" @onclick="Logout">Đăng xuất</button>
+                    <div class="app-profile-identity">
+                        <strong>@(Session.User?.DisplayName ?? "Tài khoản")</strong>
+                        <small>@Session.User?.Email</small>
+                    </div>
+                    <a href="/account">
+                        @if (IsInternalRole) { <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm-4 7a7 7 0 0 0-7 7h14a7 7 0 0 0-7-7Z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" /></svg> }
+                        @(IsInternalRole ? "Hồ sơ cá nhân" : "Tài khoản của tôi")
+                    </a>
+                    <a href="/account/change-password">
+                        @if (IsInternalRole) { <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2" stroke-width="2" /><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3" stroke-linecap="round" stroke-width="2" /></svg> }
+                        Đổi mật khẩu
+                    </a>
+                    <button class="app-profile-logout" type="button" disabled="@busy" @onclick="Logout">
+                        @if (IsInternalRole) { <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m17 16 4-4m0 0-4-4m4 4H7m6 4v1a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v1" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" /></svg> }
+                        @(busy ? "Đang đăng xuất…" : IsInternalRole ? "Đăng xuất khỏi thiết bị" : "Đăng xuất")
+                    </button>
                 </div>
             </details>
         </div>
+      </div>
+      @if (IsInternalRole)
+      {
+          @sectionHeading
+      }
     </header>
 
     <div class="app-workspace">
-        <AppNavMenu />
-        <main class="app-main">
-            <div class="app-page-heading">
-                <span class="app-page-icon" aria-hidden="true">◆</span>
-                <div>
-                    <div class="app-page-heading-title">
-                        <strong>@SectionHeading</strong>
-                        <span class="app-status-badge">
-                            <span class="app-status-dot" aria-hidden="true"></span>
-                            Phiên đang hoạt động
-                        </span>
-                    </div>
-                    <span>@SectionDescription</span>
-                </div>
-                @if (ShowWeatherAndClock)
-                {
-                    <div class="app-local-time" aria-label="Ngày giờ Thành phố Hồ Chí Minh">
-                        <div class="app-local-time-date">
-                            <span @ref="dateLabel"></span>
-                            <small>Múi giờ TP. Hồ Chí Minh</small>
-                        </div>
-                        <div class="app-local-time-clock">
-                            <strong @ref="clockLabel">--:--</strong>
-                            <span @ref="periodLabel"></span>
-                        </div>
-                    </div>
-                }
-            </div>
+        <AppNavMenu UseBottomDockOnMobile="@IsInternalRole" />
+        <main class="app-main" @ref="main" tabindex="@(IsInternalRole ? "0" : null)"
+              aria-label="@(IsInternalRole ? "Nội dung làm việc" : null)">
+            @if (!IsInternalRole)
+            {
+                @sectionHeading
+            }
             <div class="app-page-body">@ChildContent</div>
             <footer class="app-footer">
                 <div>© @DateTime.Now.Year PropFlow · Hệ thống quản lý vận hành chung cư</div>
@@ -130,6 +167,9 @@
     private Task? initialization;
     private ElementReference ambientCanvas;
     private ElementReference motionButton;
+    private ElementReference header;
+    private ElementReference main;
+    private ElementReference profile;
     private ElementReference weatherIcon;
     private ElementReference weatherTemperature;
     private ElementReference weatherDescription;
@@ -140,9 +180,19 @@
     private IJSObjectReference? ambientHandle;
     private IJSObjectReference? infoModule;
     private IJSObjectReference? infoHandle;
+    private string? contentPath;
 
-    protected override Task OnAfterRenderAsync(bool firstRender) =>
-        firstRender ? initialization = InitializeAsync() : Task.CompletedTask;
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        var path = Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath;
+        var resetScroll = IsInternalRole && contentPath is not null && contentPath != path;
+        contentPath = path;
+
+        if (firstRender) return initialization = InitializeAsync();
+        return resetScroll && !disposed && infoModule is not null
+            ? infoModule.InvokeVoidAsync("scrollContentToStart", main).AsTask()
+            : Task.CompletedTask;
+    }
 
     private async Task InitializeAsync()
     {
@@ -152,12 +202,12 @@
             if (disposed) return;
             ambientHandle = await ambientModule.InvokeAsync<IJSObjectReference>("initialize", ambientCanvas, motionButton);
         }
-        if (ShowWeatherAndClock && !disposed)
+        if ((ShowWeatherAndClock || IsInternalRole) && !disposed)
         {
-            infoModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/app-shell-info.js");
-            if (disposed) return;
+            infoModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/app-shell-info.js?v=20261201-pinned-header");
+            if (disposed || !ShowWeatherAndClock) return;
             infoHandle = await infoModule.InvokeAsync<IJSObjectReference>("initialize",
-                weatherIcon, weatherTemperature, weatherDescription, dateLabel, clockLabel, periodLabel);
+                weatherIcon, weatherTemperature, weatherDescription, dateLabel, clockLabel, periodLabel, header, profile);
         }
     }
 
@@ -192,9 +242,11 @@
         }
     }
 
+    private bool IsInternalRole => Session.User?.Role is "MANAGER" or "STAFF" or "ADMIN";
+
     private string RoleLabel => Session.User?.Role switch
     {
-        "ADMIN" => "SYSTEM ADMIN",
+        "ADMIN" => "QUẢN TRỊ",
         "ACCOUNTANT" => "KẾ TOÁN",
         "MANAGER" => "QUẢN LÝ",
         "STAFF" => "NHÂN VIÊN",
@@ -208,6 +260,15 @@
         "MANAGER" => "Quản lý vận hành",
         "STAFF" => "Công việc nhân viên",
         _ => "Không gian làm việc"
+    };
+
+    private string SectionIcon => Session.User?.Role switch
+    {
+        "ADMIN" => "admin_panel_settings",
+        "ACCOUNTANT" => "account_balance_wallet",
+        "MANAGER" => "domain",
+        "STAFF" => "engineering",
+        _ => "dashboard"
     };
 
     private string SectionDescription => Session.User?.Role switch

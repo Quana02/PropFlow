@@ -669,7 +669,11 @@ public class EfCoreMetadataTests
         var designTimeModel = context.GetService<IDesignTimeModel>().Model;
 
         Assert.Equal("billing", model.GetDefaultSchema());
-        Assert.Equal(8, model.GetEntityTypes().Count());
+        Assert.Equal(9, model.GetEntityTypes().Count());
+        var readingOutbox = model.FindEntityType(typeof(PropFlow.Shared.Messaging.OutboxEvent));
+        Assert.NotNull(readingOutbox);
+        Assert.Equal("utility_reading_outbox", readingOutbox.GetTableName());
+        Assert.Equal("billing", readingOutbox.GetSchema());
         var usageEntity = model.FindEntityType(typeof(PropFlow.Modules.Billing.Domain.ElectricityUsages.ElectricityUsage));
         Assert.NotNull(usageEntity);
         Assert.Equal("electricity_usages", usageEntity.GetTableName());
@@ -993,7 +997,7 @@ public class EfCoreMetadataTests
             && index.GetFilter() == "\"Status\" <> 'ENDED'");
         Assert.Contains(emergencyEntity.GetIndexes(), index => index.IsUnique
             && index.Properties.Select(property => property.Name).SequenceEqual([nameof(EmergencyCall.ManagerUserId)])
-            && index.GetFilter() == "\"Status\" IN ('CONNECTING','CONNECTED')");
+            && index.GetFilter() == "\"Status\" IN ('RINGING','CONNECTING','CONNECTED')");
         var emergencyConnectionEntity = model.FindEntityType(typeof(EmergencyConnection));
         Assert.NotNull(emergencyConnectionEntity);
         Assert.Equal("emergency_connections", emergencyConnectionEntity.GetTableName());

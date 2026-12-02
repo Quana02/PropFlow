@@ -15,6 +15,7 @@ public sealed class ParkingArea
     public Guid? DraftSourceId { get; private set; }
     public Guid? PublishedSourceId { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
+    public DateTimeOffset? ArchivedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public Guid UpdatedBy { get; private set; }
     public List<ParkingSpace> Spaces { get; private set; } = [];
@@ -31,6 +32,8 @@ public sealed class ParkingArea
     public void Publish(Guid actor, DateTimeOffset now)
     {
         var drawing=ParkingDrawingRules.Validate(Draft,true); var liveIds=drawing.Shapes.Where(x=>x.Kind=="SPACE").Select(x=>x.Id).ToHashSet();
+        if (Spaces.Any(space => !space.Archived && !liveIds.Contains(space.Id) && space.ProtectedByPurchase))
+            throw new ParkingFailure(409, "parking_purchase_protected", "Không thể bỏ ô đã giữ chỗ hoặc đã bán khỏi sơ đồ.");
         if(Spaces.Any(x=>!x.Archived&&!liveIds.Contains(x.Id)&&x.Status!="AVAILABLE"))
             throw new ParkingFailure(409,"parking_space_in_use","Không được bỏ ô đang sử dụng hoặc bảo trì. Chuyển ô về trống trước khi bỏ khỏi sơ đồ.");
         foreach(var space in Spaces) space.Archive(!liveIds.Contains(space.Id));
@@ -41,6 +44,8 @@ public sealed class ParkingArea
     {
         if (PublishedJson is null)
             throw new ParkingFailure(404, "parking_published_drawing_not_found", "Bãi đỗ chưa có sơ đồ đã xuất bản.");
+        if (Spaces.Any(space => !space.Archived && space.ProtectedByPurchase))
+            throw new ParkingFailure(409, "parking_purchase_protected", "Còn ô đã giữ chỗ hoặc đã bán trên sơ đồ.");
         if (Spaces.Any(space => !space.Archived && space.Status != "AVAILABLE"))
             throw new ParkingFailure(409, "parking_space_in_use", "Chuyển các ô đang sử dụng hoặc bảo trì về Trống trước khi xóa sơ đồ.");
 
@@ -50,6 +55,14 @@ public sealed class ParkingArea
         PublishedJson = null;
         PublishedSourceId = null;
         PublishedAt = null;
+        Touch(actor, now);
+    }
+    public void ArchiveDraft(Guid actor, DateTimeOffset now)
+    {
+        if (PublishedJson is not null)
+            throw new ParkingFailure(409, "parking_draft_published", "Bãi đỗ còn sơ đồ đã xuất bản. Hãy gỡ sơ đồ đã xuất bản trước khi xóa bản nháp.");
+
+        ArchivedAt = now;
         Touch(actor, now);
     }
     public void ChangeSpace(Guid id,string status,Guid actor,DateTimeOffset now)
@@ -63,7 +76,19 @@ public sealed class ParkingArea
         Touch(actor, now);
     }
 
-    private ParkingSpace PublishedSpace(Guid id) =>
+    public void UpdatePublishedPrices(decimal priceVnd, Guid actor, DateTimeOffset now)
+    {
+        ParkingSpace.ValidatePrice(priceVnd);
+        var active = Spaces.Where(space => !space.Archived && !space.ProtectedByPurchase).ToArray();
+        if (PublishedJson is null || active.Length == 0)
+            throw new ParkingFailure(409, "parking_prices_no_spaces", "Không có ô đủ điều kiện cập nhật giá.");
+
+        foreach (var space in active)
+            space.SetPrice(priceVnd);
+        Touch(actor, now);
+    }
+
+    internal ParkingSpace PublishedSpace(Guid id) =>
         Spaces.SingleOrDefault(space => space.Id == id && !space.Archived)
         ?? throw new ParkingFailure(404, "parking_space_not_found", "Không tìm thấy ô đỗ trên sơ đồ đang sử dụng.");
     private void Rename(string name)
@@ -71,7 +96,7 @@ public sealed class ParkingArea
         if(string.IsNullOrWhiteSpace(name)||name.Trim().Length>120) throw new ParkingFailure(400,"parking_name_invalid","Tên bãi đỗ cần từ 1 đến 120 ký tự.");
         Name=name.Trim().Normalize();
     }
-    private void Touch(Guid actor,DateTimeOffset now) { Version=Guid.NewGuid();UpdatedAt=now;UpdatedBy=actor; }
+    internal void Touch(Guid actor,DateTimeOffset now) { Version=Guid.NewGuid();UpdatedAt=now;UpdatedBy=actor; }
 }
 public sealed class ParkingSpace
 {
@@ -83,6 +108,8 @@ public sealed class ParkingSpace
     public decimal? PriceVnd { get; private set; }
     public string ListingStatus { get; private set; } = ParkingListingStatus.Available;
     public bool Archived {get;private set;}
+    public bool IsForSale { get; private set; }
+    internal bool ProtectedByPurchase => ListingStatus is ParkingListingStatus.Reserved or ParkingListingStatus.Sold;
     internal void Archive(bool archived) {Archived=archived;}
     internal void Change(string status)
     {
@@ -91,13 +118,52 @@ public sealed class ParkingSpace
     }
     internal void UpdateListing(decimal? priceVnd, string listingStatus)
     {
-        if (listingStatus is not (ParkingListingStatus.Available or ParkingListingStatus.Processing or ParkingListingStatus.Sold))
+        if (listingStatus is not (ParkingListingStatus.Available or ParkingListingStatus.Processing or ParkingListingStatus.Reserved or ParkingListingStatus.Sold))
             throw new ParkingFailure(400, "parking_listing_status_invalid", "Trạng thái hiển thị của ô đỗ không hợp lệ.");
+        if (ProtectedByPurchase || listingStatus != ListingStatus)
+            throw new ParkingFailure(409, "parking_purchase_protected", "Trạng thái giữ chỗ và đã bán chỉ đổi theo nghiệp vụ mua.");
+        ValidatePrice(priceVnd);
+        SetPrice(priceVnd);
+        ListingStatus = listingStatus;
+    }
+
+    internal void SetPrice(decimal? priceVnd)
+    {
+        if (IsForSale && (priceVnd is null or <= 0))
+            throw new ParkingFailure(400, "parking_sale_price_required", "Ô đang mở bán phải có giá lớn hơn 0.");
+        PriceVnd = priceVnd;
+    }
+
+    internal void SetSale(bool open)
+    {
+        if (ProtectedByPurchase || !open && ListingStatus != ParkingListingStatus.Available)
+            throw new ParkingFailure(409, "parking_sale_unavailable", "Chỉ cấu hình mở bán cho ô có trạng thái Trống.");
+        if (open && (PriceVnd is null or <= 0))
+            throw new ParkingFailure(400, "parking_sale_price_required", "Đặt giá lớn hơn 0 trước khi mở bán.");
+        IsForSale = open;
+        if (open) ListingStatus = ParkingListingStatus.Available;
+    }
+
+    internal void Reserve(decimal expectedPrice)
+    {
+        if (!IsForSale || ListingStatus != ParkingListingStatus.Available || Status != "AVAILABLE")
+            throw new ParkingFailure(409, "parking_sale_unavailable", "Ô đỗ hiện không thể giữ chỗ.");
+        if (PriceVnd != expectedPrice || expectedPrice <= 0)
+            throw new ParkingFailure(409, "parking_price_changed", "Giá đã thay đổi. Vui lòng tải lại sơ đồ.");
+        ListingStatus = ParkingListingStatus.Reserved;
+    }
+
+    internal void FinishReservation(bool sold)
+    {
+        if (ListingStatus != ParkingListingStatus.Reserved)
+            throw new ParkingFailure(409, "parking_sale_unavailable", "Ô đỗ không còn ở trạng thái giữ chỗ.");
+        ListingStatus = sold ? ParkingListingStatus.Sold : ParkingListingStatus.Available;
+    }
+
+    internal static void ValidatePrice(decimal? priceVnd)
+    {
         if (priceVnd is { } price && (price < 0 || price > 999_999_999_999_999_999m || price != decimal.Truncate(price)))
             throw new ParkingFailure(400, "parking_price_invalid", "Nhập giá ô đỗ bằng số nguyên VND không âm và tối đa 18 chữ số.");
-
-        PriceVnd = priceVnd;
-        ListingStatus = listingStatus;
     }
 }
 public sealed class ParkingSource

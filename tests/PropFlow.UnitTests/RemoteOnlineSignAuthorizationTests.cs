@@ -17,7 +17,7 @@ public sealed class RemoteOnlineSignAuthorizationTests
     public async Task Create_normalizes_a_local_offset_deadline_to_utc_before_persisting()
     {
         await using var fixture = new Fixture();
-        var localDeadline = new DateTimeOffset(2026, 12, 1, 9, 30, 0, TimeSpan.FromHours(7));
+        var localDeadline = DateTimeOffset.UtcNow.AddDays(2).ToOffset(TimeSpan.FromHours(7));
 
         var summary = await fixture.Service.CreateAsync(
             fixture.Owner,

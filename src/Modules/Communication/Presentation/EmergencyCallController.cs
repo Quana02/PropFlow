@@ -16,7 +16,9 @@ public sealed class EmergencyCallController(IEmergencyCalls calls, IEmergencyRtc
     [HttpPost, Authorize(Policy = SupportChatPolicies.Resident), EnableRateLimiting("emergency-call-start"), RequestSizeLimit(2000)]
     public Task<ActionResult<EmergencyCallView>> Start(StartEmergencyCall request, CancellationToken ct) => Execute(user => calls.StartAsync(user, request, ct));
     [HttpGet("active")]
-    public Task<ActionResult<EmergencyActiveCall>> Active(string connectionId, CancellationToken ct) => Execute(async user => new EmergencyActiveCall(await calls.ActiveAsync(user, connectionId, ct)));
+    public Task<ActionResult<EmergencyActiveCall>> Active(string connectionId, Guid? previousCallId, CancellationToken ct) => Execute(async user => new EmergencyActiveCall(await calls.ActiveAsync(user, connectionId, ct, previousCallId)));
+    [HttpPost("{id:guid}/answer"), Authorize(Policy = SupportChatPolicies.Manager), EnableRateLimiting(SupportChatPolicies.RateLimit), RequestSizeLimit(2000)]
+    public Task<ActionResult<EmergencyCallView>> Answer(Guid id, AnswerEmergencyCall request, CancellationToken ct) => Execute(user => calls.AnswerAsync(user, id, request, ct));
     [HttpPost("{id:guid}/end"), EnableRateLimiting(SupportChatPolicies.RateLimit)]
     public Task<ActionResult<EmergencyCallView>> End(Guid id, CancellationToken ct) => Execute(user => calls.EndAsync(user, id, ct));
     [HttpPost("{id:guid}/retry"), EnableRateLimiting(SupportChatPolicies.RateLimit)]
