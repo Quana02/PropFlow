@@ -30,7 +30,7 @@
 
 .parking-spacing-controls{display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--app-line)}.parking-spacing-controls h3{font-size:14px;margin:0}.parking-spacing-controls .parking-buttons{margin:0}.parking-spacing-controls .parking-spacing-summary{font-size:12px;line-height:1.6;margin:0;color:var(--app-text);overflow-wrap:anywhere}.parking-spacing-controls button.active{background:color-mix(in srgb,#0ea5e9 12%,var(--app-surface));border-color:#0ea5e9;color:var(--pf-accent,#0284c7)}
 
-.parking-scale-needed{display:grid;gap:8px;padding:12px;margin-bottom:14px;border:1px solid color-mix(in srgb,#f59e0b 50%,var(--app-line));border-radius:12px;background:color-mix(in srgb,#f59e0b 8%,var(--app-surface))}.parking-scale-needed h3{margin:0;font-size:14px}.parking-scale-needed p{margin:0;font-size:12px;line-height:1.6}
+:is(.parking-scale-needed,.parking-review-needed){display:grid;gap:8px;padding:12px;margin-bottom:14px;border:1px solid color-mix(in srgb,#f59e0b 50%,var(--app-line));border-radius:12px;background:color-mix(in srgb,#f59e0b 8%,var(--app-surface))}:is(.parking-scale-needed,.parking-review-needed) h3{margin:0;font-size:14px}:is(.parking-scale-needed,.parking-review-needed) p{margin:0;font-size:12px;line-height:1.6}
 
 .parking-group-rotation{display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--app-line)}.parking-group-rotation h3{font-size:14px;margin:0}.parking-group-rotation .parking-buttons{margin:0}
 
@@ -48,5 +48,19 @@
 .parking-listing-details { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem .75rem; margin: .8rem 0; }
 .parking-listing-details dt { color: var(--app-muted); }
 .parking-listing-details dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.parking-price-field { display: grid; gap: .35rem; }
+.parking-price-field input { min-width: 0; padding: .6rem .75rem; border: 1px solid var(--app-line, #cbd5e1); border-radius: .65rem; background: var(--app-surface, #fff); color: inherit; font: inherit; }
+.parking-price-error { margin: .5rem 0 0; color: var(--pf-danger, #be123c); }
+.parking-publish-error { margin: 0; color: var(--pf-danger, #be123c); }
+.parking-publish-issue { margin-top: .6rem; padding: .45rem .65rem; border: 1px solid var(--app-line, #cbd5e1); border-radius: .5rem; background: var(--app-surface, #fff); color: var(--app-text, #17243a); }
 .parking-space-settings { border-top: 1px solid var(--app-line); padding-top: .75rem; margin-top: .75rem; }
 .parking-space-settings summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; }
+
+.parking-workspace button.primary {
+    border-color: transparent;
+    background: var(--pf-action-bg);
+    color: var(--pf-action-text);
+}
+.parking-workspace button.primary:not(:disabled):hover { background: var(--pf-action-hover-bg); }
+.parking-workspace button.danger { color: var(--pf-danger); }
+.parking-toolbox button.active { color: var(--pf-info); }

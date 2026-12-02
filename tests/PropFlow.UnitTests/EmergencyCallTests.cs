@@ -21,9 +21,11 @@ public sealed class EmergencyCallTests
         await f.Service.ConnectedAsync(f.Manager, "manager", default);
         await f.Service.ConnectedAsync(f.Resident, "resident", default);
         var call = await f.Service.StartAsync(f.Resident, new(Guid.NewGuid(), "resident"), default);
-        Assert.Equal("CONNECTING", call.Status);
+        Assert.Equal("RINGING", call.Status);
         Assert.Equal("Manager", call.ManagerName);
         Assert.Equal("A-101 · Tầng 1", call.Apartment);
+        await Assert.ThrowsAsync<SupportChatFailure>(() => f.Service.MediaConnectedAsync(f.Resident, "resident", call.Id, call.Revision, default));
+        Assert.Equal("CONNECTING", (await f.Service.AnswerAsync(f.Manager, call.Id, new("manager", call.Revision, true), default)).Status);
         await f.Service.MediaConnectedAsync(f.Resident, "resident", call.Id, call.Revision, default);
         Assert.Equal("CONNECTING", (await f.Service.ActiveAsync(f.Manager, "manager", default))!.Status);
         await f.Service.MediaConnectedAsync(f.Manager, "manager", call.Id, call.Revision, default);
@@ -46,7 +48,7 @@ public sealed class EmergencyCallTests
         Assert.Equal(call.Id, (await f.Service.StartAsync(f.Resident, request with { ClientRequestId = Guid.NewGuid() }, default)).Id);
         Assert.Single(f.Db.EmergencyCalls);
         await f.Service.ConnectedAsync(f.Manager, "manager", default);
-        Assert.Equal("CONNECTING", (await f.Service.ActiveAsync(f.Resident, "resident", default))!.Status);
+        Assert.Equal("RINGING", (await f.Service.ActiveAsync(f.Resident, "resident", default))!.Status);
     }
     [Fact]
     public async Task One_manager_does_not_receive_two_calls_and_waiting_report_is_dispatched_after_end()
@@ -58,7 +60,12 @@ public sealed class EmergencyCallTests
         var first = await f.Service.StartAsync(f.Resident, new(Guid.NewGuid(), "resident"), default);
         var second = await f.Service.StartAsync(f.OtherResident, new(Guid.NewGuid(), "other"), default);
         Assert.Equal("WAITING", second.Status);
-        await f.Service.EndAsync(f.Manager, first.Id, default);
+        var declined = await f.Service.AnswerAsync(f.Manager, first.Id, new("manager", first.Revision, false), default);
+        Assert.Equal("ENDED", declined.Status);
+        Assert.Null(await f.Service.ActiveAsync(f.Resident, "resident", default));
+        Assert.Equal("ENDED", (await f.Service.ActiveAsync(f.Resident, "resident", default, first.Id))!.Status);
+        Assert.Equal(409, (await Assert.ThrowsAsync<SupportChatFailure>(() =>
+            f.Service.AnswerAsync(f.Manager, first.Id, new("manager", first.Revision, true), default))).Status);
         Assert.Equal(second.Id, (await f.Service.ActiveAsync(f.Manager, "manager", default))!.Id);
     }
     [Fact]
@@ -70,6 +77,13 @@ public sealed class EmergencyCallTests
         await f.Service.ConnectedAsync(f.OtherResident, "other", default);
         var call = await f.Service.StartAsync(f.Resident, new(Guid.NewGuid(), "resident"), default);
         var offer = new EmergencySignal(call.Id, call.Revision, "offer", """{"type":"offer","sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111"}""");
+        await Assert.ThrowsAsync<SupportChatFailure>(() => f.Service.SignalAsync(f.Resident, "resident", offer, default));
+        Assert.Empty(f.Push.Signals);
+        await f.Service.ConnectedAsync(f.Manager, "other-manager-tab", default);
+        Assert.Equal(404, (await Assert.ThrowsAsync<SupportChatFailure>(() =>
+            f.Service.AnswerAsync(f.Manager, call.Id, new("other-manager-tab", call.Revision, true), default))).Status);
+        Assert.Equal("RINGING", (await f.Service.RetryAsync(f.Resident, call.Id, default)).Status);
+        await f.Service.AnswerAsync(f.Manager, call.Id, new("manager", call.Revision, true), default);
         await f.Service.SignalAsync(f.Resident, "resident", offer, default);
         Assert.Equal("manager", Assert.Single(f.Push.Signals).Connection);
         Assert.Equal(404, (await Assert.ThrowsAsync<SupportChatFailure>(() => f.Service.SignalAsync(f.OtherResident, "other", offer, default))).Status);
@@ -91,6 +105,8 @@ public sealed class EmergencyCallTests
         var current = (await f.Service.ActiveAsync(f.Resident, "resident", default))!;
         Assert.True(current.Revision > call.Revision);
         Assert.Equal("Manager 2", current.ManagerName);
+        Assert.Equal("RINGING", current.Status);
+        await f.Service.AnswerAsync(f.OtherManager, current.Id, new("manager-two", current.Revision, true), default);
         Assert.Equal(404, (await Assert.ThrowsAsync<SupportChatFailure>(() => f.Service.SignalAsync(f.Resident, "resident",
             new(call.Id, call.Revision, "ice", """{"candidate":"candidate:test"}"""), default))).Status);
     }

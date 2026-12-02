@@ -48,10 +48,15 @@ public sealed class EmergencyCallRealtimeTests(SupportChatDatabaseFixture databa
         using var started = await residentApi.PostAsJsonAsync("/api/v1/emergency-calls", request);
         Assert.Equal(HttpStatusCode.OK, started.StatusCode);
         var call = (await started.Content.ReadFromJsonAsync<EmergencyCallView>())!;
-        Assert.Equal("CONNECTING", call.Status);
+        Assert.Equal("RINGING", call.Status);
         using var replay = await residentApi.PostAsJsonAsync("/api/v1/emergency-calls", request);
         Assert.Equal(call.Id, (await replay.Content.ReadFromJsonAsync<EmergencyCallView>())!.Id);
         var offer = new EmergencySignal(call.Id, call.Revision, "offer", """{"type":"offer","sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111"}""");
+        await Assert.ThrowsAsync<HubException>(() => residentHub.InvokeAsync("Signal", offer));
+        Assert.False(offerReceived.Task.IsCompleted);
+        using var accepted = await managerApi.PostAsJsonAsync($"/api/v1/emergency-calls/{call.Id}/answer",
+            new AnswerEmergencyCall(managerHub.ConnectionId!, call.Revision, true));
+        Assert.Equal("CONNECTING", (await accepted.Content.ReadFromJsonAsync<EmergencyCallView>())!.Status);
         await residentHub.InvokeAsync("Signal", offer);
         Assert.Equal(offer, await offerReceived.Task.WaitAsync(TimeSpan.FromSeconds(10)));
         await Assert.ThrowsAsync<HubException>(() => strangerHub.InvokeAsync("Signal", offer));
@@ -86,7 +91,7 @@ public sealed class EmergencyCallRealtimeTests(SupportChatDatabaseFixture databa
         await Task.WhenAll(Connect(one, "concurrent-manager-one"), Connect(two, "concurrent-manager-two"));
         await using var verify = database.CreateDb();
         var saved = await verify.EmergencyCalls.SingleAsync(x => x.ResidentUserId == resident);
-        Assert.Equal("CONNECTING", saved.Status); Assert.Contains(saved.ManagerUserId!.Value, new[] { one, two });
+        Assert.Equal("RINGING", saved.Status); Assert.Contains(saved.ManagerUserId!.Value, new[] { one, two });
         await Service(verify, directory).EndAsync(resident, saved.Id, default);
     }
 

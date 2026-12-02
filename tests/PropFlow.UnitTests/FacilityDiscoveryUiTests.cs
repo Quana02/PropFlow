@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -164,6 +165,53 @@ public sealed class FacilityDiscoveryUiTests
             await Export("manager",root.ToHtmlString());
         });
     }
+
+    [Fact]
+    public async Task Manager_can_filter_the_facility_list_without_losing_edits_when_switching_profiles()
+    {
+        using var handler = new Responses();
+        var nextGuide = handler.Guide with
+        {
+            FacilityId = Guid.NewGuid(), Name = "Phòng sinh hoạt cộng đồng", Location = "Tầng 3",
+            Description = "Sinh hoạt chung", Published = false
+        };
+        handler.ManagementGuides = [handler.Guide, nextGuide];
+        using var http = new HttpClient(handler) { BaseAddress = new("https://facility.test/") };
+        var capture = new Capture();
+        await using var services = new ServiceCollection().AddLogging()
+            .AddSingleton(new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance))
+            .AddSingleton<FacilityRecommendationsApi>().AddSingleton<IJSRuntime, NoJavaScript>()
+            .AddSingleton<IComponentActivator>(capture).BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var root = await renderer.RenderComponentAsync<ManagementPage>(ParameterView.Empty);
+            var page = capture.Manager!;
+            string Html() => WebUtility.HtmlDecode(root.ToHtmlString());
+            void Click(string name, params object[] arguments) =>
+                typeof(ManagementPage).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, arguments);
+
+            Set(page, "search", "Tang 3");
+            Set(page, "description", "Nội dung chưa lưu");
+            Click("MarkEdited");
+            Refresh(page);
+            Assert.Matches($"class=\"guide-list-name\"[^>]*>{Regex.Escape(nextGuide.Name)}", Html());
+            Assert.DoesNotMatch($"class=\"guide-list-name\"[^>]*>{Regex.Escape(handler.Guide.Name)}", Html());
+
+            Click("ChooseFacility", nextGuide.FacilityId);
+            Refresh(page);
+            Assert.Contains("Bỏ thay đổi chưa lưu?", Html());
+            Assert.Contains("Nội dung chưa lưu", Html());
+
+            Click("ConfirmFacilityChange");
+            Refresh(page);
+            Assert.Matches($"id=\"guide-editor-title\"[^>]*>{Regex.Escape(nextGuide.Name)}", Html());
+            Assert.DoesNotContain("Nội dung chưa lưu", Html());
+            Assert.Null(handler.Saved);
+        });
+    }
+
     private static void Set(object target,string name,object value)=>target.GetType().GetField(name,BindingFlags.NonPublic|BindingFlags.Instance)!.SetValue(target,value);
     private static Task Invoke(object target,string name)=>(Task)target.GetType().GetMethod(name,BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(target,null)!;
     private static void Refresh(ComponentBase target)=>typeof(ComponentBase).GetMethod("StateHasChanged",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(target,null);
@@ -182,13 +230,14 @@ public sealed class FacilityDiscoveryUiTests
     private sealed class Responses:HttpMessageHandler
     {
         public readonly FacilityGuideView Guide=FacilityDiscoveryTests.Guide();public string? Need;public SaveFacilityGuide? Saved;public FacilityRecommendationView? View;public Guid? RequestedFacility;
+        public FacilityGuideView[]? ManagementGuides { get; set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
         {
             object payload;
             if(request.Method==HttpMethod.Put){Saved=await request.Content!.ReadFromJsonAsync<SaveFacilityGuide>(cancellationToken:ct);return new(HttpStatusCode.NoContent);}
             if(request.Method==HttpMethod.Post){using var data=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));Need=data.RootElement.GetProperty("need").GetString();payload=View??Result();}
             else if(request.RequestUri!.AbsolutePath.EndsWith("/today")){RequestedFacility=Guid.Parse(request.RequestUri.Query.Split('=')[1]);payload=Result() with{Mode="TODAY",FollowUp=null};}
-            else if(request.RequestUri!.AbsolutePath.EndsWith("facility-guides"))payload=new PropFlow.Modules.PropertyAssets.Contracts.FacilityGuidesManagement([Guide],[new(Guide.ResponsibleStaffId!.Value,Guide.ResponsibleName!)],new(2026,11,16));
+            else if(request.RequestUri!.AbsolutePath.EndsWith("facility-guides"))payload=new PropFlow.Modules.PropertyAssets.Contracts.FacilityGuidesManagement(ManagementGuides ?? [Guide],[new(Guide.ResponsibleStaffId!.Value,Guide.ResponsibleName!)],new(2026,11,16));
             else payload=new ResidentFacilityCatalogue([Card()],new(2026,11,16));
             return new(HttpStatusCode.OK){Content=JsonContent.Create(payload,payload.GetType())};
         }

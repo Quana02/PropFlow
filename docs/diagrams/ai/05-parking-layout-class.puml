@@ -1,0 +1,134 @@
+@startuml
+title AI Parking Layout Design - Class Diagram
+top to bottom direction
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam nodesep 24
+skinparam ranksep 38
+skinparam classBorderColor #475569
+skinparam classBackgroundColor #FFFFFF
+skinparam classHeaderBackgroundColor #E8F0FA
+skinparam ArrowColor #334155
+hide circle
+hide empty members
+
+class "ParkingWorkspace\n(Blazor component)" as Editor <<boundary>>
+class ParkingApi <<client>>
+class ParkingController <<controller>>
+class ResidentParkingController <<controller>>
+
+class "ParkingWorkspace\n(application service)" as Workspace <<service>> {
+  +ImportAsync(...) : Task<ParkingImportResult>
+  +RecognizeAsync(...) : Task<ParkingImportResult>
+  +SaveAsync(...) : Task<ParkingAreaView>
+  +PublishAsync(...) : Task<ParkingAreaView>
+  +GetPublishedAsync(...) : Task<PublishedParkingArea?>
+}
+interface IParkingPlanRecognition {
+  +ReadAsync(content: byte[], contentType: string,\npage: int, ct: CancellationToken)\n: Task<ParkingRecognition>
+}
+class GeminiParkingPlanRecognition <<adapter>>
+class GeminiStructuredClient <<HTTP client>>
+class ParkingVisionGeometry <<static>> {
+  {static} +Build(...) : ParkingDrawing
+}
+class ParkingSourceGeometry <<static>> {
+  {static} +Inspect(...) : ParkingDrawing
+}
+interface IParkingStore {
+  +ReadAsync(...) : Task<ParkingAreaView?>
+  +ChangeAsync(...) : Task<ParkingAreaView>
+  +SourceAsync(...) : Task<ParkingSource?>
+  +ReadPublishedAsync(...) : Task<PublishedParkingArea?>
+}
+class EfParkingStore <<repository>>
+
+class ParkingArea <<entity>> {
+  +Id : Guid
+  +Version : Guid
+  +DraftJson : string
+  +PublishedJson : string?
+  +DraftSourceId : Guid?
+  +PublishedSourceId : Guid?
+  +Import(...)
+  +Save(...)
+  +Publish(...)
+}
+class ParkingDrawingRules <<static>> {
+  {static} +Validate(drawing, publishing) : ParkingDrawing
+  {static} +SpaceOverlaps(drawing)
+}
+class ParkingDrawing <<record>> {
+  +Width : int
+  +Height : int
+  +Shapes : ParkingShape[]
+  +Scale : ParkingScale?
+  +RecognitionReview : ParkingRecognitionReview?
+}
+class ParkingShape <<record>> {
+  +Id : Guid
+  +Kind : string
+  +Label : string
+  +X, Y, Width, Height, Rotation : double
+  +NeedsReview : bool
+}
+class ParkingSpace <<entity>> {
+  +Id : Guid
+  +AreaId : Guid
+  +Status : string
+  +ListingStatus : string
+  +PriceVnd : decimal?
+  +Archived : bool
+}
+class ParkingSource <<entity>> {
+  +Id : Guid
+  +AreaId : Guid
+  +FileName : string
+  +ContentType : string
+  +Page : int
+  +Content : byte[]
+}
+class ParkingRevision <<entity>> {
+  +AreaId : Guid
+  +DrawingJson : string
+  +SourceId : Guid?
+  +PublishedBy : Guid
+  +PublishedAt : DateTimeOffset
+}
+class ParkingAction <<entity>> {
+  +AreaId : Guid
+  +Action : string
+  +ActorId : Guid
+  +At : DateTimeOffset
+}
+
+Editor .down.> ParkingApi
+ParkingApi .down.> ParkingController : manager HTTP API
+ParkingApi .down.> ResidentParkingController : resident HTTP API
+ParkingController .down.> Workspace
+ResidentParkingController .down.> Workspace
+Workspace .left.> IParkingPlanRecognition
+Workspace .right.> IParkingStore
+GeminiParkingPlanRecognition .up.|> IParkingPlanRecognition
+GeminiParkingPlanRecognition .down.> GeminiStructuredClient
+GeminiParkingPlanRecognition .down.> ParkingVisionGeometry
+GeminiParkingPlanRecognition .down.> ParkingSourceGeometry
+EfParkingStore .up.|> IParkingStore
+EfParkingStore .down.> ParkingArea : EF Core persistence
+Workspace .down.> ParkingDrawingRules : checks recognition output
+ParkingArea .left.> ParkingDrawingRules : validates draft and publication
+ParkingArea .down.> ParkingDrawing : serializes draft and published snapshots
+ParkingDrawing "1" *-- "0..*" ParkingShape : shapes
+ParkingArea "1" -- "0..*" ParkingSpace : spaces
+ParkingArea "1" -- "0..*" ParkingSource : uploaded sources
+ParkingArea "1" -- "0..*" ParkingRevision : publication history
+ParkingArea "1" -- "0..*" ParkingAction : audit history
+
+legend bottom left
+  Selected members. Ellipses indicate omitted parameters.
+  A published SPACE shape and its ParkingSpace record share the same ID.
+  Draft and published drawings are stored as separate JSON snapshots on ParkingArea.
+endlegend
+@enduml

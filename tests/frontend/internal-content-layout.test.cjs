@@ -14,7 +14,9 @@ test('internal role layouts delegate the content gutter to AppShell', () => {
     assert.match(read('Layout/Shared/AppShell.razor'), /class="app-page-body">@ChildContent/);
     const shellStyles = read('Layout/Shared/AppShell.razor.css');
     assert.match(shellStyles, /padding-inline: var\(--content-padding-inline\)\s+calc\(var\(--content-padding-inline\) \+ var\(--navigation-rail-reserved-width\)\)/);
-    assert.match(shellStyles, /:has\(\.app-floating-nav\[data-dock-side="left"\]\) \.app-page-body/);
+    assert.match(shellStyles, /:not\(\.app-shell-internal\):has\(\.app-floating-nav\[data-dock-side="left"\]\) \.app-page-body/);
+    assert.match(shellStyles, /\.app-shell-internal :is\(\.app-header, \.app-page-heading\)\s*\{\s*margin-inline: var\(--internal-content-inset\);/);
+    assert.match(shellStyles, /\.app-shell-internal :is\(\.app-page-body, \.app-footer\)\s*\{\s*padding-inline: var\(--internal-content-inset\);/);
 
     for (const layout of ['Layout/LandingLayout', 'Features/Authentication/Components/AuthLayout',
         'Features/Resident/Portal/Components/ResidentPortalLayout']) {

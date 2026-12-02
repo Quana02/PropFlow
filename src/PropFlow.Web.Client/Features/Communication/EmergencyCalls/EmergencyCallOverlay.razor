@@ -8,33 +8,99 @@
     @if (Calls.PanelOpen)
     {
         <div class="emergency-shell">
-            <header><span class="emergency-icon material-symbols-outlined" aria-hidden="true">emergency</span><div><small>PROPFLOW · HỖ TRỢ KHẨN CẤP</small><h1 id="emergency-title">@(Calls.ForManager ? "Cư dân đang cần hỗ trợ" : "Kết nối khẩn cấp với BQL")</h1></div></header>
+            <header class="emergency-heading">
+                <span class="emergency-icon material-symbols-outlined" aria-hidden="true">emergency</span>
+                <div>
+                    <h1 id="emergency-title">Cuộc gọi khẩn cấp</h1>
+                    <p>@(Calls.ForManager ? "Tiếp nhận cuộc gọi từ cư dân" : "Liên hệ Ban Quản lý")</p>
+                </div>
+            </header>
+
             @if (Calls.Current is { } call)
             {
                 <div class="caller-card">
                     <span class="caller-avatar material-symbols-outlined" aria-hidden="true">@(Calls.ForManager ? "person" : "support_agent")</span>
-                    <h2>@(Calls.ForManager ? call.ResidentName : call.ManagerName ?? "Đang tìm Manager trực")</h2>
-                    @if (call.Apartment is { } apartment) { <p>Căn hộ cư dân: @apartment</p><small>Vị trí xảy ra sự cố cần được xác nhận qua cuộc gọi.</small> }
-                    <p class="call-status" role="status">@Status</p>
-                    @if (call.Status == "WAITING") { <p class="call-explanation">Báo khẩn cấp đã được ghi nhận. Chưa có Manager trực nhận cuộc gọi; chưa thể xác nhận có người đang hỗ trợ.</p> }
-                    @if (!call.ResidentOnline && Calls.ForManager) { <p class="call-explanation">Cư dân đang mất kết nối với hệ thống. Báo khẩn cấp vẫn được giữ lại.</p> }
+                    <div class="caller-copy">
+                        <h2>@(Calls.ForManager ? call.ResidentName : call.ManagerName ?? "Ban Quản lý")</h2>
+                        @if (!string.IsNullOrWhiteSpace(call.Apartment))
+                        {
+                            <p>Căn hộ cư dân · @call.Apartment</p>
+                        }
+                    </div>
                 </div>
-                <div class="call-controls">
+                <div class="call-phase">
+                    <p class="call-status" data-tone="@StatusTone" role="status">@Status</p>
                     @if (call.Status != "ENDED")
                     {
-                        <button class="microphone-control" type="button" @onclick="Calls.ToggleMuteAsync" aria-pressed="@Calls.Muted"><span class="material-symbols-outlined">@(Calls.Muted ? "mic_off" : "mic")</span>@(Calls.Muted ? "Bật micro" : "Tắt micro")</button>
-                        <button class="end-call" type="button" @onclick="Calls.EndAsync" disabled="@Calls.Busy"><span class="material-symbols-outlined">call_end</span>Kết thúc cuộc gọi</button>
-                        <button class="retry-call" type="button" @onclick="Calls.RetryAsync" disabled="@Calls.Busy"><span class="material-symbols-outlined">refresh</span>Kết nối lại</button>
+                        @if (!call.ResidentOnline && Calls.ForManager)
+                        {
+                            <p>Cư dân đang mất kết nối. Báo khẩn cấp đã được lưu.</p>
+                        }
+                        else if (call.Status == "WAITING")
+                        {
+                            <p>Báo khẩn cấp đã được ghi nhận. Hệ thống đang tìm Manager trực.</p>
+                        }
+                        else if (call.Status == "RINGING")
+                        {
+                            <p>@(Calls.ForManager ? "Bắt máy để trao đổi và xác nhận vị trí xảy ra sự cố." : "Đang chờ Manager bắt máy.")</p>
+                        }
                     }
                 </div>
+
+                @if (Calls.ForManager && call.Status == "RINGING")
+                {
+                    <div class="call-controls call-decision" aria-busy="@(Calls.Busy ? "true" : "false")">
+                        <button class="decline-call" type="button" @onclick="() => Calls.AnswerAsync(false)" disabled="@Calls.Busy">
+                            <span class="material-symbols-outlined" aria-hidden="true">call_end</span>Từ chối
+                        </button>
+                        <button class="accept-call" type="button" @onclick="() => Calls.AnswerAsync(true)" disabled="@Calls.Busy">
+                            <span class="material-symbols-outlined" aria-hidden="true">call</span>Bắt máy
+                        </button>
+                    </div>
+                }
+                else if (call.Status != "ENDED")
+                {
+                    <div class="call-controls">
+                        @if (Calls.CanUseMedia && Calls.HasMicrophone)
+                        {
+                            <button class="microphone-control" type="button" @onclick="Calls.ToggleMuteAsync" aria-pressed="@(Calls.Muted ? "true" : "false")">
+                                <span class="material-symbols-outlined" aria-hidden="true">@(Calls.Muted ? "mic_off" : "mic")</span>@(Calls.Muted ? "Bật micro" : "Tắt micro")
+                            </button>
+                        }
+                        @if (Calls.CanUseMedia && Calls.MediaState is ("disconnected" or "failed" or "paused"))
+                        {
+                            <button class="retry-call" type="button" @onclick="Calls.RetryAsync" disabled="@Calls.Busy">
+                                <span class="material-symbols-outlined" aria-hidden="true">refresh</span>Kết nối lại
+                            </button>
+                        }
+                        <button class="end-call" type="button" @onclick="Calls.EndAsync" disabled="@Calls.Busy">
+                            <span class="material-symbols-outlined" aria-hidden="true">call_end</span>@(Calls.CanUseMedia ? "Kết thúc cuộc gọi" : "Dừng cuộc gọi")
+                        </button>
+                    </div>
+                }
             }
-            else if (Calls.Busy) { <p class="call-status" role="status">Đang gửi báo khẩn cấp và kết nối…</p> }
+            else if (Calls.Busy)
+            {
+                <p class="call-status" role="status">Đang gửi báo khẩn cấp…</p>
+            }
+
             @if (Calls.Error is { } error) { <p class="call-error" role="alert">@error</p> }
-            @if (Calls.Current is { Status: not "ENDED" } && Calls.MediaState is "permission" or "microphone")
-            { <button class="permission-button" type="button" @onclick="Calls.EnableMicrophoneAsync">Cho phép micro / tiếp tục kết nối</button> }
-            @if (Calls.AudioBlocked) { <button class="permission-button" type="button" @onclick="Calls.PlayAudioAsync">Bật âm thanh để nghe người bên kia</button> }
-            <aside class="direct-help"><strong>Nếu có cháy hoặc cần cứu nạn, gọi trực tiếp 114 ngay.</strong><p>Cuộc gọi PropFlow không thay thế đường dây cứu nạn. Không chờ kết nối trong ứng dụng nếu đang có nguy hiểm.</p><a href="tel:114"><span class="material-symbols-outlined" aria-hidden="true">call</span>Gọi 114</a></aside>
-            @if (Calls.Current is null or { Status: "ENDED" }) { <button class="dismiss-call" type="button" @onclick="Calls.DismissAsync">Đóng giao diện cuộc gọi</button> }
+            @if (Calls.CanUseMedia && Calls.MediaState == "microphone")
+            {
+                <button class="permission-button" type="button" @onclick="Calls.EnableMicrophoneAsync" disabled="@Calls.Busy">Cho phép micro</button>
+            }
+            @if (Calls.CanUseMedia && Calls.AudioBlocked)
+            {
+                <button class="permission-button" type="button" @onclick="Calls.PlayAudioAsync">Bật âm thanh</button>
+            }
+            <aside class="direct-help">
+                <div><strong>Cháy hoặc cần cứu nạn</strong><p>Gọi trực tiếp 114 ngay. Đừng chờ kết nối với Ban Quản lý.</p></div>
+                <a href="tel:114"><span class="material-symbols-outlined" aria-hidden="true">call</span>Gọi 114</a>
+            </aside>
+            @if (!Calls.Busy && Calls.Current is (null or { Status: "ENDED" }))
+            {
+                <button class="dismiss-call" type="button" @onclick="Calls.DismissAsync">Đóng</button>
+            }
         </div>
     }
 </section>
@@ -44,15 +110,23 @@
     private ElementReference panel;
     private IJSObjectReference? panelModule;
     private bool panelOpened;
+    private string StatusTone => Calls.Current?.Status switch
+    {
+        "CONNECTED" when Calls.MediaState == "connected" => "connected",
+        "WAITING" or "RINGING" => "waiting",
+        "ENDED" => "ended",
+        _ => "connecting"
+    };
     private string Status => Calls.Current?.Status switch
     {
         "ENDED" => "Cuộc gọi đã kết thúc",
         "WAITING" => "Đang chờ Manager trực",
+        "RINGING" => Calls.ForManager ? "Cuộc gọi đến" : "Đang đổ chuông",
         "CONNECTED" when Calls.MediaState == "connected" => "Đã kết nối thoại",
         _ when Calls.MediaState == "paused" => "Đã ngắt âm thanh tại thiết bị này",
-        _ when Calls.MediaState is "disconnected" or "failed" => "Âm thanh bị gián đoạn — hãy thử kết nối lại",
-        _ when Calls.MediaState is "permission" or "microphone" => "Cần quyền micro để nối âm thanh",
-        _ => "Đang thiết lập cuộc gọi thoại…"
+        _ when Calls.MediaState is "disconnected" or "failed" => "Âm thanh bị gián đoạn",
+        _ when Calls.MediaState is "permission" or "microphone" => "Cần cấp quyền micro",
+        _ => "Đang thiết lập kết nối thoại…"
     };
     protected override void OnInitialized() => Calls.Changed += Changed;
     protected override async Task OnAfterRenderAsync(bool firstRender)

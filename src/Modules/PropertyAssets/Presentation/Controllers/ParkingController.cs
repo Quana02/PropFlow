@@ -19,7 +19,16 @@ public sealed class ParkingController(ParkingWorkspace workspace):ControllerBase
         catch(ParkingFailure failure){return Failure(failure);}
     }
     private IActionResult Failure(ParkingFailure failure)
-    {var problem=new ProblemDetails{Status=failure.Status,Title=failure.Message};problem.Extensions["code"]=failure.Code;problem.Extensions["traceId"]=HttpContext.TraceIdentifier;return StatusCode(failure.Status,problem);}
+    {
+        ProblemDetails problem = failure.ShapeIds is { Length: > 0 } ids
+            ? new ValidationProblemDetails(new Dictionary<string, string[]> { ["shapeIds"] = ids.Select(id => id.ToString("D")).ToArray() })
+            : new ProblemDetails();
+        problem.Status = failure.Status;
+        problem.Title = failure.Message;
+        problem.Extensions["code"] = failure.Code;
+        problem.Extensions["traceId"] = HttpContext.TraceIdentifier;
+        return StatusCode(failure.Status, problem);
+    }
     [HttpGet,ProducesResponseType(typeof(ParkingAreaSummary[]),200)]
     public Task<IActionResult> List(CancellationToken ct)=>Run(()=>workspace.ListAsync(ct));
     [HttpPost,ProducesResponseType(typeof(ParkingAreaView),200)]
@@ -28,6 +37,17 @@ public sealed class ParkingController(ParkingWorkspace workspace):ControllerBase
     public Task<IActionResult> Get(Guid id,CancellationToken ct)=>Run(()=>workspace.GetAsync(id,ct));
     [HttpPut("{id:guid}/draft"),RequestSizeLimit(1024*1024),ProducesResponseType(typeof(ParkingAreaView),200)]
     public Task<IActionResult> Save(Guid id,SaveParkingDrawing input,CancellationToken ct)=>Run(()=>workspace.SaveAsync(id,input,Actor,ct));
+    [HttpDelete("{id:guid}/draft"), ProducesResponseType(204)]
+    [ProducesResponseType(typeof(ProblemDetails), 400), ProducesResponseType(typeof(ProblemDetails), 404), ProducesResponseType(typeof(ProblemDetails), 409)]
+    public async Task<IActionResult> ArchiveDraft(Guid id, [FromQuery] Guid expectedVersion, CancellationToken ct)
+    {
+        try
+        {
+            await workspace.ArchiveDraftAsync(id, expectedVersion, Actor, ct);
+            return NoContent();
+        }
+        catch (ParkingFailure failure) { return Failure(failure); }
+    }
     [HttpPost("{id:guid}/publish"),ProducesResponseType(typeof(ParkingAreaView),200)]
     public Task<IActionResult> Publish(Guid id,PublishParkingDrawing input,CancellationToken ct)=>Run(()=>workspace.PublishAsync(id,input,Actor,ct));
     [HttpDelete("{id:guid}/published"), ProducesResponseType(typeof(ParkingAreaView), 200)]
@@ -39,6 +59,10 @@ public sealed class ParkingController(ParkingWorkspace workspace):ControllerBase
     [HttpPut("{id:guid}/spaces/{space:guid}/listing"), ProducesResponseType(typeof(ParkingAreaView), 200)]
     public Task<IActionResult> UpdateSpaceListing(Guid id, Guid space, UpdateParkingSpaceListing input, CancellationToken ct) =>
         Run(() => workspace.UpdateListingAsync(id, space, input, Actor, ct));
+    [HttpPut("{id:guid}/spaces/prices"), ProducesResponseType(typeof(ParkingAreaView), 200)]
+    [ProducesResponseType(typeof(ProblemDetails), 400), ProducesResponseType(typeof(ProblemDetails), 404), ProducesResponseType(typeof(ProblemDetails), 409)]
+    public Task<IActionResult> UpdatePrices(Guid id, UpdateParkingAreaPrices input, CancellationToken ct) =>
+        Run(() => workspace.UpdatePricesAsync(id, input, Actor, ct));
     [HttpPost("{id:guid}/import"),Consumes("multipart/form-data"),RequestSizeLimit(ParkingWorkspace.MaxFileBytes+65536),EnableRateLimiting("parking-recognition")]
     [ProducesResponseType(typeof(ParkingImportResult),200),ProducesResponseType(413),ProducesResponseType(429)]
     // IFormFile must retain the framework's inferred FormFile binding for Swagger.

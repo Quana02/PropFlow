@@ -2,7 +2,7 @@
 @using PropFlow.Modules.PropertyAssets.Contracts
 @inject IJSRuntime JS
 @implements IAsyncDisposable
-<div class="parking-canvas" @ref="root"></div>
+<div class="parking-canvas @(Editable ? "" : "published-map")" @ref="root"></div>
 @code {
     [Parameter,EditorRequired] public ParkingDrawing Drawing {get;set;}=ParkingDrawing.Empty;
     [Parameter] public ParkingSpaceView[] Spaces {get;set;}=[];
@@ -31,7 +31,7 @@
         {
             if(firstRender)
             {
-                module=await JS.InvokeAsync<IJSObjectReference>("import","./js/parking-editor.js?v=20261127-notes");
+                module=await JS.InvokeAsync<IJSObjectReference>("import","./js/parking-editor.js?v=20261201-parking-purchase");
                 if(disposed){await module.DisposeAsync();return;}
                 reference=DotNetObjectReference.Create(this);
                 canvas=await module.InvokeAsync<IJSObjectReference>("create",root,reference,Drawing,Spaces,Editable,ShowListings,BlockSoldSpaces);

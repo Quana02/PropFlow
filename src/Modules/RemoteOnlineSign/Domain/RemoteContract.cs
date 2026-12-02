@@ -10,6 +10,7 @@ public sealed class RemoteContract
     public RemoteContractStatus Status { get; set; } = RemoteContractStatus.DRAFT; public RemoteSigningMode SigningMode { get; set; }
     public DateTimeOffset? Deadline { get; set; } public int Revision { get; set; } = 1; public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow; public DateTimeOffset MetadataUpdatedAt { get; set; } = DateTimeOffset.UtcNow;
     public string? WorkingStorageKey { get; set; } public string? WorkingSha256 { get; set; }
+    public Guid? ParkingBuyerUserId { get; set; }
     public uint Version { get; set; }
 }
 public sealed class ContractCodeCounter { public DateOnly BusinessDate { get; set; } public int LastNumber { get; set; } }

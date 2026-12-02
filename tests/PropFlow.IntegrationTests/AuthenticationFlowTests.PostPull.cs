@@ -41,7 +41,7 @@ public sealed partial class AuthenticationFlowTests
         }
         public Task<byte[]?> GenerateAsync(string transcript, CancellationToken ct)
         { SpeechCalls++; Speech=transcript; return Task.FromResult<byte[]?>(Fail ? null : "RIFF-local-fixture"u8.ToArray()); }
-        public Task<UtilityAiResult?> ExplainAsync(UtilityAnalysis analysis, CancellationToken ct)
+        public Task<UtilityAiResult?> ExplainAsync(UtilityAnalysis analysis, DateOnly month, CancellationToken ct)
         { ExplainCalls++; Analysis=JsonSerializer.Serialize(analysis); return Task.FromResult<UtilityAiResult?>(Fail ? null : new("Cần kiểm tra lại mức tiêu thụ.", "fixture", 2, 1)); }
         public Task<IReadOnlyList<BillingApartment>> ApartmentsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<BillingApartment>>([new(Apartment,"DELTA-101")]);
         public Task<UtilityConsumptionWindow?> ReadAsync(Guid apartmentId, DateOnly month, CancellationToken ct) => Task.FromResult<UtilityConsumptionWindow?>(apartmentId!=Apartment ? null :

@@ -1,0 +1,44 @@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="resident-clock-compact glass-panel" aria-label="Đồng hồ chung cư" @ref="element">
+    <strong data-clock-time>--:--</strong><small data-clock-period>--</small><span data-clock-date></span>
+</div>
+
+@code {
+    private ElementReference element;
+    private IJSObjectReference? module, clock;
+    private bool disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./js/resident-clock.js?v=20261201-notices");
+        if (disposed) { await imported.DisposeAsync(); return; }
+        var attached = await imported.InvokeAsync<IJSObjectReference>("attachHeader", element);
+        if (disposed)
+        {
+            await attached.InvokeVoidAsync("dispose");
+            await attached.DisposeAsync();
+            await imported.DisposeAsync();
+            return;
+        }
+        module = imported;
+        clock = attached;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        try
+        {
+            if (clock is not null)
+            {
+                await clock.InvokeVoidAsync("dispose");
+                await clock.DisposeAsync();
+            }
+            if (module is not null) await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+    }
+}

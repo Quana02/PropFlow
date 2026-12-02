@@ -32,8 +32,13 @@ public sealed record UtilityAiResult(string Text, string Model, int? InputTokens
 public interface IUtilityExplanation
 {
     bool Ready { get; }
-    Task<UtilityAiResult?> ExplainAsync(UtilityAnalysis analysis, CancellationToken ct);
+    Task<UtilityAiResult?> ExplainAsync(UtilityAnalysis analysis, DateOnly month, CancellationToken ct);
 }
+public interface IUtilityAlertRecipients
+{
+    Task<IReadOnlyList<Guid>> GetUserIdsAsync(CancellationToken ct);
+}
+
 public interface IUtilitySpikeModel
 {
     (bool Spike, double PValue) Evaluate(IReadOnlyList<float> history, float current, double confidence);
