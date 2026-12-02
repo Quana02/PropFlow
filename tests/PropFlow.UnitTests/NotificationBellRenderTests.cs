@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
 using PropFlow.Web.Client.Features.Communication.Components;
 using PropFlow.Web.Client.Features.Communication.Services;
 using PropFlow.Web.Client.Features.Finance.Services;
@@ -37,6 +38,7 @@ public sealed class NotificationBellRenderTests
         var configuration = HubConfiguration(app);
         var bell = new InteractiveBell();
         await using var services = new ServiceCollection().AddLogging().AddSingleton(state)
+            .AddSingleton<IJSRuntime, BrowserStub>()
             .AddSingleton<NavigationManager>(navigation)
             .AddSingleton(new ResidentNotificationConnectionFactory(configuration, navigation, session))
             .AddSingleton<IComponentActivator>(new BellActivator(bell)).BuildServiceProvider();
@@ -111,6 +113,7 @@ public sealed class NotificationBellRenderTests
         var state = new ResidentFinanceNoticeState(new FinanceCycleApi(new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance)));
         var navigation = new TestNavigation();
         await using var services = new ServiceCollection().AddLogging().AddSingleton(state)
+            .AddSingleton<IJSRuntime, BrowserStub>()
             .AddSingleton<NavigationManager>(navigation)
             .AddSingleton(new ResidentNotificationConnectionFactory(new ConfigurationBuilder().Build(), navigation, null!))
             .BuildServiceProvider();
@@ -180,6 +183,17 @@ public sealed class NotificationBellRenderTests
     private sealed class InteractiveBell : NotificationBell
     {
         public Task StartInteractiveAsync() => OnAfterRenderAsync(true);
+    }
+
+    private sealed class BrowserStub : IJSRuntime, IJSObjectReference
+    {
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
+            ValueTask.FromResult(identifier is "import" or "listen" ? (T)(object)this : default!);
+
+        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken token, object?[]? args) =>
+            InvokeAsync<T>(identifier, args);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class BellActivator(InteractiveBell bell) : IComponentActivator

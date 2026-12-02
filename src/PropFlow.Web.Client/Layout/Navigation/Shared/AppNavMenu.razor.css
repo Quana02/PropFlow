@@ -37,6 +37,10 @@
     cursor: grabbing;
 }
 
+.app-mobile-dock:is(.is-dragging, .is-snapping) {
+    opacity: .58;
+}
+
 .app-nav-drag:focus-visible {
     outline: 2px solid var(--app-accent, #0284c7);
     outline-offset: -2px;
@@ -205,6 +209,34 @@
 }
 .app-nav-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
+.app-nav-tooltip {
+    position: absolute;
+    z-index: 1;
+    inset-inline-end: calc(100% + .65rem);
+    width: max-content;
+    max-width: min(14rem, calc(100vw - 5.5rem));
+    padding: .35rem .65rem;
+    border-radius: .5rem;
+    background: #0f172a;
+    color: #fff;
+    box-shadow: 0 4px 12px #0f172a32;
+    font-size: .75rem;
+    font-weight: 700;
+    line-height: 1.4;
+    text-align: center;
+    pointer-events: none;
+    transform: translateY(-50%);
+}
+
+.app-floating-nav[data-tooltip-side="right"] .app-nav-tooltip {
+    inset-inline: calc(100% + .65rem) auto;
+}
+
+:where(html[data-theme="dark"]) .app-nav-tooltip {
+    background: #e2e8f0;
+    color: #0f172a;
+}
+
 .app-nav-scroll-edge {
     display: grid;
     place-items: center;
@@ -270,4 +302,60 @@
 .app-nav-scroll ::deep a:focus-visible {
     outline: 2px solid var(--app-accent, #0284c7);
     outline-offset: -2px;
+}
+
+.app-floating-nav ::deep :is(.operations-link, .admin-nav-link):is(.active, .is-selected, [aria-current="page"]) {
+    background: var(--pf-action-bg);
+    color: var(--pf-action-text);
+    box-shadow: 0 3px 9px color-mix(in srgb, var(--pf-accent) 28%, transparent);
+}
+
+@media (width > 52rem) {
+    .app-mobile-dock {
+        width: var(--app-nav-side-width);
+        right: var(--app-nav-side-inset);
+    }
+
+    .app-mobile-dock[data-dock-side="left"] {
+        left: var(--app-nav-side-inset);
+        right: auto;
+    }
+}
+
+@media (max-width: 52rem) {
+    .app-mobile-dock {
+        inset: auto auto calc(.6rem + env(safe-area-inset-bottom, 0px)) 50%;
+        width: max-content;
+        max-width: min(28rem, calc(100vw - 1.2rem));
+        flex-direction: row;
+        --app-nav-gap: .3rem;
+        --app-nav-padding-start: .4rem;
+        --app-nav-padding-end: .4rem;
+        transform: translateX(-50%);
+    }
+
+    .app-mobile-dock .app-nav-drag { display: none; }
+    .app-mobile-dock .app-nav-scroll {
+        min-width: 0;
+        max-height: none;
+        overflow: auto hidden;
+        overscroll-behavior: contain;
+        scroll-padding-inline: .45rem;
+    }
+
+    .app-mobile-dock .app-nav-scroll-content { width: max-content; min-width: 100%; }
+    .app-mobile-dock ::deep :is(.operations-nav, .staff-nav, .admin-nav) {
+        flex-direction: row;
+        justify-content: center;
+    }
+
+    .app-mobile-dock .app-nav-scroll-edge { width: var(--app-nav-edge-size); height: 2.6rem; }
+    .app-mobile-dock .app-nav-scroll-edge::before { transform: rotate(var(--app-nav-chevron-angle)); }
+    .app-mobile-dock .app-nav-scroll-up { --app-nav-fade-direction: to right; --app-nav-chevron-angle: 135deg; }
+    .app-mobile-dock .app-nav-scroll-down { --app-nav-fade-direction: to left; --app-nav-chevron-angle: 315deg; }
+
+    .app-mobile-dock .app-nav-tooltip {
+        inset: auto auto calc(100% + .55rem) 50%;
+        transform: translateX(-50%);
+    }
 }

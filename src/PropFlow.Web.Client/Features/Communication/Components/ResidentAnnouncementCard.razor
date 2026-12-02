@@ -5,7 +5,7 @@
 @implements IDisposable
 
 <article class="announcement-card glass-panel">
-    <header><div><h2>Thông báo ban quản lý</h2><small>Bản tin chính thức dành cho cư dân</small></div>@if (data is not null) { <span class="total">@data.Total thông báo</span> }</header>
+    <header><h2>Thông báo Ban quản lý</h2></header>
     <div class="notice-list" aria-live="polite">
         @if (loading && data is null) { <p role="status">Đang tải thông báo…</p> }
         else if (error is not null) { <p role="alert">@error</p><button type="button" @onclick="ReloadAsync">Thử lại</button> }
@@ -14,7 +14,6 @@
             <div class="announcement-empty" role="status">
                 <span class="announcement-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4M12 2V1" /></svg></span>
                 <strong>Chưa có thông báo mới</strong>
-                <p>Thông báo từ Ban quản lý sẽ hiển thị tại đây.</p>
             </div>
         }
         else

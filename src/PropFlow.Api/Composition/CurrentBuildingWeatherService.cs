@@ -9,7 +9,7 @@ using PropFlow.Modules.PropertyAssets.Contracts;
 
 namespace PropFlow.Api.Composition;
 
-// Resident shell enrichment: uses the configured condominium address, never the user's IP/GPS.
+// Uses the configured condominium address for all supported headers.
 public sealed class CurrentBuildingWeatherService(ICurrentBuildingLocation buildings, IHttpClientFactory clients,
     IMemoryCache cache, TimeProvider clock)
 {

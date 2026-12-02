@@ -161,7 +161,7 @@ public sealed partial class BillingCycle(BillingDbContext db, IBillingHouseholdD
         // Existing issued demo invoices also need documents. Resolve the household at issue date,
         // never guess a recipient from the apartment's current owner or all residents.
         var existing = await db.Invoices.AsNoTracking().Where(x => x.Status == InvoiceStatus.ISSUED
-            && x.Type != InvoiceType.SERVICE_REQUEST && x.SourceServiceRequestId == null
+            && x.Type != InvoiceType.SERVICE_REQUEST && x.Type != InvoiceType.PARKING_PURCHASE && x.SourceServiceRequestId == null
             && (onlyInvoiceId == null || x.Id == onlyInvoiceId) && !db.InvoiceRecipients.Any(r => r.InvoiceId == x.Id)).ToArrayAsync(ct);
         foreach (var group in existing.GroupBy(x => x.IssueDate ?? x.BillingPeriodStart)) {
             var heads = await directory.ListAsync(group.Key, ct);

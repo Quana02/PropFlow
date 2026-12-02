@@ -1,5 +1,42 @@
-<div class="parking-listing-legend" aria-label="Trạng thái ô đỗ">
-    <span class="available">Trống</span>
-    <span class="processing">Đang xử lý</span>
-    <span class="sold">Đã mua</span>
-</div>
+@using PropFlow.Modules.PropertyAssets.Contracts
+
+@if (ShowStatuses)
+{
+    <div class="parking-listing-legend" aria-label="Trạng thái ô đỗ">
+        <span class="available">Trống</span>
+        <span class="processing">Đang xử lý / Giữ chỗ</span>
+        <span class="sold">Đã mua</span>
+    </div>
+}
+@if (Drawing is not null)
+{
+    var kinds = Drawing.Shapes.Select(shape => shape.Kind).ToHashSet();
+    var present = Symbols.Where(symbol => symbol.Kinds.Any(kinds.Contains)).ToArray();
+    @if (present.Length > 0)
+    {
+        <div class="parking-symbol-legend" aria-label="Chú thích sơ đồ">
+            @foreach (var symbol in present)
+            {
+                <span><i class="@symbol.Style" aria-hidden="true">@symbol.Glyph</i>@symbol.Label</span>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public ParkingDrawing? Drawing { get; set; }
+    [Parameter] public bool ShowStatuses { get; set; } = true;
+
+    private static readonly (string[] Kinds, string Label, string Style, string Glyph)[] Symbols =
+    [
+        (["ENTRANCE"], "Lối vào", "entry", "➜"),
+        (["EXIT"], "Lối ra", "exit", "➜"),
+        (["GATE", "BARRIER"], "Cổng / barie", "gate", "⚑"),
+        (["DIVIDER"], "Vạch phân cách", "divider", "⊤"),
+        (["WALL", "WALL_SQUARE", "WALL_CIRCLE", "PILLAR"], "Tường / vật cản", "hatch", ""),
+        (["NO_PARKING"], "Vùng cấm đỗ", "hatch no-parking", ""),
+        (["LANE", "DASHED_LINE", "TRAFFIC_ARROW", "ROUNDABOUT"], "Lưu thông", "divider", "↔"),
+        (["CROSSWALK", "SIDEWALK"], "Lối đi bộ", "crosswalk", ""),
+        (["GREEN_ISLAND", "TREE"], "Cây xanh", "green", "●")
+    ];
+}

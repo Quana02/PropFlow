@@ -13,7 +13,7 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./js/resident-clock.js?v=20261113-1");
+        var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./js/resident-clock.js?v=20261201-notices");
         if (disposed) { await imported.DisposeAsync(); return; }
         module = imported;
         var attached = await imported.InvokeAsync<IJSObjectReference>("attach", element);

@@ -2,10 +2,11 @@ using PropFlow.Modules.PropertyAssets.Contracts;
 
 namespace PropFlow.Modules.PropertyAssets.Domain.Parking;
 
-public sealed class ParkingFailure(int status, string code, string message) : Exception(message)
+public sealed class ParkingFailure(int status, string code, string message, Guid[]? shapeIds = null) : Exception(message)
 {
     public int Status { get; } = status;
     public string Code { get; } = code;
+    public Guid[]? ShapeIds { get; } = shapeIds;
 }
 
 public static class ParkingDrawingRules
@@ -98,7 +99,9 @@ public static class ParkingDrawingRules
     // Recognition and publishing share the same geometry rule; manual drafts may remain unfinished.
     public static ParkingDrawing ValidateSpaceSeparation(ParkingDrawing drawing)
     {
-        foreach(var pair in SpaceOverlaps(drawing))Fail($"Ô đỗ {pair.First.Label} và {pair.Second.Label} đang chồng lên nhau.");
+        foreach (var pair in SpaceOverlaps(drawing))
+            throw new ParkingFailure(400, "parking_drawing_invalid", $"Ô đỗ {pair.First.Label} và {pair.Second.Label} đang chồng lên nhau.",
+                [pair.First.Id, pair.Second.Id]);
         return drawing;
     }
     public static IEnumerable<(ParkingShape First,ParkingShape Second)> SpaceOverlaps(ParkingDrawing drawing)

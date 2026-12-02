@@ -12,6 +12,7 @@ public interface IParkingStore
     Task CreateAsync(ParkingArea area,ParkingAction action,CancellationToken ct);
     Task<ParkingAreaView> ChangeAsync(Guid id,Guid expectedVersion,Action<ParkingArea> change,ParkingAction action,
         ParkingSource? source,bool revision,CancellationToken ct);
+    Task ArchiveDraftAsync(Guid id, Guid expectedVersion, ParkingAction action, CancellationToken ct);
     Task<ParkingSource?> SourceAsync(Guid area,Guid id,CancellationToken ct);
     Task<ParkingActionView[]> HistoryAsync(Guid area,int page,CancellationToken ct);
 }
@@ -61,6 +62,23 @@ public sealed class ParkingWorkspace(IParkingStore store,IParkingPlanRecognition
         return store.ChangeAsync(areaId, input.ExpectedVersion,
             area => area.UpdateSpaceListing(spaceId, input.PriceVnd, input.ListingStatus, actor, now),
             new(areaId, "SPACE_LISTING_UPDATED", actor, now, spaceId), null, false, ct);
+    }
+    public Task<ParkingAreaView> UpdatePricesAsync(Guid id, UpdateParkingAreaPrices input, Guid actor, CancellationToken ct)
+    {
+        if (input.PriceVnd is not { } price)
+            throw new ParkingFailure(400, "parking_price_invalid", "Nhập giá VND để áp dụng cho tất cả ô đỗ.");
+
+        var now = clock.GetUtcNow();
+        return store.ChangeAsync(id, input.ExpectedVersion, area => area.UpdatePublishedPrices(price, actor, now),
+            new(id, "AREA_PRICES_UPDATED", actor, now), null, false, ct);
+    }
+
+    public Task ArchiveDraftAsync(Guid id, Guid expectedVersion, Guid actor, CancellationToken ct)
+    {
+        if (expectedVersion == Guid.Empty)
+            throw new ParkingFailure(400, "parking_version_required", "Tải lại bãi đỗ trước khi xóa bản nháp.");
+
+        return store.ArchiveDraftAsync(id, expectedVersion, new(id, "DRAFT_ARCHIVED", actor, clock.GetUtcNow()), ct);
     }
     public async Task<ParkingImportResult> ImportAsync(Guid id,Guid version,Stream stream,string name,string mime,int page,Guid actor,CancellationToken ct)
     {

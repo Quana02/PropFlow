@@ -1,5 +1,5 @@
 .resident-parking { display: grid; gap: 1rem; }
-.resident-parking-header, .resident-parking-controls, .resident-parking-areas, .resident-parking-tools {
+.resident-parking-header, .resident-parking-controls, .resident-parking-areas {
     display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center;
 }
 .resident-parking-header, .resident-parking-controls { justify-content: space-between; }
@@ -15,7 +15,6 @@
 .resident-parking-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem); gap: 1rem; align-items: start; }
 .resident-parking-map, .resident-parking-info, .parking-feedback { padding: 1rem; min-width: 0; border-radius: 1rem; }
 .resident-parking-controls { margin: .75rem 0; }
-.resident-parking-tools { gap: .4rem; }
 .resident-parking-info p, .resident-parking-info dt { color: var(--resident-muted); }
 .resident-space-label { display: block; margin-top: .65rem; font-size: 1.15rem; }
 .resident-parking-info dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; margin: .65rem 0 0; }

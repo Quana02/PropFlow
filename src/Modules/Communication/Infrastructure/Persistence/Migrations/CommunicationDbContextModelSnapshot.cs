@@ -317,7 +317,7 @@ namespace PropFlow.Modules.Communication.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ManagerUserId")
                         .IsUnique()
-                        .HasFilter("\"Status\" IN ('CONNECTING','CONNECTED')");
+                        .HasFilter("\"Status\" IN ('RINGING','CONNECTING','CONNECTED')");
 
                     b.HasIndex("ResidentUserId")
                         .IsUnique()
@@ -330,7 +330,7 @@ namespace PropFlow.Modules.Communication.Infrastructure.Persistence.Migrations
 
                     b.ToTable("emergency_calls", "communication", t =>
                         {
-                            t.HasCheckConstraint("ck_emergency_call_state", "\"Status\" IN ('WAITING','CONNECTING','CONNECTED','ENDED') AND ((\"Status\" = 'ENDED') = (\"EndedAt\" IS NOT NULL)) AND (\"Status\" NOT IN ('CONNECTING','CONNECTED') OR (\"ManagerUserId\" IS NOT NULL AND \"ManagerConnectionId\" IS NOT NULL)) AND \"Revision\" > 0");
+                            t.HasCheckConstraint("ck_emergency_call_state", "\"Status\" IN ('WAITING','RINGING','CONNECTING','CONNECTED','ENDED') AND ((\"Status\" = 'ENDED') = (\"EndedAt\" IS NOT NULL)) AND (\"Status\" NOT IN ('RINGING','CONNECTING','CONNECTED') OR (\"ManagerUserId\" IS NOT NULL AND \"ManagerConnectionId\" IS NOT NULL)) AND \"Revision\" > 0");
                         });
                 });
 

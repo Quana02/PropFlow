@@ -22,7 +22,8 @@ public sealed class ParkingSpaceConfiguration:IEntityTypeConfiguration<ParkingSp
         b.ToTable("parking_spaces", table =>
         {
             table.HasCheckConstraint("ck_parking_space_status", "status IN ('AVAILABLE','IN_USE','MAINTENANCE')");
-            table.HasCheckConstraint("ck_parking_space_listing_status", "listing_status IN ('AVAILABLE','PROCESSING','SOLD')");
+            table.HasCheckConstraint("ck_parking_space_listing_status", "listing_status IN ('AVAILABLE','PROCESSING','RESERVED','SOLD')");
+            table.HasCheckConstraint("ck_parking_space_for_sale", "NOT is_for_sale OR (price_vnd IS NOT NULL AND price_vnd > 0)");
             table.HasCheckConstraint("ck_parking_space_price", "price_vnd IS NULL OR price_vnd >= 0");
         });
         b.Property(x => x.PriceVnd).HasPrecision(18, 0);

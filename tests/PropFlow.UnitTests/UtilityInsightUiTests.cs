@@ -42,11 +42,12 @@ public sealed class UtilityInsightUiTests
         });
     }
     [Theory]
-    [InlineData("MANAGER", true)]
-    [InlineData("ACCOUNTANT", false)]
-    public async Task Review_actions_are_only_visible_to_manager_and_post_real_result(string role, bool canReview)
+    [InlineData("MANAGER", true, true)]
+    [InlineData("MANAGER", false, true)]
+    [InlineData("ACCOUNTANT", true, false)]
+    public async Task Review_panel_is_above_charts_and_respects_role_and_finalization(string role, bool isFinal, bool showActions)
     {
-        var sample = Sample(); using var handler = new Responses(sample);
+        var sample = Sample() with { IsFinal = isFinal }; using var handler = new Responses(sample);
         using var http = new HttpClient(handler) { BaseAddress = new("https://utilities.test/") };
         var publicApi = new ApiClient(http, NullLogger<ApiClient>.Instance); var session = new AuthSession(publicApi);
         session.Accept(new("test-token", DateTimeOffset.UtcNow.AddMinutes(10), new AccountResponse(Guid.NewGuid(), "tester", "Tester", null, null, "ACTIVE", true, role, [])));
@@ -62,10 +63,28 @@ public sealed class UtilityInsightUiTests
             var method = typeof(UtilityInsightsManagement).GetMethod("Select", BindingFlags.NonPublic | BindingFlags.Instance)!;
             method.Invoke(page, [sample]); Refresh(page);
             var html = WebUtility.HtmlDecode(root.ToHtmlString());
-            Assert.Equal(canReview, html.Contains("Xác nhận và báo cư dân"));
-            if (canReview)
+            var confirmation = new System.Text.RegularExpressions.Regex(@"<button\b(?<attributes>[^>]*)>Xác nhận và báo cư dân</button>");
+            var action = confirmation.Match(html);
+            Assert.Equal(showActions, action.Success);
+            Assert.Contains("Cần kiểm tra", html);
+            var aiButton = html.IndexOf("auto_awesome", StringComparison.Ordinal);
+            var reviewHeading = html.IndexOf("Xét duyệt cảnh báo", StringComparison.Ordinal);
+            Assert.InRange(aiButton, 0, reviewHeading - 1);
+            Assert.InRange(reviewHeading, 0, html.IndexOf("utility-chart", StringComparison.Ordinal) - 1);
+            if (showActions) Assert.Contains("disabled", action.Groups["attributes"].Value);
+            if (showActions && !isFinal)
+            {
+                Assert.Contains("Chờ phát hành hóa đơn dịch vụ", html);
+                Assert.Contains("Phát hành hóa đơn kỳ 11/2026", html);
+                Assert.DoesNotContain("Ghi chú kiểm tra (bắt buộc)", html);
+            }
+            if (showActions && isFinal)
             {
                 typeof(UtilityInsightsManagement).GetField("note", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(page, "Đã đối chiếu công tơ.");
+                Refresh(page);
+                var ready = confirmation.Match(WebUtility.HtmlDecode(root.ToHtmlString()));
+                Assert.True(ready.Success);
+                Assert.DoesNotContain("disabled", ready.Groups["attributes"].Value);
                 await (Task)typeof(UtilityInsightsManagement).GetMethod("Review", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, ["CONFIRMED"])!;
                 Refresh(page); Assert.Equal(1, handler.Reviews); Assert.DoesNotContain("Xác nhận và báo cư dân", WebUtility.HtmlDecode(root.ToHtmlString()));
             }

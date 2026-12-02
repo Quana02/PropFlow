@@ -33,11 +33,13 @@ public partial class ParkingWorkspace
     private string shapeLabel="",shapeKind="SPACE";private double shapeX,shapeY,shapeWidth,shapeHeight,shapeRotation;
     private bool editing,busy,loading,dirty,disposed,confirmPublish,compareOriginal,confirmCandidates,shapeReviewed,confirmClear;private string busyLabel="Đang tải…";
     private bool recognitionBusy,recognitionSucceeded;
-    private bool confirmRemovePublished;
+    private bool confirmRemovePublished, confirmArchiveDraft, confirmBulkPrice;
+    private ElementReference bulkPriceInput, listingPriceInput;
+    private string bulkPrice = "";
+    private string? bulkPriceError;
     private ParkingDrawing? recognitionReviewDrawing;
     private bool reviewingUnsavedRecognition;
     private string listingPrice = "";
-    private string listingStatus = ParkingListingStatus.Available;
     private string? recognitionNotice;
     private double scaleLength;private string scaleUnit="";
     private int pdfPage=1,historyPage=1;
@@ -73,9 +75,6 @@ public partial class ParkingWorkspace
         return options;
     }
     private static readonly PropFlowSelectOption[] StateOptions=[new("AVAILABLE","Trống"),new("IN_USE","Đang sử dụng"),new("MAINTENANCE","Bảo trì")];
-    private static readonly PropFlowSelectOption[] ListingOptions =
-        [.. new[] { ParkingListingStatus.Available, ParkingListingStatus.Processing, ParkingListingStatus.Sold }
-            .Select(status => new PropFlowSelectOption(status, ParkingListingPresentation.Label(status)))];
     private static readonly PropFlowSelectOption[] ScaleUnits=[new("","Chọn đơn vị trên bản gốc"),new("mm","Milimét (mm)"),new("cm","Centimét (cm)"),new("m","Mét (m)")];
     private static readonly PropFlowSelectOption[] ObjectKinds=ToolOptions.Where(x=>x.Key is not ("select" or "region" or "pan")).Select(x=>new PropFlowSelectOption(x.Key,x.Value)).ToArray();
     private string ToolHint=>tool switch{"region"=>"Kéo khung để chọn nhóm hình. Ctrl+C/V để sao chép/dán, Ctrl+D nhân bản, Delete xóa; Esc bỏ chọn.","LINE"=>"Kéo từ điểm đầu đến điểm cuối. Chọn đường để kéo lại hai đầu.","CURVE"=>"Kéo để tạo đường cong. Chọn đường rồi kéo điểm giữa để chỉnh độ cong.","DIVIDER"=>"Kéo tạo chữ T. Chọn lại: kéo điểm ở đuôi để tăng chiều dài; kéo tay nắm phía trên để xoay 360°.",_=>"Shift + nhấp để chọn nhiều hình; kéo một hình đã chọn để di chuyển cả nhóm. Ctrl + lăn chuột để zoom; chuột giữa để kéo khung nhìn."};
@@ -192,8 +191,7 @@ public partial class ParkingWorkspace
         shapeKind=selectedShape.Kind;shapeLabel=selectedShape.Label;shapeX=selectedShape.X*factor;shapeY=selectedShape.Y*factor;shapeWidth=selectedShape.Width*factor;shapeHeight=selectedShape.Height*factor;shapeRotation=selectedShape.Rotation;shapeReviewed=!selectedShape.NeedsReview;
         var space = SelectedSpace;
         selectedState=space?.Status??"AVAILABLE";stateNote="";
-        listingPrice = space?.PriceVnd?.ToString("0", CultureInfo.InvariantCulture) ?? "";
-        listingStatus = space?.ListingStatus ?? ParkingListingStatus.Available;
+        listingPrice = space?.PriceVnd is { } price ? PropFlowMoneyText.Format(price) : "";
     }
     private double MetresPerPoint=>working.Scale is {Confirmed:true,Length:>0} s?s.Length*(s.Unit switch{"mm"=>.001,"cm"=>.01,_=>1})/Math.Sqrt(Math.Pow(s.End.X-s.Start.X,2)+Math.Pow(s.End.Y-s.Start.Y,2)):double.NaN;
     private bool HasPhysicalScale=>double.IsFinite(MetresPerPoint)&&MetresPerPoint>0;
@@ -224,22 +222,44 @@ public partial class ParkingWorkspace
         var selectedId=selectedShape?.Id;area=result.Data!;working=area.Draft;dirty=false;reviewingUnsavedRecognition=false;SelectShape(selectedId);return true;
     }
     private Task Save()=>Run(async()=>{if(await SaveCore()){message="Đã lưu bản nháp. Sơ đồ quản lý chưa thay đổi.";await LoadAreas();}});
+    private int UnreviewedSpaceCount => working.Shapes.Count(shape => shape.Kind == "SPACE" && shape.NeedsReview);
+    private bool PublishBlocked => UnreviewedSpaceCount > 0 || error is not null;
+    private Guid[] publishIssueIds = [];
+
     private void RequestPublish()
     {
-        if (reviewingUnsavedRecognition)
+        error = null;
+        message = null;
+        publishIssueIds = [];
+        confirmPublish = true;
+    }
+    private void CancelPublish()
+    {
+        confirmPublish = false;
+        if (UnreviewedSpaceCount > 0) inspectorOpen = true;
+    }
+
+    private Task SelectPublishIssue()
+    {
+        CancelPublish();
+        return CanvasAction("select-ids", publishIssueIds);
+    }
+
+    private Task Publish() => PublishBlocked ? Task.CompletedTask : Run(async () =>
+    {
+        if (!await SaveCore()) return;
+        var result = await Api.PublishAsync(area!.Id, area.Version, lifetime.Token);
+        if (!Accept(result))
         {
-            error = "Chỉnh các ô cần đối chiếu và lưu nháp trước khi xuất bản bản AI này.";
+            if (result.ValidationErrors?.TryGetValue("shapeIds", out var ids) == true)
+                publishIssueIds = working.Shapes.Where(shape => ids.Contains(shape.Id.ToString("D")))
+                    .Select(shape => shape.Id).ToArray();
             return;
         }
-        confirmPublish=true;
-    }
-    private void CancelPublish()=>confirmPublish=false;
-    private Task Publish()=>Run(async()=>
-    {
-        if(!await SaveCore())return;
-        var result=await Api.PublishAsync(area!.Id,area.Version,lifetime.Token);
-        if(!Accept(result))return;UseArea(result.Data!);confirmPublish=false;Navigation.NavigateTo(ManagementUrl);
-    },"Đang kiểm tra và xuất bản sơ đồ…");
+        UseArea(result.Data!);
+        confirmPublish = false;
+        Navigation.NavigateTo(ManagementUrl);
+    }, "Đang kiểm tra và xuất bản sơ đồ…");
     private Task RemovePublishedDrawing() => Run(async () =>
     {
         if (area?.Published is null) return;
@@ -256,6 +276,61 @@ public partial class ParkingWorkspace
         await LoadAreas();
         await LoadHistory();
     }, "Đang xóa sơ đồ đã xuất bản…");
+    private Task ArchiveDraft() => Run(async () =>
+    {
+        if (area is not { Published: null } draft) return;
+
+        message = null;
+        var result = await Api.ArchiveDraftAsync(draft.Id, draft.Version, lifetime.Token);
+        confirmArchiveDraft = false;
+        if (!Accept(result)) return;
+
+        area = null;
+        selectedShape = null;
+        history = [];
+        areas = areas.Where(item => item.Id != draft.Id).ToArray();
+        message = $"Đã xóa bản nháp {draft.Name} khỏi danh sách bãi đỗ.";
+        if (SelectedAreaId == draft.Id)
+            Navigation.NavigateTo("/operations/parking", replace: true);
+        await LoadAreas();
+    }, "Đang xóa bản nháp…");
+
+    private void OpenBulkPrice()
+    {
+        bulkPrice = "";
+        bulkPriceError = null;
+        confirmBulkPrice = true;
+    }
+
+    private Task SaveBulkPrice() => Run(async () =>
+    {
+        if (area is not { Published: not null } current || current.Spaces.Length == 0) return;
+
+        message = null;
+        bulkPriceError = null;
+        if (!TryReadPrice(bulkPrice, out var price))
+        {
+            bulkPriceError = "Nhập giá VND bằng số nguyên không âm và tối đa 18 chữ số.";
+            return;
+        }
+
+        var result = await Api.UpdatePricesAsync(current.Id, new(current.Version, price), lifetime.Token);
+        confirmBulkPrice = false;
+        if (!Accept(result)) return;
+
+        var selectedId = selectedShape?.Id;
+        area = result.Data!;
+        SelectShape(selectedId);
+        message = $"Đã đặt giá {ParkingListingPresentation.Price(price)} cho {area.Spaces.Count(CanChangePrice)} ô đỗ của {area.Name}.";
+        historyPage = 1;
+        await LoadHistory();
+    }, "Đang đặt giá hàng loạt…");
+
+    private static bool TryReadPrice(string value, out decimal amount) =>
+        decimal.TryParse(PropFlowMoneyText.Normalize(value), NumberStyles.None, CultureInfo.InvariantCulture, out amount) &&
+        amount <= 999_999_999_999_999_999m;
+    private static bool CanChangePrice(ParkingSpaceView space) =>
+        space.ListingStatus is not (ParkingListingStatus.Reserved or ParkingListingStatus.Sold);
     private Task SaveState()=>Run(async()=>
     {
         if(area is null||selectedShape is null)return;var id=selectedShape.Id;
@@ -270,8 +345,7 @@ public partial class ParkingWorkspace
         decimal? price = null;
         if (!string.IsNullOrWhiteSpace(listingPrice))
         {
-            if (!decimal.TryParse(listingPrice.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var amount) ||
-                amount > 999_999_999_999_999_999m)
+            if (!TryReadPrice(listingPrice, out var amount))
             {
                 error = "Nhập giá ô đỗ bằng số nguyên VND không âm và tối đa 18 chữ số.";
                 return;
@@ -279,14 +353,26 @@ public partial class ParkingWorkspace
             price = amount;
         }
 
-        var result = await Api.UpdateListingAsync(area.Id, space.Id, new(area.Version, price, listingStatus), lifetime.Token);
+        var result = await Api.UpdateListingAsync(area.Id, space.Id, new(area.Version, price, space.ListingStatus), lifetime.Token);
         if (!Accept(result)) return;
         area = result.Data!;
         SelectShape(space.Id);
-        message = "Đã lưu giá và trạng thái hiển thị của ô đỗ.";
+        message = "Đã lưu giá niêm yết của ô đỗ.";
         historyPage = 1;
         await LoadHistory();
     }, "Đang lưu thông tin ô đỗ…");
+
+    private Task SetSpaceSale(ParkingSpaceView space, bool open) => Run(async () =>
+    {
+        if (area is not { } current) return;
+        var result = await Api.ConfigureSaleAsync(current.Id, space.Id, new(current.Version, open), lifetime.Token);
+        if (!Accept(result)) return;
+        var refreshed = await Api.GetAsync(current.Id, lifetime.Token);
+        if (!Accept(refreshed)) return;
+        area = refreshed.Data!;
+        SelectShape(space.Id);
+        message = open ? "Đã mở bán ô đỗ." : "Đã ngừng mở bán ô đỗ.";
+    }, "Đang cập nhật mở bán…");
     private void ChooseFile(InputFileChangeEventArgs args){pendingFile=args.File;pdfPage=1;message=null;}
     private Task Import()=>Guard(()=>Run(async()=>
     {
@@ -303,7 +389,7 @@ public partial class ParkingWorkspace
         if(sourceUrl is not null&&sourceModule is not null){await sourceModule.InvokeVoidAsync("releaseUrl",sourceUrl);sourceUrl=null;}
         if(area?.DraftSource is not {} source)return;
         var result=await Api.SourceAsync(area.Id,source.Id,lifetime.Token);if(!Accept(result))return;
-            sourceModule??=await JS.InvokeAsync<IJSObjectReference>("import","./js/parking-editor.js?v=20261127-notes");
+            sourceModule??=await JS.InvokeAsync<IJSObjectReference>("import","./js/parking-editor.js?v=20261201-parking-purchase");
         if(!disposed)sourceUrl=await sourceModule.InvokeAsync<string>("sourceUrl",result.Data!.Bytes,source.ContentType);
     }
     private Task RecognizeAgain()=>Guard(()=>Run(async()=>
@@ -318,7 +404,7 @@ public partial class ParkingWorkspace
     }
     private async Task PreviousHistory(){if(historyPage>1){historyPage--;await LoadHistory();}}
     private async Task NextHistory(){historyPage++;await LoadHistory();}
-    private static string ActionText(string action)=>action switch{"CREATED"=>"Tạo bãi đỗ","DRAFT_SAVED"=>"Lưu bản nháp","PUBLISHED"=>"Xuất bản sơ đồ","PUBLISHED_DRAWING_REMOVED"=>"Xóa sơ đồ đã xuất bản","SPACE_LISTING_UPDATED"=>"Cập nhật giá và trạng thái hiển thị của ô đỗ","SOURCE_IMPORTED"=>"Tải lên bản gốc","AI_DRAFT_IMPORTED"=>"AI dựng bản nháp","SOURCE_DIGITIZED"=>"Số hóa sơ đồ gốc","SPACE_AVAILABLE"=>"Chuyển ô về trống","SPACE_IN_USE"=>"Đánh dấu ô đang sử dụng","SPACE_MAINTENANCE"=>"Đánh dấu ô bảo trì",_=>"Cập nhật bãi đỗ"};
+    private static string ActionText(string action)=>action switch{"CREATED"=>"Tạo bãi đỗ","DRAFT_SAVED"=>"Lưu bản nháp","PUBLISHED"=>"Xuất bản sơ đồ","PUBLISHED_DRAWING_REMOVED"=>"Xóa sơ đồ đã xuất bản","SPACE_LISTING_UPDATED"=>"Cập nhật giá và trạng thái hiển thị của ô đỗ","AREA_PRICES_UPDATED"=>"Đặt giá cho tất cả ô đỗ","DRAFT_ARCHIVED"=>"Xóa bản nháp","SOURCE_IMPORTED"=>"Tải lên bản gốc","AI_DRAFT_IMPORTED"=>"AI dựng bản nháp","SOURCE_DIGITIZED"=>"Số hóa sơ đồ gốc","SPACE_AVAILABLE"=>"Chuyển ô về trống","SPACE_IN_USE"=>"Đánh dấu ô đang sử dụng","SPACE_MAINTENANCE"=>"Đánh dấu ô bảo trì",_=>"Cập nhật bãi đỗ"};
     private string FormatTime(DateTimeOffset at)=>buildingZone is null?at.UtcDateTime.ToString("dd/MM/yyyy HH:mm")+" UTC":TimeZoneInfo.ConvertTime(at,buildingZone).ToString("dd/MM/yyyy HH:mm");
     public async ValueTask DisposeAsync()
     {

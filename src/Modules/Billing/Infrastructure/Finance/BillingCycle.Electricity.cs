@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PropFlow.Modules.Billing.Application.Finance;
+using PropFlow.Modules.Billing.Contracts;
 using PropFlow.Modules.Billing.Domain.ElectricityUsages;
 using PropFlow.Modules.Billing.Domain.Invoices;
 
@@ -42,9 +44,17 @@ public sealed partial class BillingCycle
             await later.AnyAsync(x => x.CurrentWaterReading != null, ct))
             throw new InvalidOperationException("Không thể đổi chỉ số nước vì đã ghi chỉ số nước của kỳ sau.");
 
+        var previousValues = (usage.Kwh, usage.WaterM3, usage.CurrentElectricityReading, usage.CurrentWaterReading,
+            usage.PreviousElectricityReading, usage.PreviousWaterReading);
         usage.RecordReadings(await PreviousElectricityAsync(previous, ct), input.CurrentElectricityReading,
             await PreviousWaterAsync(previous, ct), input.CurrentWaterReading, actor, now);
         if (row is null) db.ElectricityUsages.Add(usage);
+        if (previousValues != (usage.Kwh, usage.WaterM3, usage.CurrentElectricityReading, usage.CurrentWaterReading,
+            usage.PreviousElectricityReading, usage.PreviousWaterReading))
+        {
+            var payload = JsonSerializer.Serialize(new UtilityReadingSaved(apartmentId, input.UsageMonth));
+            db.UtilityReadingEvents.Add(new(nameof(UtilityReadingSaved), usage.Id, payload, now));
+        }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
     }
