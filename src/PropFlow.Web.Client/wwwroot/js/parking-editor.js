@@ -10,7 +10,7 @@ export function sourceUrl(bytes, mime) { return URL.createObjectURL(new Blob([by
 export function releaseUrl(url) { if (url?.startsWith('blob:')) URL.revokeObjectURL(url); }
 
 const operationalStatusLabels = { AVAILABLE: 'Trống', IN_USE: 'Đang sử dụng', MAINTENANCE: 'Bảo trì' };
-const listingStatusLabels = { AVAILABLE: 'Trống', PROCESSING: 'Đang xử lý', RESERVED: 'Đang giữ chỗ', SOLD: 'Đã mua' };
+const listingStatusLabels = { AVAILABLE: 'Chưa đăng bán', ON_SALE: 'Đang đăng bán', PROCESSING: 'Đang giữ chỗ', RESERVED: 'Đang giữ chỗ', SOLD: 'Đã mua' };
 
 export function create(root, dotnet, initial, initialSpaces, editing, showListings = false, blockSoldSpaces = false) {
   const indexSpaces = (spaces) => new Map((spaces || []).map(space => [space.id, space]));
@@ -107,7 +107,7 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
     if (editable) return shape.kind !== 'TRACE';
     if (shape.kind !== 'SPACE') return false;
     const details = spaceDetails.get(shape.id);
-    return !blockSoldSpaces || (!!details && details.listingStatus !== 'SOLD');
+    return !blockSoldSpaces || (!!details && (details.listingStatus !== 'SOLD' || !!details.purchase));
   }
   function selectMany(ids) { const visible = new Set(drawing.shapes.filter(selectable).map(s => s.id)); selection = new Set(ids.filter(id => visible.has(id))); selected = selection.size === 1 ? [...selection][0] : null; render(); notifySelection(); }
   function commit(previous) { if(drawing.recognitionReview)drawing.recognitionReview.stale=true;undo.push(previous); while (undo.length > 1 && (undo.length > 30 || undo.reduce((sum, x) => sum + JSON.stringify(x).length, 0) > 8000000)) undo.shift(); redo.length = 0; tool = 'select'; if (selected) selection = new Set([selected]); render(); notify('OnParkingChanged', drawing, selected); notifySelection(); }
@@ -153,8 +153,11 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
       if (shape.kind === 'TRACE') continue; // Legacy contour data is never the editable object diagram.
       const details = spaceDetails.get(shape.id);
       const state = details?.status || 'AVAILABLE';
-      const listing = showListings && !editable && shape.kind === 'SPACE' ? details?.listingStatus || 'AVAILABLE' : null;
-      const group = element('g', { 'data-id': shape.id, class: `parking-shape kind-${shape.kind.toLowerCase()} state-${state.toLowerCase()}${listing ? ' listing-' + listing.toLowerCase() : ''}${shape.needsReview ? ' needs-review' : ''}${sourceIssues.has(shape.id)?' has-source-issue':''}${selection.has(shape.id) ? ' is-selected' : ''}` });
+      const onSale = details?.isForSale && details.priceVnd > 0 &&
+        state === 'AVAILABLE' && details.listingStatus === 'AVAILABLE';
+      const listing = showListings && !editable && shape.kind === 'SPACE'
+        ? (onSale ? 'ON_SALE' : details?.listingStatus || 'AVAILABLE') : null;
+      const group = element('g', { 'data-id': shape.id, class: `parking-shape kind-${shape.kind.toLowerCase()} state-${state.toLowerCase()}${listing ? ' listing-' + listing.toLowerCase().replace('_', '-') : ''}${shape.needsReview ? ' needs-review' : ''}${sourceIssues.has(shape.id)?' has-source-issue':''}${selection.has(shape.id) ? ' is-selected' : ''}` });
       if (pathKinds.has(shape.kind)) group.append(element('path', { class: 'parking-hit', fill: 'none', stroke: 'transparent', 'stroke-width': 14, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'stroke' }));
       group.append(element(pathKinds.has(shape.kind) ? 'path' : ellipseKinds.has(shape.kind) ? 'ellipse' : shape.outline?.length === 4 ? 'polygon' : 'rect', { class: 'parking-body', 'fill-rule': 'evenodd' }));
       const fontSize = Math.max(9, Math.min(drawing.width / 70, shape.height * .55, shape.width / Math.max(1, labelText(shape).length) * 1.3));

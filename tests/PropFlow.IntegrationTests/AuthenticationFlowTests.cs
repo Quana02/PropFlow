@@ -309,6 +309,42 @@ public sealed partial class AuthenticationFlowTests(AuthDatabaseFixture database
     }
 
     [Fact]
+    public async Task Contract_signing_otp_requires_and_uses_the_signers_own_verified_email()
+    {
+        const string purpose = "REMOTE_ONLINE_SIGN";
+        var binding = new string('A', 64);
+        var now = database.Factory.Clock.GetUtcNow();
+        var suffix = Guid.NewGuid().ToString("N");
+        var residentEmail = $"signer-{suffix}@example.invalid";
+        var adminEmail = $"creator-{suffix}@example.invalid";
+        var resident = new UserAccount($"signer_{suffix}", "fixture", "Cư dân thử", now, residentEmail, status: AccountStatus.ACTIVE);
+        var admin = new UserAccount($"creator_{suffix}", "fixture", "Chủ đầu tư thử", now, adminEmail, status: AccountStatus.ACTIVE, emailVerified: true);
+        await using var scope = database.Factory.Services.CreateAsyncScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<AuthenticationDbContext>();
+        accounts.UserAccounts.AddRange(resident, admin);
+        await accounts.SaveChangesAsync();
+        var otp = scope.ServiceProvider.GetRequiredService<IPrivilegedActionOtp>();
+        var context = new PrivilegedActionEmailContext("Hợp đồng mua ô đỗ thử");
+
+        var rejected = await Assert.ThrowsAsync<AuthFailure>(() => otp.RequestAsync(resident.Id, purpose, binding, context, default));
+        Assert.Equal("verified_email_required", rejected.Code);
+        Assert.DoesNotContain("Admin", rejected.Message);
+        Assert.False(database.Factory.Mail.Codes.ContainsKey(residentEmail));
+        Assert.False(database.Factory.Mail.Codes.ContainsKey(adminEmail));
+
+        // The Auth store clears tracked entities when starting a serialized action.
+        var signer = await accounts.UserAccounts.SingleAsync(account => account.Id == resident.Id);
+        signer.MarkEmailVerified(now);
+        await accounts.SaveChangesAsync();
+        var challenge = await otp.RequestAsync(resident.Id, purpose, binding, context, default);
+        var owner = await accounts.PrivilegedActionChallenges.AsNoTracking()
+            .Where(item => item.Id == challenge.ChallengeId).Select(item => item.UserId).SingleAsync();
+        Assert.Equal(resident.Id, owner);
+        Assert.True(database.Factory.Mail.Codes.ContainsKey(residentEmail));
+        Assert.False(database.Factory.Mail.Codes.ContainsKey(adminEmail));
+    }
+
+    [Fact]
     public async Task Logout_closes_live_websockets_for_the_current_session_and_preserves_the_other_device()
     {
         await using (var scope = database.Factory.Services.CreateAsyncScope())

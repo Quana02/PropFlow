@@ -31,7 +31,7 @@
         {
             if(firstRender)
             {
-                module=await JS.InvokeAsync<IJSObjectReference>("import","./js/parking-editor.js?v=20261201-parking-purchase");
+                module=await JS.InvokeAsync<IJSObjectReference>("import","./js/parking-editor.js?v=20261203-parking-ownership");
                 if(disposed){await module.DisposeAsync();return;}
                 reference=DotNetObjectReference.Create(this);
                 canvas=await module.InvokeAsync<IJSObjectReference>("create",root,reference,Drawing,Spaces,Editable,ShowListings,BlockSoldSpaces);

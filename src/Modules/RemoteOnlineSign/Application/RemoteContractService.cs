@@ -25,7 +25,7 @@ public sealed record ReassignRemoteResident(Guid ResidentUserId, uint Version);
 public sealed record RejectRemoteContract(string? Reason);
 public sealed record BeginSignature(SignatureMethod Method, byte[]? Image, string? Text, string? Font);
 public sealed record VerifySignature(Guid SessionId, string Code);
-public sealed record RemoteContractSummary(Guid Id, string ContractCode, string ContractName, Guid CreatorId, Guid? ResidentId, string? ResidentName, string? ResidentCode, string Status, string SigningMode, DateTimeOffset? Deadline, DateTimeOffset MetadataUpdatedAt, int Revision, uint Version, bool ResidentSigned);
+public sealed record RemoteContractSummary(Guid Id, string ContractCode, string ContractName, Guid CreatorId, Guid? ResidentId, string? ResidentName, string? ResidentCode, string Status, string SigningMode, DateTimeOffset? Deadline, DateTimeOffset MetadataUpdatedAt, int Revision, uint Version, bool ResidentSigned, bool IsParkingPurchase = false);
 public sealed record RemoteDocumentMetadata(Guid Id, string Sha256, long Size, int PageCount, string PageMetadata, bool IsFinal);
 public sealed record SigningChallenge(Guid SessionId, Guid AuthChallengeId, DateTimeOffset ExpiresAt, DateTimeOffset ResendAfter);
 public sealed record RemoteAuditEvent(Guid Id, Guid? ActorId, string Type, DateTimeOffset OccurredAt, string Metadata);
@@ -41,7 +41,9 @@ public sealed partial class RemoteContractService(
     IAccountAccess accountAccess,
     IInternalAccountDirectory accounts,
     IResidentAccountScope residents, IRemoteContractCodeGenerator codes,
-    IRemoteContractStatusNotifier? statusNotifier = null)
+    IRemoteContractStatusNotifier? statusNotifier = null,
+    IParkingReservationRenewal? parkingRenewal = null,
+    IRemoteContractInvitationCommitter? invitations = null)
 {
     private const string OtpPurpose = "REMOTE_ONLINE_SIGN";
     private const int MaxPdfBytes = 20 * 1024 * 1024;
@@ -60,7 +62,6 @@ public sealed partial class RemoteContractService(
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var contract = await LockAccessibleAsync(actor, true, id, ct);
-        if (contract.ParkingBuyerUserId.HasValue && input.SigningMode != RemoteSigningMode.INVESTOR_AND_RESIDENT) throw ParkingContractLocked();
         if (contract.Version != input.Version) throw new RemoteContractException(409, "signing_mode_concurrency_conflict", "Hợp đồng đã thay đổi. Vui lòng tải lại.");
         if (contract.Status != RemoteContractStatus.DRAFT) throw new RemoteContractException(409, "signing_mode_not_editable", "Chỉ có thể thiết lập chế độ ký khi hợp đồng còn là bản nháp.");
         if (await db.SigningSessions.AnyAsync(x => x.ContractId == id && (x.FinalizedAt != null || (x.ExpiresAt != null && x.ExpiresAt > DateTimeOffset.UtcNow)), ct)) throw new RemoteContractException(409, "signing_mode_not_editable", "Hợp đồng đang có hoặc đã có phiên ký nên không thể đổi chế độ.");
@@ -78,16 +79,24 @@ public sealed partial class RemoteContractService(
     public async Task<RemoteContractSummary> UpdateMetadataAsync(Guid actor, Guid id, UpdateRemoteContractMetadata input, CancellationToken ct)
     {
         var contractName = NormalizeContractName(input.ContractName);
-        if (input.Deadline is { } deadline && deadline <= DateTimeOffset.UtcNow) throw new RemoteContractException(400, "deadline_must_be_future", "Hạn ký phải ở tương lai.");
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var item = await LockAccessibleAsync(actor, true, id, ct);
-        if (item.ParkingBuyerUserId.HasValue && item.Deadline != input.Deadline) throw ParkingContractLocked();
         if (item.Version != input.Version) throw new RemoteContractException(409, "metadata_concurrency_conflict", "Dữ liệu hợp đồng đã thay đổi. Vui lòng tải lại trước khi chỉnh sửa.");
-        if (item.Status is RemoteContractStatus.COMPLETED or RemoteContractStatus.REJECTED or RemoteContractStatus.CANCELLED or RemoteContractStatus.EXPIRED || item.Deadline is { } currentDeadline && currentDeadline <= DateTimeOffset.UtcNow) throw new RemoteContractException(409, "metadata_edit_not_allowed", "Hợp đồng không còn đủ điều kiện chỉnh sửa thông tin.");
+        var now = DateTimeOffset.UtcNow;
+        var isParkingPurchase = item.ParkingBuyerUserId.HasValue;
+        var closed = item.Status is RemoteContractStatus.REJECTED or RemoteContractStatus.CANCELLED or RemoteContractStatus.EXPIRED;
+        if (item.Status == RemoteContractStatus.COMPLETED || (!isParkingPurchase && (closed || item.Deadline <= now)))
+            throw new RemoteContractException(409, "metadata_edit_not_allowed", "Hợp đồng không còn đủ điều kiện chỉnh sửa thông tin.");
+        if (isParkingPurchase && input.Deadline is null)
+            throw new RemoteContractException(400, "parking_deadline_required", "Hợp đồng mua ô đỗ cần có hạn ký.");
+        var normalizedDeadline = input.Deadline?.ToUniversalTime();
+        if (closed && normalizedDeadline != item.Deadline)
+            throw new RemoteContractException(409, "parking_reservation_closed", "Hợp đồng đã đóng. Nếu hợp đồng hết hạn, dùng Cập nhật hạn ký để gia hạn.");
+        if (!closed && normalizedDeadline <= now)
+            throw new RemoteContractException(400, "deadline_must_be_future", "Hạn ký phải ở tương lai.");
         if (await db.SigningSessions.AnyAsync(x => x.ContractId == id && x.Role == SignatureRole.RESIDENT && x.FinalizedAt != null, ct)) throw new RemoteContractException(409, "metadata_edit_not_allowed", "Cư dân đã ký hợp đồng nên không thể chỉnh sửa thông tin.");
         if (await db.SigningSessions.AnyAsync(x => x.ContractId == id && x.FinalizedAt == null && x.ExpiresAt != null && x.ExpiresAt > DateTimeOffset.UtcNow, ct)) throw new RemoteContractException(409, "signing_in_progress", "Hợp đồng đang có phiên ký hoạt động. Vui lòng thử lại sau khi phiên ký kết thúc hoặc hết hạn.");
-        var normalizedDeadline = input.Deadline?.ToUniversalTime();
         if (item.ContractName == contractName && item.Deadline == normalizedDeadline) { await transaction.CommitAsync(ct); return ToSummary(item); }
         var before = new { item.ContractName, item.Deadline };
         var wasSentToResident = item.Status == RemoteContractStatus.PENDING_RESIDENT_SIGNATURE;
@@ -185,20 +194,40 @@ public sealed partial class RemoteContractService(
         var roles = await db.SignatureFields.Where(x => x.ContractId == id).Select(x => x.Role).ToListAsync(ct);
         if (c.SigningMode == RemoteSigningMode.INVESTOR_AND_RESIDENT && !(roles.Contains(SignatureRole.INVESTOR) && roles.Contains(SignatureRole.RESIDENT))) throw new RemoteContractException(400, "both_fields_required", "Cần vị trí ký của hai bên.");
         if (c.SigningMode == RemoteSigningMode.PRE_SIGNED_INVESTOR && (roles.Count != 1 || roles[0] != SignatureRole.RESIDENT)) throw new RemoteContractException(400, "resident_field_required", "PDF ký sẵn cần đúng một vùng ký cư dân.");
-        c.Status = RemoteContractStatus.PENDING_RESIDENT_SIGNATURE; await AuditAsync(id, actor, c.SigningMode == RemoteSigningMode.INVESTOR_AND_RESIDENT ? "CONTRACT_SENT_FOR_RESIDENT_SIGNATURE" : "CONTRACT_SENT_FOR_INVESTOR_SIGNATURE"); await db.SaveChangesAsync(ct);
+        var resident = c.ResidentId.Value;
+        await EnsureEligibleResidentAsync(resident, true, ct);
+        var previous = c.Status;
+        var sentAt = DateTimeOffset.UtcNow;
+        c.Status = RemoteContractStatus.PENDING_RESIDENT_SIGNATURE;
+        c.MetadataUpdatedAt = sentAt;
+        var sent = new ContractEvent { ContractId = id, ActorId = actor, Type = "CONTRACT_SENT_FOR_RESIDENT_SIGNATURE", OccurredAt = sentAt };
+        db.Events.Add(sent);
+        try
+        {
+            if (invitations is null) await db.SaveChangesAsync(ct);
+            else await invitations.SaveAsync(new(sent.Id, id, resident, actor, c.ContractName, sentAt), ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new RemoteContractException(409, "metadata_concurrency_conflict", "Dữ liệu hợp đồng đã thay đổi. Vui lòng tải lại trước khi gửi.");
+        }
+        await NotifyStatusChangedAsync(c, previous, ct);
     }
     public async Task DeleteDraftAsync(Guid actor, Guid id, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockParkingContractCreationAsync(id, ct);
         var contract = await LockAccessibleAsync(actor, true, id, ct);
-        if (contract.ParkingBuyerUserId.HasValue) throw ParkingContractLocked();
         if (contract.Status != RemoteContractStatus.DRAFT) throw new RemoteContractException(409, "contract_not_draft", "Chỉ hợp đồng bản nháp mới có thể xóa.");
         if (await db.SigningSessions.AnyAsync(x => x.ContractId == id && x.FinalizedAt != null, ct)
             || await db.Documents.AnyAsync(x => x.ContractId == id && x.IsFinal, ct))
             throw new RemoteContractException(409, "contract_not_draft", "Hợp đồng đã có chữ ký hoặc tài liệu hoàn tất, không thể xóa.");
         var documentKeys = await db.Documents.Where(x => x.ContractId == id).Select(x => x.StorageKey).ToListAsync(ct);
-        await AuditAsync(id, actor, "CONTRACT_DRAFT_DELETED");
+        if (contract.ParkingBuyerUserId is { } parkingBuyer)
+            await AuditAsync(id, actor, ParkingDraftDeleted, ParkingDraftDeletionMetadata(parkingBuyer));
+        else
+            await AuditAsync(id, actor, "CONTRACT_DRAFT_DELETED");
         db.SigningSessions.RemoveRange(await db.SigningSessions.Where(x => x.ContractId == id).ToListAsync(ct));
         db.SignatureFields.RemoveRange(await db.SignatureFields.Where(x => x.ContractId == id).ToListAsync(ct));
         db.Documents.RemoveRange(await db.Documents.Where(x => x.ContractId == id).ToListAsync(ct));
@@ -509,19 +538,28 @@ public sealed partial class RemoteContractService(
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var contract = await LockAccessibleAsync(actor, true, id, ct);
-        if (contract.ParkingBuyerUserId.HasValue) throw ParkingContractLocked();
         if (contract.Version != input.Version) throw new RemoteContractException(409, "metadata_concurrency_conflict", "Dữ liệu hợp đồng đã thay đổi. Vui lòng tải lại trước khi chỉnh sửa.");
         if (contract.Status != RemoteContractStatus.EXPIRED) throw new RemoteContractException(409, "contract_not_expired", "Chỉ hợp đồng hết hạn mới có thể gia hạn.");
         var previousStatus = await StatusBeforeExpiryAsync(contract, ct);
         var previousDeadline = contract.Deadline;
+        var deadline = input.Deadline.ToUniversalTime();
+        if (contract.ParkingBuyerUserId is { } buyer)
+        {
+            if (parkingRenewal is null || contract.ResidentId != buyer) throw ParkingContractLocked();
+            await EnsureEligibleResidentAsync(buyer, true, ct);
+            await parkingRenewal.RenewAsync(id, actor, buyer, deadline, previousStatus == RemoteContractStatus.PENDING_RESIDENT_SIGNATURE, ct);
+        }
+        if (deadline <= DateTimeOffset.UtcNow) throw new RemoteContractException(400, "deadline_must_be_future", "Hạn ký phải ở tương lai.");
         contract.Status = previousStatus;
-        contract.Deadline = input.Deadline.ToUniversalTime();
+        contract.Deadline = deadline;
         contract.Revision++;
         contract.MetadataUpdatedAt = DateTimeOffset.UtcNow;
         await InvalidateUnfinishedSessionsAsync(id, ct);
         await AuditAsync(id, actor, "CONTRACT_DEADLINE_RENEWED", JsonSerializer.Serialize(new { previousStatus = previousStatus.ToString(), previousDeadline, newDeadline = contract.Deadline }));
         try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
         catch (DbUpdateConcurrencyException) { throw new RemoteContractException(409, "metadata_concurrency_conflict", "Dữ liệu hợp đồng đã thay đổi. Vui lòng tải lại trước khi chỉnh sửa."); }
+        if (contract.ParkingBuyerUserId.HasValue && previousStatus == RemoteContractStatus.PENDING_RESIDENT_SIGNATURE)
+            await NotifyStatusChangedAsync(contract, RemoteContractStatus.EXPIRED, ct);
         return ToSummary(contract);
     }
     public async Task<int> CleanupExpiredSignaturePayloadsAsync(int batchSize, CancellationToken ct)
@@ -587,6 +625,15 @@ public sealed partial class RemoteContractService(
                     return parsed;
             }
             catch (JsonException) { }
+        }
+        // Parking drafts can expire before they have ever been sent to the resident.
+        if (contract.ParkingBuyerUserId.HasValue)
+        {
+            if (await db.Events.AnyAsync(x => x.ContractId == contract.Id && (x.Type == "CONTRACT_SENT_FOR_RESIDENT_SIGNATURE"
+                || x.Type == "CONTRACT_SENT_FOR_INVESTOR_SIGNATURE"), ct))
+                return RemoteContractStatus.PENDING_RESIDENT_SIGNATURE;
+            return string.IsNullOrWhiteSpace(contract.WorkingSha256)
+                ? RemoteContractStatus.DRAFT : RemoteContractStatus.INVESTOR_SIGNED_DRAFT;
         }
         var hasProgress = contract.ResidentId is not null
             || await db.SigningSessions.AnyAsync(x => x.ContractId == contract.Id && x.FinalizedAt != null, ct);
@@ -710,10 +757,10 @@ public sealed partial class RemoteContractService(
             .Where(x => contractIds.Contains(x.ContractId) && x.Role == SignatureRole.RESIDENT && x.FinalizedAt != null)
             .Select(x => x.ContractId).Distinct().ToListAsync(ct)).ToHashSet();
         return contracts.Select(x => residentByUserId.TryGetValue(x.ResidentId ?? Guid.Empty, out var resident)
-            ? new RemoteContractSummary(x.Id, x.ContractCode, x.ContractName, x.CreatorId, x.ResidentId, resident.FullName, resident.ResidentCode, x.Status.ToString(), x.SigningMode.ToString(), x.Deadline, x.MetadataUpdatedAt, x.Revision, x.Version, residentSignedContractIds.Contains(x.Id))
-            : new RemoteContractSummary(x.Id, x.ContractCode, x.ContractName, x.CreatorId, x.ResidentId, null, null, x.Status.ToString(), x.SigningMode.ToString(), x.Deadline, x.MetadataUpdatedAt, x.Revision, x.Version, residentSignedContractIds.Contains(x.Id))).ToArray();
+            ? new RemoteContractSummary(x.Id, x.ContractCode, x.ContractName, x.CreatorId, x.ResidentId, resident.FullName, resident.ResidentCode, x.Status.ToString(), x.SigningMode.ToString(), x.Deadline, x.MetadataUpdatedAt, x.Revision, x.Version, residentSignedContractIds.Contains(x.Id), x.ParkingBuyerUserId.HasValue)
+            : new RemoteContractSummary(x.Id, x.ContractCode, x.ContractName, x.CreatorId, x.ResidentId, null, null, x.Status.ToString(), x.SigningMode.ToString(), x.Deadline, x.MetadataUpdatedAt, x.Revision, x.Version, residentSignedContractIds.Contains(x.Id), x.ParkingBuyerUserId.HasValue)).ToArray();
     }
-    private RemoteContractSummary ToSummary(RemoteContract x) => new(x.Id, x.ContractCode, x.ContractName, x.CreatorId, x.ResidentId, null, null, x.Status.ToString(), x.SigningMode.ToString(), x.Deadline, x.MetadataUpdatedAt, x.Revision, x.Version, false);
+    private RemoteContractSummary ToSummary(RemoteContract x) => new(x.Id, x.ContractCode, x.ContractName, x.CreatorId, x.ResidentId, null, null, x.Status.ToString(), x.SigningMode.ToString(), x.Deadline, x.MetadataUpdatedAt, x.Revision, x.Version, false, x.ParkingBuyerUserId.HasValue);
     private static RemoteDocumentMetadata ToDocument(ContractDocument d) => new(d.Id, d.Sha256, d.Size, d.PageCount, d.PageMetadata, d.IsFinal);
 }
 public sealed class RemoteContractException(int status, string code, string message) : Exception(message) { public int Status { get; } = status; public string Code { get; } = code; }

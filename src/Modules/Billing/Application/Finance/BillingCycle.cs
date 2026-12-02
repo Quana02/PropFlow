@@ -32,6 +32,7 @@ public interface IBillingCycle
     Task SaveRateAsync(ServiceRateInput input, Guid actor, CancellationToken ct);
     Task RunAsync(CancellationToken ct);
     Task NotifyPaymentAsync(Guid invoiceId, CancellationToken ct);
+    Task NotifyInvoiceAsync(Guid invoiceId, CancellationToken ct);
     Task<IReadOnlyList<ResidentInvoice>> InvoicesAsync(Guid? userId, CancellationToken ct);
     Task<FinanceDocument?> InvoiceDocumentAsync(Guid id, Guid? userId, CancellationToken ct);
     Task<FinanceDocument?> ReceiptAsync(Guid paymentId, Guid? userId, CancellationToken ct);
