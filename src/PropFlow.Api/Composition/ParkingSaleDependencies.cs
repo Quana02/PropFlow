@@ -90,6 +90,19 @@ public sealed class ParkingReservationRenewal(RemoteOnlineSignDbContext contract
     }
 }
 
+public sealed class ParkingReservationCancellation(RemoteOnlineSignDbContext contracts, PropertyAssetsDbContext assets,
+    TimeProvider clock) : IParkingReservationCancellation
+{
+    public async Task CancelAsync(Guid purchaseId, Guid admin, Guid buyer, string reason, CancellationToken ct)
+    {
+        var transaction = contracts.Database.CurrentTransaction ?? throw new InvalidOperationException("Thiếu giao dịch hủy hợp đồng.");
+        await assets.Database.UseTransactionAsync(transaction.GetDbTransaction(), ct);
+        try { await ParkingSales.CancelExpiredReservationAsync(assets, purchaseId, admin, buyer, reason, clock.GetUtcNow(), ct); }
+        catch (ParkingFailure failure) { throw new RemoteContractException(failure.Status, failure.Code, failure.Message); }
+        finally { await assets.Database.UseTransactionAsync(null, CancellationToken.None); }
+    }
+}
+
 public sealed class ParkingSaleWorker(IServiceScopeFactory scopes, ILogger<ParkingSaleWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
