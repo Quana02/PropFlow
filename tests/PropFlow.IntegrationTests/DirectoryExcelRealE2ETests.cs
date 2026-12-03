@@ -69,6 +69,7 @@ public sealed class DirectoryExcelRealE2ETests
         var processRecords = new List<object>();
         var checkpoints = new List<object>();
         Dictionary<string,string> protectedBaseline=[];
+        Guid[] baselineNotificationIds=[];
         var apiPort = FreePort(); var webPort = FreePort();
         while (webPort == apiPort) webPort = FreePort();
         var apiUrl = $"https://127.0.0.1:{apiPort}";
@@ -169,6 +170,8 @@ public sealed class DirectoryExcelRealE2ETests
             { await admin.OpenAsync(timeout.Token); await TestDatabaseSafety.CreateAsync(admin,databaseName); created=true; }
             await TestDatabaseSafety.VerifyFixtureAsync(target.ConnectionString,databaseName,TestDatabaseSafety.ProcessOwner,source.ConnectionString);
             await MigrateAndSeed(target.ConnectionString,users,fixturePassword);
+            await using (var notices = Context<CommunicationDbContext>(target.ConnectionString,"communication"))
+                baselineNotificationIds = await notices.Notifications.AsNoTracking().Select(x => x.Id).ToArrayAsync(timeout.Token);
             protectedBaseline=await ProtectedFacts(target.ConnectionString,timeout.Token);
             await File.WriteAllTextAsync(Path.Combine(artifacts,"protected-baseline.json"),JsonSerializer.Serialize(protectedBaseline));
             await using(var oracle=Context<ResidentsDbContext>(target.ConnectionString,"residents"))
@@ -221,10 +224,11 @@ public sealed class DirectoryExcelRealE2ETests
                     await using var auditDb=Context<AdministrationDbContext>(target.ConnectionString,"administration");
                     var audits=await auditDb.AuditLogs.Where(x=>x.EntityType=="ApartmentUnit").ToArrayAsync();
                     Assert.Equal(count,audits.Length);Assert.All(audits,x=>Assert.Equal(users["MANAGER"],x.ActorUserId));
-                    var protectedAfter=await ProtectedFacts(target.ConnectionString,timeout.Token);
+                    var expectedNoticeIds=await VerifiedParkingNotices(target.ConnectionString, users, baselineNotificationIds, timeout.Token);
+                    var protectedAfter=await ProtectedFacts(target.ConnectionString,timeout.Token,expectedNoticeIds);
                     foreach(var entry in protectedBaseline)
                         Assert.True(entry.Value == protectedAfter[entry.Key], $"Protected fixture table changed: {entry.Key}");
-                    checkpoints.Add(new {action,phase=command.GetProperty("phase").GetString(),rows=rows.Length,audits=audits.Length,accountOrRelationshipSideEffects=0,protectedTablesPreserved=protectedAfter.Count,verified=true});
+                    checkpoints.Add(new {action,phase=command.GetProperty("phase").GetString(),rows=rows.Length,audits=audits.Length,accountOrRelationshipSideEffects=0,protectedTablesPreserved=protectedAfter.Count,verifiedParkingSaleNotifications=expectedNoticeIds.Length,verified=true});
                 }
                 else if(action=="api-offline")
                 {
@@ -427,12 +431,43 @@ public sealed class DirectoryExcelRealE2ETests
             for(var i=1;i<=24;i++){var at=now.AddMinutes(-i);var announcement=new PropFlow.Modules.Communication.Domain.Announcements.Announcement($"QA Thông báo {i:D2}","Nội dung tổng hợp",users["MANAGER"],at);announcement.AddAllResidentsAudience(at);announcement.Publish(users["MANAGER"],at,"{}");communication.Announcements.Add(announcement);}await communication.SaveChangesAsync();
         }
     }
-    private static async Task<Dictionary<string,string>> ProtectedFacts(string connection,CancellationToken ct)
+    private static async Task<Guid[]> VerifiedParkingNotices(string connection, Dictionary<string,Guid> users, Guid[] baselineIds, CancellationToken ct)
+    {
+        await using var communication=Context<CommunicationDbContext>(connection,"communication");
+        var added=await communication.Notifications.AsNoTracking().Where(x=>!baselineIds.Contains(x.Id)).ToArrayAsync(ct);
+        if (added.Length==0) return [];
+        Assert.Contains("parking", (Environment.GetEnvironmentVariable("PROPFLOW_FILTER_QA_FEATURES")??"").Split(','));
+        await using var assets=Context<PropertyAssetsDbContext>(connection,"property_assets");
+        var areas=await assets.Set<PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingArea>().AsNoTracking().Include(x=>x.Spaces)
+            .Where(x=>x.Name=="QA Parking real E2E" && assets.Set<PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingAction>()
+                .Any(action=>action.AreaId==x.Id && action.Action=="CREATED" && action.ActorId==users["MANAGER"])).ToArrayAsync(ct);
+        var spaceIds=areas.SelectMany(x=>x.Spaces).Select(x=>x.Id).ToArray();
+        var events=await assets.ResidentEvents.AsNoTracking().Where(x=>x.Name=="ParkingSaleOpened" && spaceIds.Contains(x.SourceId)).ToDictionaryAsync(x=>x.Id,ct);
+        foreach(var notice in added)
+        {
+            Assert.Equal("PARKING_SALE",notice.SourceType);
+            Assert.Equal(users["RESIDENT"],notice.RecipientUserId);
+            Assert.True(notice.SourceEventId.HasValue && events.ContainsKey(notice.SourceEventId.Value),"Unexpected notification event outside owned parking scenario");
+            var source=events[notice.SourceEventId!.Value];
+            Assert.Equal(source.SourceId,notice.SourceId);
+            using var payload=JsonDocument.Parse(source.Payload);
+            var areaId=payload.RootElement.GetProperty("AreaId").GetGuid();
+            Assert.Contains(areas,x=>x.Id==areaId && x.Spaces.Any(s=>s.Id==source.SourceId));
+            Assert.Equal($"/resident/parking?area={areaId}",notice.ActionPath);
+            Assert.Equal(payload.RootElement.GetProperty("Title").GetString(),notice.Title);
+            Assert.Equal(payload.RootElement.GetProperty("Message").GetString(),notice.Message);
+        }
+        return added.Select(x=>x.Id).ToArray();
+    }
+
+    private static async Task<Dictionary<string,string>> ProtectedFacts(string connection,CancellationToken ct,Guid[]? expectedNoticeIds=null)
     {
         await using var db=new NpgsqlConnection(connection);await db.OpenAsync(ct);var result=new Dictionary<string,string>();
         foreach(var table in new[]{"residents.residents","residents.resident_apartments","apartments.apartment_ownerships","billing.invoices","billing.invoice_items","billing.invoice_recipients","billing.invoice_status_history","payments.payments","payments.payment_status_history","communication.finance_emails","communication.notifications","communication.announcements","communication.announcement_versions","communication.announcement_audiences","property_assets.facilities","property_assets.equipment","property_assets.facility_types","property_assets.equipment_types","complaints.complaints","complaints.complaint_followups","maintenance.maintenance_schedules","maintenance.maintenance_tasks","maintenance.maintenance_assignments","service_requests.service_requests","service_requests.service_request_assignments"})
         {
-            await using var query=new NpgsqlCommand($"SELECT count(*)::text || ':' || md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.id)::text,'[]')) FROM {table} t",db);
+            var filter=table=="communication.notifications" && expectedNoticeIds is {Length:>0} ? " WHERE t.id <> ALL(@expected)" : "";
+            await using var query=new NpgsqlCommand($"SELECT count(*)::text || ':' || md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.id)::text,'[]')) FROM {table} t"+filter,db);
+            if(filter.Length>0) query.Parameters.AddWithValue("expected",expectedNoticeIds!);
             result[table]=(string)(await query.ExecuteScalarAsync(ct))!;
         }
         return result;

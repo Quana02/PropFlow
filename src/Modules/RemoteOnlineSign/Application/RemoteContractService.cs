@@ -85,7 +85,8 @@ public sealed partial class RemoteContractService(
         if (item.Version != input.Version) throw new RemoteContractException(409, "metadata_concurrency_conflict", "Dữ liệu hợp đồng đã thay đổi. Vui lòng tải lại trước khi chỉnh sửa.");
         var now = DateTimeOffset.UtcNow;
         var isParkingPurchase = item.ParkingBuyerUserId.HasValue;
-        var closed = item.Status is RemoteContractStatus.REJECTED or RemoteContractStatus.CANCELLED or RemoteContractStatus.EXPIRED;
+        var closed = item.Status is RemoteContractStatus.REJECTED or RemoteContractStatus.CANCELLED or RemoteContractStatus.EXPIRED
+            || isParkingPurchase && item.Deadline <= now;
         if (item.Status == RemoteContractStatus.COMPLETED || (!isParkingPurchase && (closed || item.Deadline <= now)))
             throw new RemoteContractException(409, "metadata_edit_not_allowed", "Hợp đồng không còn đủ điều kiện chỉnh sửa thông tin.");
         if (isParkingPurchase && input.Deadline is null)
