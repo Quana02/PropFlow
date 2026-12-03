@@ -79,7 +79,7 @@ public sealed partial class RemoteContractService(
     }
     public async Task CancelExpiredParkingContractAsync(Guid actor, Guid id, CancelExpiredParkingContract input, CancellationToken ct)
     {
-        var reason = ValidateRejectionReason(input.Reason);
+        var reason = ValidateRejectionReason(input.Reason, 400);
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var contract = await LockAccessibleAsync(actor, true, id, ct);
@@ -111,16 +111,13 @@ public sealed partial class RemoteContractService(
         if (item.Version != input.Version) throw new RemoteContractException(409, "metadata_concurrency_conflict", "Dữ liệu hợp đồng đã thay đổi. Vui lòng tải lại trước khi chỉnh sửa.");
         var now = DateTimeOffset.UtcNow;
         var isParkingPurchase = item.ParkingBuyerUserId.HasValue;
-        var closed = item.Status is RemoteContractStatus.PENDING_RESIDENT_SIGNATURE or RemoteContractStatus.REJECTED or RemoteContractStatus.CANCELLED or RemoteContractStatus.EXPIRED
-            || isParkingPurchase && item.Deadline <= now;
-        if (item.Status == RemoteContractStatus.COMPLETED || (!isParkingPurchase && (closed || item.Deadline <= now)))
+        var closed = item.Status is RemoteContractStatus.PENDING_RESIDENT_SIGNATURE or RemoteContractStatus.REJECTED or RemoteContractStatus.CANCELLED or RemoteContractStatus.EXPIRED;
+        if (item.Status == RemoteContractStatus.COMPLETED || closed || item.Deadline <= now)
             throw new RemoteContractException(409, "metadata_edit_not_allowed", "Hợp đồng không còn đủ điều kiện chỉnh sửa thông tin.");
         if (isParkingPurchase && input.Deadline is null)
             throw new RemoteContractException(400, "parking_deadline_required", "Hợp đồng mua ô đỗ cần có hạn ký.");
         var normalizedDeadline = input.Deadline?.ToUniversalTime();
-        if (closed && normalizedDeadline != item.Deadline)
-            throw new RemoteContractException(409, "parking_reservation_closed", "Hợp đồng đã đóng. Nếu hợp đồng hết hạn, dùng Cập nhật hạn ký để gia hạn.");
-        if (!closed && normalizedDeadline <= now)
+        if (normalizedDeadline <= now)
             throw new RemoteContractException(400, "deadline_must_be_future", "Hạn ký phải ở tương lai.");
         if (await db.SigningSessions.AnyAsync(x => x.ContractId == id && x.Role == SignatureRole.RESIDENT && x.FinalizedAt != null, ct)) throw new RemoteContractException(409, "metadata_edit_not_allowed", "Cư dân đã ký hợp đồng nên không thể chỉnh sửa thông tin.");
         if (await db.SigningSessions.AnyAsync(x => x.ContractId == id && x.FinalizedAt == null && x.ExpiresAt != null && x.ExpiresAt > DateTimeOffset.UtcNow, ct)) throw new RemoteContractException(409, "signing_in_progress", "Hợp đồng đang có phiên ký hoạt động. Vui lòng thử lại sau khi phiên ký kết thúc hoặc hết hạn.");
@@ -298,11 +295,11 @@ public sealed partial class RemoteContractService(
         await transaction.CommitAsync(ct);
         await NotifyStatusChangedAsync(contract, RemoteContractStatus.PENDING_RESIDENT_SIGNATURE, ct);
     }
-    private static string ValidateRejectionReason(string? reason)
+    private static string ValidateRejectionReason(string? reason, int maximumLength = 500)
     {
         var trimmed = reason?.Trim();
         if (string.IsNullOrEmpty(trimmed)) throw new RemoteContractException(400, "reject_reason_required", "Cần nhập lý do từ chối ký.");
-        if (trimmed.Length > 500) throw new RemoteContractException(400, "reject_reason_too_long", "Lý do từ chối tối đa 500 ký tự.");
+        if (trimmed.Length > maximumLength) throw new RemoteContractException(400, "reject_reason_too_long", $"Lý do tối đa {maximumLength} ký tự.");
         return trimmed;
     }
     public async Task<RemoteDocumentMetadata> UploadOriginalAsync(Guid actor, Guid id, Stream input, long length, CancellationToken ct)
