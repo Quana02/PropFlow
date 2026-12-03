@@ -69,6 +69,39 @@ public sealed class KnowledgeDocumentTests
     }
 
     [Fact]
+    public async Task FormattingBelongsToEachRevisionAndPublishedSearchUsesItsPlainText()
+    {
+        const string formatting = """
+            {"version":1,"layout":{"margins":"narrow"},"nodes":[{"tag":"h1","style":{"textAlign":"center"},"children":["Nội quy"]},{"tag":"p","children":["Giữ yên lặng."]}]}
+            """;
+        await using var db = Database();
+        var service = new KnowledgeDocuments(db);
+        var actor = Guid.NewGuid();
+        var id = await service.SaveAsync(null, new("Nội quy", "Không lấy bản chữ do trình duyệt gửi", "RESIDENT", null, formatting), actor, default);
+        var first = (await service.GetAsync(id, true, default))!;
+        Assert.Equal(formatting, first.Revision.EditorState);
+        Assert.Equal("Nội quy\nGiữ yên lặng.", first.Revision.Content);
+        await service.SetPublicationAsync(id, first.Document.Token, true, actor, default);
+        var published = (await service.GetAsync(id, true, default))!;
+        await service.SaveAsync(id, new("Nội quy", "Bản nháp mới", "INTERNAL", published.Document.Token), actor, default);
+
+        Assert.Equal(formatting, (await service.GetAsync(id, false, default))!.Revision.EditorState);
+        Assert.Null((await service.GetAsync(id, true, default))!.Revision.EditorState);
+        Assert.Equal(first.Revision.Content, (await service.FindResidentSourceAsync(id, default))!.Content);
+    }
+
+    [Theory]
+    [InlineData("{\"version\":2,\"nodes\":[]}")]
+    [InlineData("{\"version\":1,\"nodes\":[{\"tag\":\"iframe\",\"children\":[\"nội dung\"]}]}")]
+    [InlineData("{\"version\":1,\"nodes\":[\"\\uD800\"]}")]
+    public void InvalidEditorStateDoesNotCreateARevision(string formatting)
+    {
+        var document = KnowledgeDocument.Create();
+        Assert.Throws<KnowledgeValidationException>(() => document.Save("Nội quy", "Hướng dẫn", "RESIDENT", Guid.NewGuid(), DateTimeOffset.UtcNow, formatting));
+        Assert.Equal(0, document.LatestRevision);
+    }
+
+    [Fact]
     public async Task StaleEditorsCannotOverwriteOrPublishNewerDrafts()
     {
         await using var db = Database(); var service = new KnowledgeDocuments(db); var actor = Guid.NewGuid();

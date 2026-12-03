@@ -63,10 +63,11 @@ public sealed partial class GeminiResidentDraftReviewer(GeminiStructuredClient c
             Thời gian thăm/lưu trú/chuyển đồ vẫn nằm trong mô tả, không phải lịch hẹn nhân viên.
             Các dấu [HO_TEN_DA_CUNG_CAP], [BIEN_SO_DA_CUNG_CAP] là giá trị đã ẩn: coi là đã cung cấp.
             Không hỏi số điện thoại, CCCD, số căn hộ, mật khẩu hay thêm trường ngoài schema.
-            Diễn giải ngày tương đối dựa vào today, không suy đoán ngày chưa nêu, không đặt ngày trong quá khứ.
+            Diễn giải ngày tương đối dựa vào today. Tuần bắt đầu từ thứ Hai; với lịch tương lai, tuần sau là tuần kế tiếp và tuần kia là tuần sau nữa. Kết hợp đầy đủ thứ và tuần khi cả hai được nêu, kể cả qua tháng hoặc năm mới.
+            Nếu cư dân chỉ nêu tuần hoặc ngày còn mơ hồ, trả preferredDate=null. Không chọn ngày thay cư dân và không đặt ngày trong quá khứ.
             preferredDate là yyyy-MM-dd hoặc null; preferredTimeCode là MORNING/AFTERNOON/EVENING/ANYTIME hoặc null.
             Buổi sáng/trước 12h = MORNING; 12h đến trước 18h = AFTERNOON; từ 18h = EVENING.
-            Nếu trích ngày/giờ, dateEvidence/timeEvidence phải là nguyên văn đoạn ngắn có trong description làm căn cứ.
+            Nếu trích ngày/giờ, dateEvidence/timeEvidence phải là nguyên văn đoạn ngắn có trong description làm căn cứ. Với ngày tương đối có cả thứ và tuần, dateEvidence phải giữ cả hai.
             Nếu không có căn cứ, trả null. Không lặp lại tên, biển số hay thông tin cá nhân trong đầu ra.
             """;
         var input = Sanitize(description);

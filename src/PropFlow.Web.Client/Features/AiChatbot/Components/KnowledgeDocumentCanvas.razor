@@ -1,0 +1,141 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@using PropFlow.Web.Client.Shared.Forms
+
+@if (Editable)
+{
+    <fieldset class="document-toolbar" disabled="@(!ready || Disabled)" aria-label="Công cụ soạn thảo">
+        <div class="tool-group" role="group" aria-label="Hoàn tác">
+            @Tool("undo", "undo", "Hoàn tác")
+            @Tool("redo", "redo", "Làm lại")
+        </div>
+        <div class="tool-group" role="group" aria-label="Phông chữ">
+            <PropFlowSelect Options="FontOptions" Placeholder="Phông chữ" AriaLabel="Phông chữ" Disabled="@(!ready || Disabled)" ValueChanged='value => Apply("fontName", value)' />
+            <PropFlowSelect Options="SizeOptions" Placeholder="Cỡ chữ" AriaLabel="Cỡ chữ" Disabled="@(!ready || Disabled)" ValueChanged='value => Apply("fontSize", value)' />
+            @Tool("bold", "format_bold", "Đậm")
+            @Tool("italic", "format_italic", "Nghiêng")
+            @Tool("underline", "format_underlined", "Gạch chân")
+            @Tool("strikeThrough", "strikethrough_s", "Gạch ngang")
+            <label class="tool-color" title="Màu chữ"><span aria-hidden="true" class="material-symbols-outlined">format_color_text</span><input type="color" aria-label="Màu chữ" value="#182538" @onchange='e => Apply("foreColor", e.Value?.ToString())' /></label>
+            <label class="tool-color" title="Tô nền chữ"><span aria-hidden="true" class="material-symbols-outlined">ink_highlighter</span><input type="color" aria-label="Tô nền chữ" value="#fff096" @onchange='e => Apply("hiliteColor", e.Value?.ToString())' /></label>
+            @Tool("removeFormat", "format_clear", "Xóa định dạng chữ")
+        </div>
+        <div class="tool-group" role="group" aria-label="Đoạn văn">
+            <PropFlowSelect Options="BlockOptions" Placeholder="Kiểu đoạn" AriaLabel="Kiểu đoạn" Disabled="@(!ready || Disabled)" ValueChanged='value => Apply("formatBlock", value)' />
+            @Tool("justifyLeft", "format_align_left", "Căn trái")
+            @Tool("justifyCenter", "format_align_center", "Căn giữa")
+            @Tool("justifyRight", "format_align_right", "Căn phải")
+            @Tool("justifyFull", "format_align_justify", "Căn đều hai bên")
+            @Tool("insertUnorderedList", "format_list_bulleted", "Danh sách dấu đầu dòng")
+            @Tool("insertOrderedList", "format_list_numbered", "Danh sách đánh số")
+            @Tool("outdent", "format_indent_decrease", "Giảm thụt lề")
+            @Tool("indent", "format_indent_increase", "Tăng thụt lề")
+        </div>
+        <div class="tool-group" role="group" aria-label="Chèn nội dung">
+            @Tool("table", "table_chart", "Chèn bảng 3 × 3")
+            @Tool("insertHorizontalRule", "horizontal_rule", "Chèn đường kẻ")
+        </div>
+        <div class="tool-group tool-page" role="group" aria-label="Bố cục trang">
+            <div class="page-option"><span>Khổ giấy</span><PropFlowSelect Options="PaperOptions" AriaLabel="Khổ giấy" Disabled="@(!ready || Disabled)" @bind-Value="paperSize" @bind-Value:after="UpdateLayout" /></div>
+            <div class="page-option"><span>Hướng giấy</span><PropFlowSelect Options="OrientationOptions" AriaLabel="Hướng giấy" Disabled="@(!ready || Disabled)" @bind-Value="orientation" @bind-Value:after="UpdateLayout" /></div>
+            <div class="page-option"><span>Lề trang</span><PropFlowSelect Options="MarginOptions" AriaLabel="Lề trang" Disabled="@(!ready || Disabled)" @bind-Value="margins" @bind-Value:after="UpdateLayout" /></div>
+            <div class="page-option"><span>Giãn dòng</span><PropFlowSelect Options="SpacingOptions" AriaLabel="Giãn dòng" Disabled="@(!ready || Disabled)" @bind-Value="spacing" @bind-Value:after="UpdateLayout" /></div>
+        </div>
+    </fieldset>
+}
+
+<div class="document-desk">
+    <article class="document-paper" @ref="paper">
+        @if (!ready) { <div class="document-fallback">@Content</div> }
+        <div class="document-body" @ref="body" role="@(Editable ? "textbox" : null)" aria-label="Nội dung tài liệu"
+             aria-multiline="@(Editable ? "true" : null)" contenteditable="@(ready && Editable && !Disabled ? "true" : "false")"
+             data-placeholder="Nhập nội dung tài liệu…" spellcheck="true"></div>
+    </article>
+</div>
+@if (error is not null) { <p class="canvas-error" role="alert">@error</p> }
+
+@code {
+    [Parameter] public string Content { get; set; } = "";
+    [Parameter] public string? EditorState { get; set; }
+    [Parameter] public bool Editable { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private static readonly PropFlowSelectOption[] FontOptions = new[] { "Arial", "Calibri", "Cambria", "Georgia", "Times New Roman", "Verdana", "Courier New" }.Select(font => new PropFlowSelectOption(font, font)).ToArray();
+    private static readonly PropFlowSelectOption[] SizeOptions = new[] { 8, 10, 12, 14, 18, 24, 36 }.Select((size, index) => new PropFlowSelectOption((index + 1).ToString(), size.ToString())).ToArray();
+    private static readonly PropFlowSelectOption[] BlockOptions = [new("p", "Văn bản thường"), new("h1", "Tiêu đề 1"), new("h2", "Tiêu đề 2"), new("h3", "Tiêu đề 3"), new("blockquote", "Trích dẫn")];
+    private static readonly PropFlowSelectOption[] PaperOptions = [new("a4", "A4"), new("letter", "Letter")];
+    private static readonly PropFlowSelectOption[] OrientationOptions = [new("portrait", "Dọc"), new("landscape", "Ngang")];
+    private static readonly PropFlowSelectOption[] MarginOptions = [new("normal", "Chuẩn"), new("narrow", "Hẹp"), new("wide", "Rộng")];
+    private static readonly PropFlowSelectOption[] SpacingOptions = [new("1", "1,0"), new("1.15", "1,15"), new("1.5", "1,5"), new("2", "2,0")];
+    private ElementReference paper, body;
+    private IJSObjectReference? module, editor;
+    private DotNetObjectReference<KnowledgeDocumentCanvas>? callback;
+    private bool ready, disposed;
+    private string paperSize = "a4", orientation = "portrait", margins = "normal", spacing = "1.15";
+    private string? error;
+
+    private RenderFragment Tool(string command, string icon, string title) => @<button type="button" title="@title" aria-label="@title"
+        @onmousedown:preventDefault @onclick="() => Apply(command)"><span class="material-symbols-outlined" aria-hidden="true">@icon</span></button>;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/knowledge-document-editor.js");
+            if (disposed) { await DisposeEditorAsync(); return; }
+            callback = DotNetObjectReference.Create(this);
+            editor = await module.InvokeAsync<IJSObjectReference>("mount", paper, body, callback, Content, EditorState, Editable);
+            if (disposed) { await DisposeEditorAsync(); return; }
+            var settings = await editor.InvokeAsync<LayoutSettings>("getLayout");
+            if (disposed) return;
+            paperSize = settings.Paper; orientation = settings.Orientation; margins = settings.Margins; spacing = settings.Spacing;
+            ready = true;
+        }
+        catch (JSException) { error = "Không thể mở trình soạn thảo. Vui lòng tải lại trang."; }
+        if (!disposed) StateHasChanged();
+    }
+
+    private async Task Apply(string command, string? value = null)
+    {
+        if (editor is null || Disabled) return;
+        await editor.InvokeVoidAsync("apply", command, value);
+    }
+
+    private async Task UpdateLayout()
+    {
+        if (editor is not null && !Disabled) await editor.InvokeVoidAsync("setLayout", new LayoutSettings(paperSize, orientation, margins, spacing));
+    }
+
+    [JSInvokable] public Task OnChanged() => disposed ? Task.CompletedTask : Changed.InvokeAsync();
+
+    public async ValueTask<CanvasContent?> ReadAsync() => editor is null ? null : await editor.InvokeAsync<CanvasContent>("read");
+    public async ValueTask ReplaceTextAsync(string text)
+    {
+        if (editor is not null) await editor.InvokeVoidAsync("replaceText", text);
+    }
+    public async ValueTask<bool> PrintAsync(string title) => editor is not null && await editor.InvokeAsync<bool>("print", title);
+
+    public async ValueTask DisposeAsync() { disposed = true; await DisposeEditorAsync(); }
+
+    private async ValueTask DisposeEditorAsync()
+    {
+        var currentEditor = editor; editor = null;
+        var currentModule = module; module = null;
+        try
+        {
+            if (currentEditor is not null)
+            {
+                await currentEditor.InvokeVoidAsync("dispose");
+                await currentEditor.DisposeAsync();
+            }
+            if (currentModule is not null) await currentModule.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+        finally { callback?.Dispose(); callback = null; }
+    }
+
+    private sealed record LayoutSettings(string Paper, string Orientation, string Margins, string Spacing);
+    public sealed record CanvasContent(string Content, string EditorState, bool Changed);
+}
