@@ -14,12 +14,12 @@ public static class KnowledgePolicies
          user.HasClaim("permission", "PERFORM_ASSIGNED_OPERATIONS"));
 }
 
-public sealed record SaveKnowledgeDocument(string Title, string Content, string Audience, Guid? ExpectedToken);
+public sealed record SaveKnowledgeDocument(string Title, string Content, string Audience, Guid? ExpectedToken, string? EditorState = null);
 public sealed record ChangeKnowledgePublication(Guid ExpectedToken);
 public sealed record KnowledgeDocumentSummary(Guid Id, string Title, string Audience, int Revision,
     int? PublishedRevision, Guid Token, DateTimeOffset UpdatedAt);
 public sealed record KnowledgeDocumentPage(IReadOnlyList<KnowledgeDocumentSummary> Items, int Total, int Page, int PageSize);
-public sealed record KnowledgeRevisionView(int Number, string Title, string Content, string Audience, DateTimeOffset CreatedAt);
+public sealed record KnowledgeRevisionView(int Number, string Title, string Content, string Audience, DateTimeOffset CreatedAt, string? EditorState = null);
 public sealed record KnowledgeAuditView(string Action, int Revision, DateTimeOffset CreatedAt);
 public sealed record KnowledgeDocumentDetail(KnowledgeDocumentSummary Document, KnowledgeRevisionView Revision,
     IReadOnlyList<KnowledgeRevisionView> History, IReadOnlyList<KnowledgeAuditView> Activity);

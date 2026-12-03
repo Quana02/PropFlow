@@ -21,7 +21,7 @@ public sealed class KnowledgeDocumentsController(IKnowledgeDocuments documents) 
         return result is null ? Failure(404, "knowledge_not_found", "Không tìm thấy tài liệu hoặc tài liệu chưa được xuất bản.") : Ok(result);
     }
 
-    [HttpPost, Authorize(Policy = KnowledgePolicies.Manage), RequestSizeLimit(400000)]
+    [HttpPost, Authorize(Policy = KnowledgePolicies.Manage), RequestSizeLimit(2000000)]
     public Task<ActionResult<Guid>> Create(SaveKnowledgeDocument request, CancellationToken ct) => Save(null, request, ct);
 
     [HttpGet("{id:guid}/index"), Authorize(Policy = KnowledgePolicies.Manage)]
@@ -31,7 +31,7 @@ public sealed class KnowledgeDocumentsController(IKnowledgeDocuments documents) 
         return status is null ? Failure(404, "knowledge_not_found", "Không tìm thấy tài liệu.") : Ok(status);
     }
 
-    [HttpPut("{id:guid}"), Authorize(Policy = KnowledgePolicies.Manage), RequestSizeLimit(400000)]
+    [HttpPut("{id:guid}"), Authorize(Policy = KnowledgePolicies.Manage), RequestSizeLimit(2000000)]
     public Task<ActionResult<Guid>> Update(Guid id, SaveKnowledgeDocument request, CancellationToken ct) => Save(id, request, ct);
 
     [HttpPost("{id:guid}/publication"), Authorize(Policy = KnowledgePolicies.Manage)]

@@ -1,0 +1,102 @@
+.document-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem .65rem;
+    align-items: stretch;
+    min-inline-size: 0;
+    margin: 0;
+    padding: .65rem .75rem;
+    border: 0;
+    border-bottom: 1px solid var(--pf-line, #d2deea);
+    background: var(--pf-menu-surface, #fff);
+}
+
+.tool-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .18rem;
+    padding-inline-end: .55rem;
+    border-inline-end: 1px solid var(--pf-line, #d2deea);
+}
+
+.tool-group:last-child { border-inline-end: 0; }
+.tool-group button, .tool-group select, .tool-color {
+    min-height: 2.25rem;
+    border: 1px solid transparent;
+    border-radius: .45rem;
+    background: transparent;
+    color: var(--app-text, #18354b);
+    font: inherit;
+    font-size: .85rem;
+}
+
+.tool-group button, .tool-color { display: inline-grid; place-items: center; width: 2.25rem; cursor: pointer; }
+.tool-group button:hover, .tool-color:hover { background: var(--pf-list-heading, #edf5fa); border-color: var(--pf-line, #d2deea); }
+.tool-group button .material-symbols-outlined, .tool-color .material-symbols-outlined { font-size: 1.15rem; }
+.tool-group select { max-width: 100%; background: var(--pf-menu-surface, #fff); border-color: var(--pf-line, #d2deea); padding: .25rem .3rem; }
+.tool-group :focus-visible, .tool-color:focus-within { outline: 2px solid #168ac6; outline-offset: 1px; }
+.tool-group :disabled { cursor: default; opacity: .55; }
+.tool-color { position: relative; }
+.tool-color input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.tool-page { gap: .5rem .75rem; }
+.tool-page label { display: flex; gap: .4rem; align-items: center; color: var(--app-muted, #53677c); font-size: .8rem; }
+
+.document-desk {
+    min-width: 0;
+    padding: clamp(.75rem, 2.2vw, 2.25rem);
+    background: var(--pf-list-heading, #eaf0f7);
+}
+
+.document-paper {
+    box-sizing: border-box;
+    width: min(100%, var(--paper-width, 210mm));
+    min-height: var(--paper-height, 297mm);
+    margin: 0 auto;
+    padding: var(--paper-margin, 25.4mm) min(var(--paper-margin, 25.4mm), 12%);
+    border: 1px solid #d9e2eb;
+    background: #fff;
+    color: #172537;
+    box-shadow: 0 5px 22px #23395414;
+}
+
+.document-body, .document-fallback {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    font-family: Arial, sans-serif;
+    font-size: 12pt;
+    line-height: var(--paper-spacing, 1.15);
+}
+
+.document-body[contenteditable="true"] { min-height: 30rem; outline: none; caret-color: #006478; }
+.document-body[contenteditable="true"]:empty::before { content: attr(data-placeholder); color: #6e7e90; pointer-events: none; }
+.document-body ::deep p { margin: 0 0 .55em; }
+.document-body ::deep :is(h1, h2, h3) { margin: .9em 0 .4em; font-family: inherit; font-weight: 700; letter-spacing: -.015em; }
+.document-body ::deep :is(h1, h2, h3):first-child { margin-block-start: 0; }
+.document-body ::deep h1 { font-size: 1.7em; }
+.document-body ::deep h2 { font-size: 1.35em; }
+.document-body ::deep h3 { font-size: 1.1em; }
+.document-body ::deep ul { list-style: disc; padding-inline-start: 1.6em; }
+.document-body ::deep ol { list-style: decimal; padding-inline-start: 1.6em; }
+.document-body ::deep blockquote { margin-inline: 0; padding-inline: 1em; border-inline-start: 3px solid #acc8dc; }
+.document-body ::deep table { width: 100%; border-collapse: collapse; margin-block: .85em; }
+.document-body ::deep :is(td, th) { min-width: 2em; padding: .4em; border: 1px solid #9caebf; }
+.document-body ::deep hr { margin-block: 1em; border: 0; border-top: 1px solid #9caebf; }
+.document-body ::deep font[size="1"] { font-size: 8pt; }
+.document-body ::deep font[size="2"] { font-size: 10pt; }
+.document-body ::deep font[size="3"] { font-size: 12pt; }
+.document-body ::deep font[size="4"] { font-size: 14pt; }
+.document-body ::deep font[size="5"] { font-size: 18pt; }
+.document-body ::deep font[size="6"] { font-size: 24pt; }
+.document-body ::deep font[size="7"] { font-size: 36pt; }
+.canvas-error { padding: .75rem; color: var(--pf-danger, #b42339); }
+
+@media (max-width: 42rem) {
+    .document-toolbar { position: static; }
+    .document-paper { min-height: min(75vh, var(--paper-height, 297mm)); padding: 1.2rem min(var(--paper-margin, 25.4mm), 7%); }
+    .document-body, .document-fallback { font-size: 11pt; }
+    .document-body[contenteditable="true"] { min-height: 22rem; }
+}
