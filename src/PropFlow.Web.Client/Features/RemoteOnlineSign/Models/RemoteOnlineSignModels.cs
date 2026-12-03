@@ -16,7 +16,7 @@ public sealed record SendRemoteContractRequest();
 public sealed record BeginSignatureRequest(string Method, byte[]? Image, string? Text, string? Font);
 public sealed record VerifySignatureRequest(Guid SessionId, string Code);
 public sealed record RejectContractRequest(string? Reason);
-public sealed record ReassignResidentRequest(Guid ResidentUserId, uint Version);
+public sealed record CancelExpiredParkingContractRequest(string? Reason, uint Version);
 
 public static class RemoteContractHistoryLabels
 {
@@ -35,6 +35,7 @@ public static class RemoteContractHistoryLabels
         "RESIDENT_SIGNATURE_FINALIZED" => "Cư dân đã ký",
         "CONTRACT_COMPLETED" => "Đã hoàn thành hợp đồng",
         "CONTRACT_REJECTED" => "Cư dân đã từ chối ký hợp đồng",
+        "PARKING_CONTRACT_CANCELLED_BY_ADMIN" => "Quản trị viên đã hủy hợp đồng mua ô đỗ hết hạn",
         "RESIDENT_REASSIGNED" => "Đã thay đổi cư dân ký hợp đồng",
         "CONTRACT_RESENT_TO_RESIDENT" => "Đã gửi lại hợp đồng cho cư dân",
         "ORIGINAL_PDF_UPLOADED" => "Đã tải PDF gốc",
