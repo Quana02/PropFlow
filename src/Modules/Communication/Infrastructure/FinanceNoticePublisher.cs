@@ -18,7 +18,15 @@ public sealed class FinanceNoticePublisher(CommunicationDbContext db, IFinanceNo
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({emailEvent.ToString()}, 2))", ct);
         Notification? notification = null;
         if (n.UserId is Guid userId && !existingNotification) {
-            notification = new Notification(userId, n.SourceType == "SERVICE_REQUEST" ? NotificationType.SERVICE_REQUEST : n.SourceType is "PRICING" or "ASSET_STATUS" or "UTILITY_CONSUMPTION" or "FACILITY_WEEKEND" ? NotificationType.ANNOUNCEMENT : n.SourceType == "MAINTENANCE" ? NotificationType.MAINTENANCE : n.SourceType == "PAYMENT" ? NotificationType.PAYMENT : NotificationType.INVOICE,
+            var type = n.SourceType switch
+            {
+                "SERVICE_REQUEST" => NotificationType.SERVICE_REQUEST,
+                "PRICING" or "ASSET_STATUS" or "UTILITY_CONSUMPTION" or "FACILITY_WEEKEND" or "PARKING_SALE" => NotificationType.ANNOUNCEMENT,
+                "MAINTENANCE" => NotificationType.MAINTENANCE,
+                "PAYMENT" => NotificationType.PAYMENT,
+                _ => NotificationType.INVOICE
+            };
+            notification = new Notification(userId, type,
                 n.Title, n.Message, DateTimeOffset.UtcNow, n.EventId, n.SourceType, n.SourceId, n.ActionPath, n.SenderUserId);
             db.Notifications.Add(notification);
         }

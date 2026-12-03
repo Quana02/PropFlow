@@ -11,6 +11,7 @@
 .parking-symbol-legend .hatch, .parking-symbol-legend .crosswalk { border: 1px solid currentColor; border-radius: 2px; }
 .parking-symbol-legend .hatch { background: repeating-linear-gradient(135deg, transparent 0 2px, currentColor 2px 3px); }
 .parking-symbol-legend .crosswalk { background: repeating-linear-gradient(90deg, transparent 0 2px, currentColor 2px 3px); }
-.available { --parking-status: #22c55e; }
+.available { --parking-status: #3b82f6; }
+.on-sale { --parking-status: #22c55e; }
 .processing { --parking-status: #eab308; }
 .sold { --parking-status: #ef4444; }

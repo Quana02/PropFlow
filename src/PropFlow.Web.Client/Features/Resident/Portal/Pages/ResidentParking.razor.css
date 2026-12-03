@@ -6,6 +6,7 @@
     color: var(--pf-text);
 }
 
+
 .parking-panel {
     min-width: 0;
     border: 1px solid var(--pf-line);
@@ -130,6 +131,7 @@
 
 .parking-card-heading { padding: .95rem 1rem; border-bottom: 1px solid var(--pf-line); }
 .parking-map-heading { justify-content: space-between; flex-wrap: wrap; }
+.parking-summary { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 .parking-capacity {
     padding: .35rem .65rem;
     border-radius: 2rem;
@@ -183,7 +185,9 @@
     font-size: .76rem;
 }
 .parking-state::before { content: ""; flex: none; width: .42rem; height: .42rem; border-radius: 50%; background: currentColor; }
-.parking-state[data-state="AVAILABLE"] { --space-status: var(--pf-success); }
+.parking-state[data-state="AVAILABLE"] { --space-status: var(--pf-info); }
+.parking-state[data-state="ON_SALE"] { --space-status: var(--pf-success); font-weight: 700; }
+.parking-state[data-state="SOLD"] { --space-status: var(--pf-danger); }
 .parking-state:is([data-state="RESERVED"], [data-state="PROCESSING"]) { --space-status: var(--pf-warning); }
 .parking-buy { width: 100%; margin-top: .9rem; }
 
@@ -194,22 +198,6 @@
 .parking-feedback { margin: 0; padding: .65rem .85rem; border-inline-start: 3px solid currentColor; }
 .parking-feedback.is-error { color: var(--pf-danger); }
 .parking-feedback.is-success { color: var(--pf-success); }
-
-:root:is(.dark, [data-theme="dark"]) .resident-parking-map ::deep .listing-available {
-    --listing-fill: #153c34;
-    --listing-edge: #62d6a7;
-    --listing-text: #ccfae7;
-}
-:root:is(.dark, [data-theme="dark"]) .resident-parking-map ::deep :is(.listing-processing, .listing-reserved) {
-    --listing-fill: #49371f;
-    --listing-edge: #edb659;
-    --listing-text: #ffebbf;
-}
-:root:is(.dark, [data-theme="dark"]) .resident-parking-map ::deep .listing-sold {
-    --listing-fill: #432830;
-    --listing-edge: #e98595;
-    --listing-text: #ffdce3;
-}
 
 @media (min-width: 761px) {
     .resident-parking { margin-inline: max(0px, calc(5.75rem - (100vw - 100%) / 2)); }

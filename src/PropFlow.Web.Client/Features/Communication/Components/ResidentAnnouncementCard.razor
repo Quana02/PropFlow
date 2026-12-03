@@ -1,33 +1,58 @@
 @using PropFlow.Web.Client.Features.Communication.Services
+@using PropFlow.Web.Client.Features.Finance.Services
+@using PropFlow.Web.Client.Features.Resident.Portal.Services
 @using PropFlow.Web.Client.Features.ServiceRequests.Services
 @inject AnnouncementApiClient Api
 @inject AnnouncementRealtimeClient Realtime
+@inject ResidentFinanceNoticeState Notices
+@inject NavigationManager Navigation
 @implements IDisposable
 
 <article class="announcement-card glass-panel">
-    <header><h2>Thông báo Ban quản lý</h2></header>
+    <header><h2>Thông báo mới nhất</h2></header>
     <div class="notice-list" aria-live="polite">
-        @if (loading && data is null) { <p role="status">Đang tải thông báo…</p> }
-        else if (error is not null) { <p role="alert">@error</p><button type="button" @onclick="ReloadAsync">Thử lại</button> }
-        else if (data is null || data.Items.Count == 0)
+        @{ var latest = LatestNotices(); }
+        @if (latest.Length > 0)
+        {
+            @foreach (var item in latest)
+            {
+                <a @key="item.Id" class="notice" data-kind="@(item.IsContract ? "contract" : null)" href="@item.Path"
+                   @onclick:preventDefault="@(item.Personal is not null)" @onclick="() => OpenAsync(item)">
+                    <span><em>@item.Label</em><time datetime="@item.At.ToString("O")">@DisplayTime(item.At)</time></span>
+                    <strong>@item.Title</strong>
+                    <p>@item.Message</p>
+                    @if (item.IsContract)
+                    {
+                        <span class="notice-action">Mở hợp đồng <span aria-hidden="true">›</span></span>
+                    }
+                </a>
+            }
+        }
+        else if (loading || Notices.Loading) { <p role="status">Đang tải thông báo…</p> }
+        else if ((error ?? Notices.Error) is { } loadError)
+        {
+            <p role="alert">@loadError</p>
+            <button type="button" @onclick="RetryAsync">Thử lại</button>
+        }
+        else
         {
             <div class="announcement-empty" role="status">
                 <span class="announcement-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4M12 2V1" /></svg></span>
                 <strong>Chưa có thông báo mới</strong>
             </div>
         }
-        else
-        {
-            @foreach (var item in data.Items.Take(3))
-            {
-                <a class="notice" href="@($"/resident?tab=notifications&category=general&announcement={item.Id}")"><span><em>Ban quản lý</em><small>@PublishedTime(item)</small></span><strong>@item.Title</strong><p>@item.Content</p></a>
-            }
-        }
     </div>
-    <footer><a href="/resident?tab=notifications&amp;category=general">Xem tất cả thông báo <span aria-hidden="true">›</span></a></footer>
+    <footer><a href="/resident?tab=notifications">Xem tất cả thông báo <span aria-hidden="true">›</span></a></footer>
 </article>
 
 @code {
+    private const string InboxPath = "/resident?tab=notifications";
+    private sealed record LatestNotice(Guid Id, string Label, string Title, string Message, DateTimeOffset At,
+        string Path, ResidentNotice? Personal = null)
+    {
+        public bool IsContract => Personal?.SourceType == "REMOTE_CONTRACT";
+    }
+
     private readonly CancellationTokenSource cancellation = new();
     private AnnouncementPage? data;
     private string? error;
@@ -37,14 +62,41 @@
     {
         refresh = new(() => InvokeAsync(LoadAsync), afterRefresh: () => InvokeAsync(StateHasChanged));
         Realtime.Changed += OnChangedAsync;
+        Notices.Changed += OnPersonalChanged;
         await ReloadAsync();
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender) { await Realtime.EnsureStartedAsync(cancellation.Token); await ReloadAsync(); }
     }
-    private string PublishedTime(AnnouncementView item) => item.PublishedAt.HasValue && data is not null
-        ? TimeZoneInfo.ConvertTimeBySystemTimeZoneId(item.PublishedAt.Value, data.TimeZoneId).ToString("dd/MM/yyyy HH:mm") : "";
+    private LatestNotice[] LatestNotices()
+    {
+        var announcements = (data?.Items ?? []).Where(item => item.PublishedAt.HasValue)
+            .Select(item => new LatestNotice(item.Id, "Ban quản lý", item.Title, item.Content, item.PublishedAt!.Value,
+                $"{InboxPath}&category=general&announcement={item.Id}"));
+        var personal = Notices.Items.Select(item => new LatestNotice(item.Id,
+            item.SourceType == "REMOTE_CONTRACT" ? "Yêu cầu ký hợp đồng" : "Thông báo cá nhân",
+            item.Title, item.Message, item.CreatedAt, SafePath(item.ActionPath), item));
+        return announcements.Concat(personal).OrderByDescending(item => item.At).ThenByDescending(item => item.Id)
+            .Take(3).ToArray();
+    }
+
+    private static string SafePath(string? path) =>
+        path is not null && path.StartsWith("/", StringComparison.Ordinal) &&
+        !path.StartsWith("//", StringComparison.Ordinal) && !path.Contains('\\') ? path : InboxPath;
+
+    private async Task OpenAsync(LatestNotice item)
+    {
+        if (item.Personal is not { } notice) return;
+        if (!notice.IsRead) await Notices.ReadAsync(notice.Id);
+        if (!disposed) Navigation.NavigateTo(item.Path);
+    }
+
+    private string DisplayTime(DateTimeOffset time) =>
+        (data is not null ? TimeZoneInfo.ConvertTimeBySystemTimeZoneId(time, data.TimeZoneId) : time.ToLocalTime())
+        .ToString("dd/MM/yyyy HH:mm");
+    private Task RetryAsync() => Task.WhenAll(ReloadAsync(), Notices.ReloadAsync());
+    private void OnPersonalChanged() => _ = InvokeAsync(StateHasChanged);
     private Task ReloadAsync() => refresh?.RefreshNowAsync() ?? Task.CompletedTask;
     private Task OnChangedAsync(Guid _) => disposed ? Task.CompletedTask : refresh?.RequestAsync() ?? Task.CompletedTask;
     private async Task LoadAsync()
@@ -65,6 +117,7 @@
     {
         disposed = true;
         Realtime.Changed -= OnChangedAsync;
+        Notices.Changed -= OnPersonalChanged;
         refresh?.Dispose();
         cancellation.Cancel(); cancellation.Dispose();
     }

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PropFlow.Modules.PropertyAssets.Application.Parking;
@@ -19,7 +20,9 @@ public sealed class ResidentParkingController(ParkingWorkspace workspace) : Cont
     [ProducesResponseType(typeof(ProblemDetails), 404)]
     public async Task<ActionResult<PublishedParkingArea>> Get(Guid id, CancellationToken ct)
     {
-        var area = await workspace.GetPublishedAsync(id, ct);
+        if (!Guid.TryParse(User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out var viewer))
+            return Unauthorized();
+        var area = await workspace.GetPublishedAsync(id, ct, viewer);
         if (area is not null) return area;
 
         var problem = new ProblemDetails { Status = 404, Title = "Không tìm thấy sơ đồ bãi đỗ đã xuất bản." };

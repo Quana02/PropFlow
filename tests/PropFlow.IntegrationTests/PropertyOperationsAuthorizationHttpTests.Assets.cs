@@ -4,6 +4,9 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using PropFlow.Api.Composition;
+using PropFlow.Modules.Communication.Domain.Notifications;
+using PropFlow.Modules.Communication.Infrastructure.Persistence;
 using PropFlow.Modules.Maintenance.Application;
 using PropFlow.Modules.Maintenance.Infrastructure.Persistence;
 using PropFlow.Modules.PropertyAssets.Application.Equipment.Dtos;
@@ -12,12 +15,80 @@ using PropFlow.Modules.PropertyAssets.Contracts;
 using PropFlow.Modules.PropertyAssets.Domain.Buildings;
 using PropFlow.Modules.PropertyAssets.Domain.Equipment;
 using PropFlow.Modules.PropertyAssets.Infrastructure.Persistence;
+using PropFlow.Modules.RemoteOnlineSign.Infrastructure.Storage;
 using PropFlow.Modules.ServiceRequests.Infrastructure.Persistence;
 
 namespace PropFlow.IntegrationTests;
 
 public sealed partial class PropertyOperationsAuthorizationHttpTests
 {
+    [Fact]
+    [Trait("Feature", "FE-04")]
+    public async Task Opening_a_parking_space_notifies_residents_once_while_the_space_is_available_to_buy()
+    {
+        const string root = "parking-areas";
+        using var created = await Send(Manager.Client, HttpMethod.Post, root, new CreateParkingArea("Bãi thông báo"));
+        var area = (await created.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ParkingAreaView>())!;
+        var url = $"{root}/{area.Id}";
+        var offered = new ParkingShape(Guid.NewGuid(), "SPACE", "A01", 20, 20, 100, 150);
+        var withdrawn = offered with { Id = Guid.NewGuid(), Label = "A02", X = 150 };
+        var drawing = ParkingDrawing.Empty with { Shapes = [offered, withdrawn] };
+        using var saved = await Send(Manager.Client, HttpMethod.Put, $"{url}/draft", new SaveParkingDrawing(area.Version, area.Name, drawing));
+        area = (await saved.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ParkingAreaView>())!;
+        using var published = await Send(Manager.Client, HttpMethod.Post, $"{url}/publish", new PublishParkingDrawing(area.Version));
+        area = (await published.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ParkingAreaView>())!;
+        using var priced = await Send(Manager.Client, HttpMethod.Put, $"{url}/spaces/prices", new UpdateParkingAreaPrices(area.Version, 10_000_000));
+        area = (await priced.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ParkingAreaView>())!;
+
+        var resident = fixture.Actor("RESIDENT");
+        var editPrice = new UpdateParkingSpaceListing(area.Version, 9_500_000, ParkingListingStatus.Available);
+        var listingUrl = $"{url}/spaces/{offered.Id}/listing";
+        await Check(resident.Client, HttpMethod.Put, listingUrl, editPrice, HttpStatusCode.Forbidden);
+        using var individuallyPriced = await Send(Manager.Client, HttpMethod.Put, listingUrl, editPrice);
+        area = (await individuallyPriced.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ParkingAreaView>())!;
+        Assert.Equal(9_500_000m, area.Spaces.Single(space => space.Id == offered.Id).PriceVnd);
+        Assert.Equal(10_000_000m, area.Spaces.Single(space => space.Id == withdrawn.Id).PriceVnd);
+        await Check(Manager.Client, HttpMethod.Get, $"remote-online-sign/{Guid.NewGuid()}/document", null, HttpStatusCode.Forbidden);
+        await Check(resident.Client, HttpMethod.Put, $"{url}/spaces/{offered.Id}/sale", new ConfigureParkingSale(area.Version, true), HttpStatusCode.Forbidden);
+        await SetSale(offered.Id, true);
+        await SetSale(offered.Id, true);
+        await SetSale(withdrawn.Id, true);
+        await SetSale(withdrawn.Id, false);
+
+        using var location = await Send(resident.Client, HttpMethod.Get, $"resident/{url}");
+        var residentMap = (await location.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<PublishedParkingArea>())!;
+        var forSale = Assert.Single(residentMap.Spaces, space => space.IsForSale);
+        Assert.Equal(offered.Id, forSale.Id);
+        Assert.Equal(ParkingListingStatus.Available, forSale.ListingStatus);
+
+        await using var scope = Database.Factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var communication = services.GetRequiredService<CommunicationDbContext>();
+        await communication.Database.MigrateAsync();
+        var dispatcher = services.GetRequiredService<OperationalNoticeDispatcher>();
+        await dispatcher.DispatchAssetsAsync(default);
+        await dispatcher.DispatchAssetsAsync(default);
+        var notices = await communication.Notifications.AsNoTracking()
+            .Where(row => row.SourceType == "PARKING_SALE" && (row.SourceId == offered.Id || row.SourceId == withdrawn.Id))
+            .ToArrayAsync();
+        Assert.DoesNotContain(notices, row => row.SourceId == withdrawn.Id || row.RecipientUserId == Manager.Id);
+        var notice = Assert.Single(notices, row => row.RecipientUserId == resident.Id);
+        Assert.Equal(offered.Id, notice.SourceId);
+        Assert.Equal(NotificationType.ANNOUNCEMENT, notice.Type);
+        Assert.Equal($"/resident/parking?area={area.Id}", notice.ActionPath);
+        Assert.Contains("A01", notice.Message);
+        using var inbox = await Send(resident.Client, HttpMethod.Get, "resident/notifications");
+        var entries = await inbox.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement[]>();
+        Assert.Single(entries!, entry => entry.GetProperty("id").GetGuid() == notice.Id);
+
+        async Task SetSale(Guid spaceId, bool open)
+        {
+            await Check(Manager.Client, HttpMethod.Put, $"{url}/spaces/{spaceId}/sale", new ConfigureParkingSale(area.Version, open), HttpStatusCode.NoContent);
+            using var updated = await Send(Manager.Client, HttpMethod.Get, url);
+            area = (await updated.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ParkingAreaView>())!;
+        }
+    }
+
     [Fact]
     [Trait("Feature", "FE-04")]
     public async Task Current_building_update_requires_manager_and_preserves_singleton_identity()
@@ -206,8 +277,20 @@ public sealed partial class PropertyOperationsAuthorizationFixture
     {
         services.RemoveAll<IMaintenanceEvidenceStorage>();
         services.AddSingleton<IMaintenanceEvidenceStorage, UnexpectedEvidenceStorage>();
+        services.RemoveAll<IRemotePdfStorage>();
+        services.AddSingleton<IRemotePdfStorage, UnexpectedParkingPdfStorage>();
         services.AddHttpClient("BuildingWeatherGeocoding").ConfigurePrimaryHttpMessageHandler(() => new WeatherHandler(WeatherCalls));
         services.AddHttpClient("BuildingWeatherForecast").ConfigurePrimaryHttpMessageHandler(() => new WeatherHandler(WeatherCalls));
+    }
+
+    private sealed class UnexpectedParkingPdfStorage : IRemotePdfStorage
+    {
+        private static InvalidOperationException UnexpectedCall() => new("Mở bán ô đỗ không sử dụng kho PDF.");
+        public Task<StoredPdf> PutOriginalAsync(Guid contractId, Stream content, long length, CancellationToken ct) => throw UnexpectedCall();
+        public Task<StoredPdf> PutDerivedAsync(Guid contractId, string purpose, Stream content, long length, CancellationToken ct) => throw UnexpectedCall();
+        public Task<Stream> OpenReadAsync(string key, CancellationToken ct) => throw UnexpectedCall();
+        public Task<bool> ExistsWithHashAsync(string key, string hash, CancellationToken ct) => throw UnexpectedCall();
+        public Task DeleteIfUnreferencedAsync(string key, CancellationToken ct) => throw UnexpectedCall();
     }
 
     private sealed class UnexpectedEvidenceStorage : IMaintenanceEvidenceStorage

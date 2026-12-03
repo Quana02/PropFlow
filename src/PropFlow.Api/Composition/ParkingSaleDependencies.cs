@@ -1,18 +1,23 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using PropFlow.Modules.Administration.Contracts;
+using PropFlow.Modules.Billing.Application.Finance;
 using PropFlow.Modules.Billing.Infrastructure.Finance;
 using PropFlow.Modules.Payments.Contracts;
 using PropFlow.Modules.PropertyAssets.Application.Parking;
 using PropFlow.Modules.PropertyAssets.Contracts;
 using PropFlow.Modules.PropertyAssets.Domain.Parking;
 using PropFlow.Modules.PropertyAssets.Infrastructure.Parking;
+using PropFlow.Modules.PropertyAssets.Infrastructure.Persistence;
 using PropFlow.Modules.RemoteOnlineSign.Application;
+using PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence;
 using PropFlow.Modules.Residents.Contracts;
 
 namespace PropFlow.Api.Composition;
 
 public sealed class ParkingSaleDependencies(IResidentResidenceSource residences, IResidentAccountScope residents,
     ICurrentBuildingTimeZone timezone, IMaintenanceStaffDirectory staff, RemoteContractService signing,
-    ParkingPurchaseBilling billing, IConfirmedPaymentSource payments, TimeProvider clock) : IParkingSaleDependencies
+    ParkingPurchaseBilling billing, IBillingCycle billingCycle, IConfirmedPaymentSource payments, TimeProvider clock) : IParkingSaleDependencies
 {
     private async Task<DateOnly> DateAsync(DateTimeOffset now, CancellationToken ct) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(await timezone.GetAsync(ct))).DateTime);
@@ -43,7 +48,7 @@ public sealed class ParkingSaleDependencies(IResidentResidenceSource residences,
     public async Task<ParkingSigningState?> ReadSigningAsync(Guid purchaseId, Guid buyer, DateTimeOffset now, CancellationToken ct)
     {
         var state = await signing.ParkingStateAsync(purchaseId, buyer, now, ct);
-        return state is null ? null : new(state.Status, state.ReadyForResident, state.FullySigned);
+        return state is null ? null : new(state.Status, state.ReadyForResident, state.FullySigned, state.Deadline);
     }
 
     public async Task<Guid> IssueInvoiceAsync(Guid purchaseId, ParkingBuyer buyer, Guid userId, string label, Guid manager, decimal price, CancellationToken ct)
@@ -54,6 +59,35 @@ public sealed class ParkingSaleDependencies(IResidentResidenceSource residences,
     }
 
     public Task<decimal> ConfirmedPaymentAsync(Guid invoiceId, CancellationToken ct) => payments.TotalAsync(invoiceId, ct);
+
+    public Task NotifyInvoiceAsync(Guid invoiceId, CancellationToken ct) => billingCycle.NotifyInvoiceAsync(invoiceId, ct);
+}
+
+public sealed class ParkingReservationRenewal(RemoteOnlineSignDbContext contracts, PropertyAssetsDbContext assets,
+    IResidentResidenceSource residences, ICurrentBuildingTimeZone timezone, TimeProvider clock) : IParkingReservationRenewal
+{
+    public async Task RenewAsync(Guid purchaseId, Guid admin, Guid buyer, DateTimeOffset deadline, bool readyForResident, CancellationToken ct)
+    {
+        var transaction = contracts.Database.CurrentTransaction ?? throw new InvalidOperationException("Thiếu giao dịch gia hạn hợp đồng.");
+        var now = clock.GetUtcNow();
+        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(await timezone.GetAsync(ct))).DateTime);
+        var residence = await residences.FindActiveAsync(buyer, day, ct)
+            ?? throw new RemoteContractException(409, "parking_buyer_ineligible", "Cư dân không còn cư trú hợp lệ để giữ ô đỗ.");
+
+        await assets.Database.UseTransactionAsync(transaction.GetDbTransaction(), ct);
+        try
+        {
+            await ParkingSales.RenewReservationAsync(assets, purchaseId, admin, buyer, residence.ApartmentUnitId, deadline, readyForResident, now, ct);
+        }
+        catch (ParkingFailure failure)
+        {
+            throw new RemoteContractException(failure.Status, failure.Code, failure.Message);
+        }
+        finally
+        {
+            await assets.Database.UseTransactionAsync(null, CancellationToken.None);
+        }
+    }
 }
 
 public sealed class ParkingSaleWorker(IServiceScopeFactory scopes, ILogger<ParkingSaleWorker> logger) : BackgroundService
