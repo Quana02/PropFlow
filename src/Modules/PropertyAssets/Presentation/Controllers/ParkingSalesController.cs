@@ -37,23 +37,6 @@ public sealed class ParkingSalesController(ParkingSales sales) : ControllerBase
     [Authorize(Policy = PropertyAssetsAuthorizationPolicies.Manage), HttpGet("parking-purchases")]
     public Task<IActionResult> ManagerList(CancellationToken ct) => Run(() => sales.ListAsync("MANAGER", Actor, ct));
 
-    [Authorize(Policy = PropertyAssetsAuthorizationPolicies.Manage), HttpPost("parking-purchases/{id:guid}/approve")]
-    public Task<IActionResult> Approve(Guid id, CancellationToken ct) => Run(() => sales.ApproveAsync(id, Actor, ct));
-
-    [Authorize(Policy = PropertyAssetsAuthorizationPolicies.Manage), HttpPost("parking-purchases/{id:guid}/reject")]
-    public Task<IActionResult> Reject(Guid id, ParkingPurchaseDecision input, CancellationToken ct) =>
-        Run(() => sales.RejectAsync(id, Actor, input.Reason, ct));
-
-    [Authorize(Policy = PropertyAssetsAuthorizationPolicies.Manage), HttpPost("parking-purchases/{id:guid}/contract")]
-    [Consumes("multipart/form-data"), RequestSizeLimit(ParkingWorkspace.MaxFileBytes + 65536)]
-    public Task<IActionResult> Contract(Guid id, IFormFile file, CancellationToken ct) => Run(async () =>
-    {
-        if (file.Length > ParkingWorkspace.MaxFileBytes)
-            throw new ParkingFailure(413, "parking_file_too_large", "PDF tối đa 8 MB.");
-        await using var stream = file.OpenReadStream();
-        return await sales.SubmitContractAsync(id, stream, Actor, ct);
-    });
-
     [Authorize(Policy = PropertyAssetsAuthorizationPolicies.Manage), HttpGet("parking-purchases/staff-options")]
     public Task<IActionResult> StaffOptions(CancellationToken ct) => Run(() => sales.StaffAsync(ct));
 
@@ -63,6 +46,23 @@ public sealed class ParkingSalesController(ParkingSales sales) : ControllerBase
 
     [Authorize(Roles = "ADMIN"), HttpGet("admin/parking-purchases")]
     public Task<IActionResult> AdminList(CancellationToken ct) => Run(() => sales.ListAsync("ADMIN", Actor, ct));
+
+    [Authorize(Roles = "ADMIN"), HttpPost("admin/parking-purchases/{id:guid}/invoice")]
+    public Task<IActionResult> SendInvoice(Guid id, CancellationToken ct) => Run(() => sales.IssueAndSendInvoiceAsync(id, Actor, ct));
+
+    [Authorize(Roles = "ADMIN"), HttpPost("admin/parking-purchases/{id:guid}/reject")]
+    public Task<IActionResult> Reject(Guid id, ParkingPurchaseDecision input, CancellationToken ct) =>
+        Run(() => sales.RejectAsync(id, Actor, input.Reason, ct));
+
+    [Authorize(Roles = "ADMIN"), HttpPut("admin/parking-purchases/{id:guid}/contract")]
+    [Consumes("multipart/form-data"), RequestSizeLimit(ParkingWorkspace.MaxFileBytes + 65536)]
+    public Task<IActionResult> CreateContract(Guid id, IFormFile file, CancellationToken ct) => Run(async () =>
+    {
+        if (file.Length > ParkingWorkspace.MaxFileBytes)
+            throw new ParkingFailure(413, "parking_file_too_large", "PDF tối đa 8 MB.");
+        await using var stream = file.OpenReadStream();
+        return await sales.SignAsync(id, Actor, ct, stream);
+    });
 
     [Authorize(Roles = "ADMIN"), HttpPost("admin/parking-purchases/{id:guid}/contract")]
     public Task<IActionResult> StartSigning(Guid id, CancellationToken ct) => Run(() => sales.SignAsync(id, Actor, ct));

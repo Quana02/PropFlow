@@ -54,6 +54,7 @@
 .parking-publish-error { margin: 0; color: var(--pf-danger, #be123c); }
 .parking-publish-issue { margin-top: .6rem; padding: .45rem .65rem; border: 1px solid var(--app-line, #cbd5e1); border-radius: .5rem; background: var(--app-surface, #fff); color: var(--app-text, #17243a); }
 .parking-space-settings { border-top: 1px solid var(--app-line); padding-top: .75rem; margin-top: .75rem; }
+.parking-space-price-editor { display: grid; gap: .5rem; }
 .parking-space-settings summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; }
 
 .parking-workspace button.primary {

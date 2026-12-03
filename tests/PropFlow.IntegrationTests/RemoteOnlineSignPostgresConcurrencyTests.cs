@@ -4,6 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using PdfSharpCore.Pdf;
+using PropFlow.Api.Composition;
+using PropFlow.Modules.Communication.Application;
+using PropFlow.Modules.Communication.Infrastructure.Persistence;
 using PropFlow.Modules.RemoteOnlineSign.Application;
 using PropFlow.Modules.RemoteOnlineSign.Domain;
 using PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence;
@@ -121,11 +124,14 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
         await service.OpenParkingDraftAsync(id, admin, buyer, "B-01", deadline, pdf, default);
         await service.OpenParkingDraftAsync(id, admin, buyer, "B-01", deadline, pdf, default);
         var contract = await service.GetAsync(admin, true, id, default);
-        Assert.Equal("parking_contract_locked", (await Assert.ThrowsAsync<RemoteContractException>(() =>
-            service.SelectSigningModeAsync(admin, id, new(RemoteSigningMode.PRE_SIGNED_INVESTOR, true, contract.Version), default))).Code);
+        Assert.True(contract.IsParkingPurchase);
+        Assert.Equal("UNSELECTED", contract.SigningMode);
+        await service.SelectSigningModeAsync(admin, id, new(RemoteSigningMode.INVESTOR_AND_RESIDENT, false, contract.Version), default);
         Assert.Equal("parking_contract_locked", (await Assert.ThrowsAsync<RemoteContractException>(() =>
             service.AssignAsync(admin, id, new(Guid.NewGuid()), default))).Code);
 
+        Assert.Equal("both_fields_required", (await Assert.ThrowsAsync<RemoteContractException>(() =>
+            service.SetFieldsAsync(admin, id, [new(SignatureRole.RESIDENT, 1, 10, 60, 150, 35)], default))).Code);
         await service.SetFieldsAsync(admin, id,
             [new(SignatureRole.INVESTOR, 1, 10, 10, 150, 35), new(SignatureRole.RESIDENT, 1, 10, 60, 150, 35)], default);
         var challenge = await service.BeginSigningAsync(admin, true, id, new(SignatureMethod.TYPE, null, "Admin", "Arial"), default);
@@ -141,6 +147,145 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
         Assert.True((await service.ParkingStateAsync(id, buyer, DateTimeOffset.UtcNow, default))!.FullySigned);
         Assert.Single(await db.Documents.AsNoTracking().Where(d => d.ContractId == id && d.IsFinal).ToArrayAsync());
         Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [RemotePostgresFact]
+    public async Task Parking_draft_allows_existing_signing_modes_deadline_changes_and_deletion()
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await using var db = new RemoteOnlineSignDbContext(new DbContextOptionsBuilder<RemoteOnlineSignDbContext>()
+            .UseNpgsql(connection, x => x.MigrationsHistoryTable("__EFMigrationsHistory", "remote_online_sign")).Options);
+        await using var communication = new CommunicationDbContext(new DbContextOptionsBuilder<CommunicationDbContext>()
+            .UseNpgsql(connection, x => x.MigrationsHistoryTable("__EFMigrationsHistory", "communication")).Options);
+        await communication.Database.MigrateAsync();
+        var realtime = new InvitationRealtime();
+        var invitations = new RemoteContractInvitationCommitter(db, communication, realtime, NullLogger<RemoteContractInvitationCommitter>.Instance);
+        var storage = new RacingStorage(1);
+        var service = CreateService(db, storage, invitations: invitations);
+        var admin = Guid.NewGuid();
+        var buyer = Guid.NewGuid();
+        var deadline = DateTimeOffset.UtcNow.AddHours(2);
+        var pdf = CreatePdf();
+        var id = Guid.NewGuid();
+        await service.OpenParkingDraftAsync(id, admin, buyer, "B-02", deadline, pdf, default);
+        var draft = await service.GetAsync(admin, true, id, default);
+        var twoParty = await service.SelectSigningModeAsync(admin, id, new(RemoteSigningMode.INVESTOR_AND_RESIDENT, false, draft.Version), default);
+        var selected = await service.SelectSigningModeAsync(admin, id, new(RemoteSigningMode.PRE_SIGNED_INVESTOR, false, twoParty.Version), default);
+        var extendedDeadline = new DateTimeOffset(deadline.UtcDateTime.Date.AddDays(4), TimeSpan.Zero);
+        var updated = await service.UpdateMetadataAsync(admin, id, new("Chỗ đỗ B-02", extendedDeadline, selected.Version), default);
+        Assert.Equal("Chỗ đỗ B-02", updated.ContractName);
+        var active = (await service.ParkingStateAsync(id, buyer, deadline.AddMinutes(1), default))!;
+        Assert.Equal("DRAFT", active.Status);
+        Assert.Equal(extendedDeadline, active.Deadline);
+
+        await service.SetFieldsAsync(admin, id, [new(SignatureRole.RESIDENT, 1, 10, 60, 150, 35)], default);
+        await service.SendAsync(admin, id, new(), default);
+        var notice = await communication.Notifications.AsNoTracking().SingleAsync();
+        var sent = await db.Events.AsNoTracking().SingleAsync(e => e.ContractId == id && e.Type == "CONTRACT_SENT_FOR_RESIDENT_SIGNATURE");
+        Assert.Equal(sent.Id, notice.SourceEventId);
+        Assert.Equal(buyer, notice.RecipientUserId);
+        Assert.Equal(admin, notice.SenderUserId);
+        Assert.Equal("REMOTE_CONTRACT", notice.SourceType);
+        Assert.Equal($"/remote-contracts/{id}", notice.ActionPath);
+        Assert.Contains(updated.ContractName, notice.Message);
+        Assert.Equal((buyer, notice.Id), Assert.Single(realtime.Deliveries));
+        await Assert.ThrowsAsync<RemoteContractException>(() => service.SendAsync(admin, id, new(), default));
+        Assert.Equal(1, await communication.Notifications.CountAsync());
+        Assert.False((await service.ParkingStateAsync(id, buyer, DateTimeOffset.UtcNow, default))!.FullySigned);
+        var sign = await service.BeginSigningAsync(buyer, false, id, new(SignatureMethod.TYPE, null, "Resident", "Arial"), default);
+        var completed = await service.VerifyAndFinalizeAsync(buyer, false, id, new(sign.SessionId, "123456"), default);
+        Assert.True((await service.ParkingStateAsync(id, buyer, DateTimeOffset.UtcNow, default))!.FullySigned);
+        Assert.Equal("metadata_edit_not_allowed", (await Assert.ThrowsAsync<RemoteContractException>(() => service.UpdateMetadataAsync(
+            admin, id, new("Tên khác", extendedDeadline, completed.Version), default))).Code);
+
+        var deletedId = Guid.NewGuid();
+        await service.OpenParkingDraftAsync(deletedId, admin, buyer, "B-03", deadline, pdf, default);
+        await service.DeleteDraftAsync(admin, deletedId, default);
+        Assert.False(await db.Contracts.AnyAsync(c => c.Id == deletedId));
+        Assert.Equal("CANCELLED", (await service.ParkingStateAsync(deletedId, buyer, DateTimeOffset.UtcNow, default))!.Status);
+        Assert.Null(await service.ParkingStateAsync(deletedId, Guid.NewGuid(), DateTimeOffset.UtcNow, default));
+        Assert.Equal("parking_contract_deleted", (await Assert.ThrowsAsync<RemoteContractException>(() =>
+            service.OpenParkingDraftAsync(deletedId, admin, buyer, "B-03", deadline, pdf, default))).Code);
+    }
+
+    [RemotePostgresFact]
+    public async Task Overdue_parking_metadata_cannot_extend_hold_before_expiration_worker_runs()
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db, new RacingStorage(1));
+        var admin = Guid.NewGuid();
+        var buyer = Guid.NewGuid();
+        foreach (var status in new[] { RemoteContractStatus.DRAFT, RemoteContractStatus.INVESTOR_SIGNED_DRAFT,
+            RemoteContractStatus.PENDING_RESIDENT_SIGNATURE })
+        {
+            var id = Guid.NewGuid();
+            await service.OpenParkingDraftAsync(id, admin, buyer, "B-09", DateTimeOffset.UtcNow.AddHours(1), CreatePdf(), default);
+            var past = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await db.Contracts.Where(x => x.Id == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Deadline, past)
+                .SetProperty(x => x.Status, status));
+            db.ChangeTracker.Clear();
+            var snapshot = await db.Contracts.AsNoTracking().SingleAsync(x => x.Id == id);
+            var eventCount = await db.Events.CountAsync(x => x.ContractId == id);
+            var error = await Assert.ThrowsAsync<RemoteContractException>(() => service.UpdateMetadataAsync(admin, id,
+                new("Extended without renewal", DateTimeOffset.UtcNow.AddDays(2), snapshot.Version), default));
+            Assert.Equal(409, error.Status);
+            db.ChangeTracker.Clear();
+            var unchanged = await db.Contracts.AsNoTracking().SingleAsync(x => x.Id == id);
+            Assert.Equal(snapshot.Deadline, unchanged.Deadline);
+            Assert.Equal(snapshot.ContractName, unchanged.ContractName);
+            Assert.Equal(snapshot.Status, unchanged.Status);
+            Assert.Equal(eventCount, await db.Events.CountAsync(x => x.ContractId == id));
+        }
+    }
+
+    [RemotePostgresFact]
+    public async Task Renewing_expired_parking_contract_restores_its_signing_step_only_after_hold_is_renewed()
+    {
+        await using var db = CreateDb();
+        var renewal = new ReservationRenewal();
+        var service = CreateService(db, new RacingStorage(1), renewal);
+        var id = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+        var buyer = Guid.NewGuid();
+        var deadline = DateTimeOffset.UtcNow.AddHours(1);
+        var newDeadline = new DateTimeOffset(deadline.UtcDateTime.Date.AddDays(3), TimeSpan.Zero);
+        await service.OpenParkingDraftAsync(id, admin, buyer, "B-05", deadline, CreatePdf(), default);
+        Assert.Equal("EXPIRED", (await service.ParkingStateAsync(id, buyer, deadline.AddMinutes(1), default))!.Status);
+        db.ChangeTracker.Clear();
+        var expired = await service.GetAsync(admin, true, id, default);
+        renewal.Blocked = true;
+        var blocked = await Assert.ThrowsAsync<RemoteContractException>(() => service.RenewDeadlineAsync(admin, id, new(newDeadline, expired.Version), default));
+        Assert.Equal("parking_sale_unavailable", blocked.Code);
+        Assert.Equal("EXPIRED", (await service.GetAsync(admin, true, id, default)).Status);
+        renewal.Blocked = false;
+        var renewed = await service.RenewDeadlineAsync(admin, id, new(newDeadline, expired.Version), default);
+        Assert.Equal("DRAFT", renewed.Status);
+        Assert.Equal((id, admin, buyer, newDeadline, false), renewal.Last);
+
+        await service.SelectSigningModeAsync(admin, id, new(RemoteSigningMode.PRE_SIGNED_INVESTOR, true, renewed.Version), default);
+        await service.SetFieldsAsync(admin, id, [new(SignatureRole.RESIDENT, 1, 10, 60, 150, 35)], default);
+        await service.SendAsync(admin, id, new(), default);
+        var past = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await db.Contracts.Where(x => x.Id == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Deadline, past));
+        db.ChangeTracker.Clear();
+        expired = await service.GetAsync(admin, true, id, default);
+        renewed = await service.RenewDeadlineAsync(admin, id, new(newDeadline, expired.Version), default);
+        Assert.Equal("PENDING_RESIDENT_SIGNATURE", renewed.Status);
+        Assert.Equal((id, admin, buyer, newDeadline, true), renewal.Last);
+        var challenge = await service.BeginSigningAsync(buyer, false, id, new(SignatureMethod.TYPE, null, "Resident", "Arial"), default);
+        Assert.NotEqual(Guid.Empty, challenge.SessionId);
+    }
+
+    private sealed class ReservationRenewal : IParkingReservationRenewal
+    {
+        public bool Blocked { get; set; }
+        public (Guid, Guid, Guid, DateTimeOffset, bool) Last { get; private set; }
+        public Task RenewAsync(Guid id, Guid admin, Guid buyer, DateTimeOffset deadline, bool ready, CancellationToken ct)
+        {
+            if (Blocked) throw new RemoteContractException(409, "parking_sale_unavailable", "Ô đã có người giữ.");
+            Last = (id, admin, buyer, deadline, ready);
+            return Task.CompletedTask;
+        }
     }
 
     [RemotePostgresFact]
@@ -165,9 +310,22 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
         Assert.Empty(await writer.SignatureFields.AsNoTracking().ToArrayAsync());
     }
 
-    private static RemoteContractService CreateService(RemoteOnlineSignDbContext db, RacingStorage storage) =>
+    private static RemoteContractService CreateService(RemoteOnlineSignDbContext db, RacingStorage storage,
+        IParkingReservationRenewal? renewal = null, IRemoteContractInvitationCommitter? invitations = null) =>
         new(db, storage, new FakeOtp(), new PdfSignatureStamper(), NullLogger<RemoteContractService>.Instance,
-            new ResidentAccess(), new Accounts(), new Residents(), new RemoteContractCodeGenerator(db));
+            new ResidentAccess(), new Accounts(), new Residents(), new RemoteContractCodeGenerator(db), parkingRenewal: renewal, invitations: invitations);
+
+    private sealed class InvitationRealtime : IFinanceNotificationRealtime
+    {
+        public List<(Guid UserId, Guid NoticeId)> Deliveries { get; } = [];
+        public Task CreatedAsync(Guid recipientUserId, FinanceNotificationUpdate notice, CancellationToken ct)
+        {
+            Deliveries.Add((recipientUserId, notice.Id));
+            return Task.CompletedTask;
+        }
+
+        public Task ReadStateChangedAsync(Guid recipientUserId, CancellationToken ct) => Task.CompletedTask;
+    }
 
     private static async Task<(RemoteDocumentMetadata? Result, Exception? Error)> Capture(Func<Task<RemoteDocumentMetadata>> action)
     {

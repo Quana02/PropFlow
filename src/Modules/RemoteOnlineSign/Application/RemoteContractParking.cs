@@ -1,12 +1,20 @@
 using Microsoft.EntityFrameworkCore;
 using PropFlow.Modules.RemoteOnlineSign.Domain;
+using System.Text.Json;
 
 namespace PropFlow.Modules.RemoteOnlineSign.Application;
 
-public sealed record RemoteParkingSigningState(string Status, bool ReadyForResident, bool FullySigned);
+public sealed record RemoteParkingSigningState(string Status, bool ReadyForResident, bool FullySigned, DateTimeOffset? Deadline = null);
+
+public interface IParkingReservationRenewal
+{
+    Task RenewAsync(Guid purchaseId, Guid admin, Guid buyer, DateTimeOffset deadline, bool readyForResident, CancellationToken ct);
+}
 
 public sealed partial class RemoteContractService
 {
+    private const string ParkingDraftDeleted = "PARKING_CONTRACT_DRAFT_DELETED";
+
     public static void ValidateParkingPdf(byte[] pdf) => ValidateOriginalPdf(pdf, pdf.LongLength);
 
     public async Task OpenParkingDraftAsync(Guid id, Guid admin, Guid buyer, string spaceLabel, DateTimeOffset deadline,
@@ -15,16 +23,19 @@ public sealed partial class RemoteContractService
         await EnsureEligibleResidentAsync(buyer, true, ct);
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"parking-contract:" + id}, 8))", ct);
+            await LockParkingContractCreationAsync(id, ct);
             var current = await db.Contracts.SingleOrDefaultAsync(contract => contract.Id == id, ct);
             var now = DateTimeOffset.UtcNow;
-            if (deadline <= now) throw ParkingContractLocked();
             if (current is null)
             {
+                if (await WasParkingDraftDeletedAsync(id, ct))
+                    throw new RemoteContractException(409, "parking_contract_deleted", "Bản nháp đã được xóa. Ô đỗ sẽ được giải phóng.");
+                if (deadline <= now)
+                    throw new RemoteContractException(409, "parking_reservation_expired", "Thời gian giữ chỗ đã hết.");
                 db.Contracts.Add(new RemoteContract
                 {
                     Id = id, CreatorId = admin, ResidentId = buyer, ParkingBuyerUserId = buyer,
-                    SigningMode = RemoteSigningMode.INVESTOR_AND_RESIDENT, Deadline = deadline.ToUniversalTime(),
+                    SigningMode = RemoteSigningMode.UNSELECTED, Deadline = deadline.ToUniversalTime(),
                     ContractCode = await codes.NextAsync(now, ct), ContractName = NormalizeContractName($"Mua ô đỗ {spaceLabel}"),
                     CreatedAt = now, MetadataUpdatedAt = now
                 });
@@ -44,9 +55,8 @@ public sealed partial class RemoteContractService
     public async Task<RemoteParkingSigningState?> ParkingStateAsync(Guid id, Guid buyer, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"parking-contract:" + id}, 8))", ct);
-        // The deadline is immutable for parking. Mark even drafts terminal so a
-        // late API retry cannot send them to a resident after the hold is released.
+        await LockParkingContractCreationAsync(id, ct);
+        // Expire drafts as well so an expired hold cannot be sent to a resident.
         await db.Contracts.Where(c => c.Id == id && c.ParkingBuyerUserId == buyer && c.Deadline <= now
             && (c.Status == RemoteContractStatus.DRAFT || c.Status == RemoteContractStatus.INVESTOR_SIGNED_DRAFT))
             .ExecuteUpdateAsync(set => set.SetProperty(c => c.Status, RemoteContractStatus.EXPIRED)
@@ -55,16 +65,33 @@ public sealed partial class RemoteContractService
             .Select(c => new
             {
                 c.Status,
+                c.Deadline,
+                c.SigningMode,
                 Final = db.Documents.Any(d => d.ContractId == id && d.IsFinal),
                 AdminSigned = db.SigningSessions.Any(s => s.ContractId == id && s.Role == SignatureRole.INVESTOR && s.SignerId == c.CreatorId && s.FinalizedAt != null),
                 BuyerSigned = db.SigningSessions.Any(s => s.ContractId == id && s.Role == SignatureRole.RESIDENT && s.SignerId == buyer && s.FinalizedAt != null)
             }).SingleOrDefaultAsync(ct);
+        var deletionMetadata = ParkingDraftDeletionMetadata(buyer);
+        var deleted = state is null && await db.Events.AnyAsync(e => e.ContractId == id && e.Type == ParkingDraftDeleted && e.Metadata == deletionMetadata, ct);
         await transaction.CommitAsync(ct);
+        if (deleted) return new(RemoteContractStatus.CANCELLED.ToString(), false, false);
         return state is null ? null : new(state.Status.ToString(),
             state.Status is RemoteContractStatus.PENDING_RESIDENT_SIGNATURE or RemoteContractStatus.COMPLETED,
-            state.Status == RemoteContractStatus.COMPLETED && state.Final && state.AdminSigned && state.BuyerSigned);
+            state.Status == RemoteContractStatus.COMPLETED && state.Final && state.BuyerSigned
+                && (state.AdminSigned || state.SigningMode == RemoteSigningMode.PRE_SIGNED_INVESTOR), state.Deadline);
+    }
+
+    private Task<bool> WasParkingDraftDeletedAsync(Guid id, CancellationToken ct) =>
+        db.Events.AnyAsync(e => e.ContractId == id && e.Type == ParkingDraftDeleted, ct);
+
+    private static string ParkingDraftDeletionMetadata(Guid buyer) => JsonSerializer.Serialize(new { buyer });
+
+    private async Task LockParkingContractCreationAsync(Guid id, CancellationToken ct)
+    {
+        if (db.Database.IsRelational())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"parking-contract:" + id}, 8))", ct);
     }
 
     private static RemoteContractException ParkingContractLocked() =>
-        new(409, "parking_contract_locked", "Hợp đồng mua ô đỗ gắn với người mua, chế độ hai bên ký và hạn giữ chỗ.");
+        new(409, "parking_contract_locked", "Hợp đồng mua ô đỗ được gắn với yêu cầu mua và cư dân đã giữ chỗ.");
 }

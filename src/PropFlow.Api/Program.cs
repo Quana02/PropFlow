@@ -263,6 +263,7 @@ builder.Services.AddHttpClient("RemoteContractCloudinary", client => client.Time
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Infrastructure.Storage.IRemotePdfStorage, PropFlow.Modules.RemoteOnlineSign.Infrastructure.Storage.CloudinaryRemotePdfStorage>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IPdfSignatureStamper, PropFlow.Modules.RemoteOnlineSign.Application.PdfSignatureStamper>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IRemoteContractStatusNotifier, PropFlow.Modules.RemoteOnlineSign.Presentation.RemoteContractStatusNotifier>();
+builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IRemoteContractInvitationCommitter, RemoteContractInvitationCommitter>();
 builder.Services.AddHostedService<PropFlow.Modules.RemoteOnlineSign.Application.RemoteOnlineSignExpirationWorker>();
 
 builder.Services.AddDbContext<MaintenanceDbContext>((services, options) =>
@@ -321,6 +322,7 @@ builder.Services.AddScoped<PropFlow.Modules.Complaints.Application.IComplaintCom
 builder.Services.AddScoped<PropFlow.Modules.Complaints.Application.IComplaintContextSource, ComplaintContextSource>();
 builder.Services.AddScoped<PropFlow.Modules.Complaints.Application.ComplaintUseCases>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.RemoteContractService>();
+builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IParkingReservationRenewal, ParkingReservationRenewal>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.IRemoteContractCodeGenerator, PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.RemoteContractCodeGenerator>();
 builder.Services.AddHostedService<PropFlow.Modules.RemoteOnlineSign.Application.RemoteOnlineSignSignatureCleanupWorker>();
 builder.Services.AddScoped<PropFlow.Modules.Communication.Application.Announcements.IAnnouncementStore, EfAnnouncementStore>();

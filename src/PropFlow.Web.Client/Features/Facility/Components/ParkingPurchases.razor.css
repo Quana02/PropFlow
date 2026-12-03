@@ -47,8 +47,7 @@
 .purchase-row { container-type: inline-size; }
 .purchase-title { border-bottom: 1px solid var(--purchase-line); }
 
-.purchase-identity,
-.purchase-work-heading {
+.purchase-identity {
     display: flex;
     align-items: center;
     gap: .65rem;
@@ -104,7 +103,7 @@
     --purchase-state: var(--pf-warning, #92400e);
 }
 .purchase-status:is([data-status="APPROVED"], [data-status="SIGNING"]) { --purchase-state: var(--purchase-accent); }
-.purchase-status[data-status="SOLD"], .purchase-status.is-complete { --purchase-state: var(--pf-success, #047857); }
+.purchase-status[data-status="SOLD"] { --purchase-state: var(--pf-success, #047857); }
 .purchase-status[data-status="REJECTED"] { --purchase-state: var(--pf-danger, #b91c1c); }
 
 .purchase-content {
@@ -150,7 +149,6 @@
     background: var(--purchase-soft);
 }
 
-.purchase-work-heading { justify-content: space-between; flex-wrap: wrap; width: 100%; }
 .purchase-work h3 { margin: 0; font-size: .96rem; font-weight: 740; }
 .purchase-work p { margin: 0; color: var(--purchase-muted); font-size: .85rem; }
 

@@ -33,7 +33,8 @@ public sealed class ParkingController(ParkingWorkspace workspace):ControllerBase
     public Task<IActionResult> List(CancellationToken ct)=>Run(()=>workspace.ListAsync(ct));
     [HttpPost,ProducesResponseType(typeof(ParkingAreaView),200)]
     public Task<IActionResult> Create(CreateParkingArea input,CancellationToken ct)=>Run(()=>workspace.CreateAsync(input,Actor,ct));
-    [HttpGet("{id:guid}"),ProducesResponseType(typeof(ParkingAreaView),200)]
+    [HttpGet("{id:guid}"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(ParkingAreaView),200)]
     public Task<IActionResult> Get(Guid id,CancellationToken ct)=>Run(()=>workspace.GetAsync(id,ct));
     [HttpPut("{id:guid}/draft"),RequestSizeLimit(1024*1024),ProducesResponseType(typeof(ParkingAreaView),200)]
     public Task<IActionResult> Save(Guid id,SaveParkingDrawing input,CancellationToken ct)=>Run(()=>workspace.SaveAsync(id,input,Actor,ct));

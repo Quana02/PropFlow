@@ -9,6 +9,8 @@
 @using PropFlow.Web.Client.Features.RemoteOnlineSign.Models
 @using PropFlow.Web.Client.Features.RemoteOnlineSign.Services
 @using PropFlow.Web.Client.Features.RemoteOnlineSign.Components
+@using PropFlow.Web.Client.Features.Facility.Services
+@inject ParkingApi Parking
 @inject RemoteOnlineSignApiClient Remote
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
@@ -21,13 +23,31 @@ else if (contract is not null) {
 <section class="remote-workspace @(IsAdmin ? "remote-workspace-admin" : null)">
  <header class="workspace-header">
   <div class="workspace-title"><button class="remote-back" @onclick="NavigateList" aria-label="Quay lại danh sách hợp đồng"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span>Danh sách</span></button><div><h1 title="@contract.ContractName">@contract.ContractName</h1><p class="workspace-subtitle">@contract.ContractCode</p></div></div>
-  <div class="workspace-actions"><span class="status-pill" data-tone="@StatusTone(contract.Status)">@Status(contract.Status)</span>@if(CanSign){<button class="remote-primary" @onclick="OpenSigning">Ký hợp đồng</button>}</div>
+  <div class="workspace-actions">
+   <span class="status-pill" data-tone="@StatusTone(contract.Status)">@Status(contract.Status)</span>
+   @if(CanSign){<button class="remote-primary" @onclick="OpenSigning">Ký hợp đồng</button>}
+   @if (IsAdmin && contract is { IsParkingPurchase: true, Status: "COMPLETED" })
+   {
+    <button type="button" class="remote-primary" @onclick="SendParkingInvoiceAsync" disabled="@busy">Phát hành và gửi hóa đơn</button>
+   }
+  </div>
  </header>
  <div class="workspace-controls">
  @if(IsAdmin && contract.Status is "DRAFT" or "INVESTOR_SIGNED_DRAFT") { <ol class="workspace-stepper" aria-label="Các bước thiết lập hợp đồng"><li class="@StepClass(1)"><span>1</span><small>Chế độ ký</small></li><li class="@StepClass(2)"><span>2</span><small>Vị trí chữ ký</small></li>@if(contract.SigningMode=="INVESTOR_AND_RESIDENT"){<li class="@StepClass(3)"><span>3</span><small>Chủ đầu tư ký</small></li>}<li class="@StepClass(contract.SigningMode=="INVESTOR_AND_RESIDENT"?4:3)"><span>@(contract.SigningMode=="INVESTOR_AND_RESIDENT"?4:3)</span><small>Chọn cư dân</small></li><li class="@StepClass(contract.SigningMode=="INVESTOR_AND_RESIDENT"?5:4)"><span>@(contract.SigningMode=="INVESTOR_AND_RESIDENT"?5:4)</span><small>Gửi hợp đồng</small></li></ol> }
  @if(showModeConfirmation) { <RemoteModeChangeDialog Busy="@busy" Error="@modeChangeError" OnCancel="() => showModeConfirmation=false" OnConfirm="() => SaveModeAsync(true)" /> }
  <nav class="workspace-toolbar" aria-label="Công cụ hợp đồng">
-  @if(IsAdmin&&contract.Status=="DRAFT"){<button class='@(activePanel == "fields" ? "active" : "")' @onclick='() => OpenPanel("fields")'>Vùng ký</button>@if(CanAssignResident){<button class='@(activePanel == "resident" ? "active" : "")' @onclick="ContinueToResident">Chọn cư dân</button>}}@if(IsAdmin&&contract.Status=="INVESTOR_SIGNED_DRAFT"&&CanAssignResident){<button class='@(activePanel == "resident" ? "active" : "")' @onclick="ContinueToResident">Chọn cư dân</button>}@if(IsAdmin&&CanSend){<button class='@(activePanel == "send" ? "active" : "")' @onclick='() => OpenPanel("send")'>Gửi hợp đồng</button>}
+  @if (IsAdmin && contract.Status == "DRAFT" && contract.SigningMode != "UNSELECTED")
+  {
+      <button class='@(activePanel == "fields" ? "active" : "")' @onclick='() => OpenPanel("fields")'>Vùng ký</button>
+  }
+  @if (IsAdmin && CanAssignResident)
+  {
+      <button class='@(activePanel == "resident" ? "active" : "")' @onclick="ContinueToResident">Chọn cư dân</button>
+  }
+  @if (IsAdmin && CanSend)
+  {
+      <button class='@(activePanel == "send" ? "active" : "")' @onclick='() => OpenPanel("send")'>Gửi hợp đồng</button>
+  }
   @if(CanSign){<button class='@(activePanel == "sign" ? "active" : "")' @onclick="OpenSigning">Chữ ký</button>}
   <span class="toolbar-spacer"></span>
   <button @onclick="ZoomOutAsync" disabled="@(busy||document is null)" title="Thu nhỏ">−</button><span>@(Math.Round(viewerZoom*100))%</span><button @onclick="ZoomInAsync" disabled="@(busy||document is null)" title="Phóng to">+</button>
@@ -54,8 +74,16 @@ else if (contract is not null) {
    </main>
   <aside class="workspace-side">
    @if(ActiveSidebarPanel=="progress")
-   { <div class="side-panel">
-    <header class="side-panel__header"><span class="side-panel__icon material-symbols-outlined" aria-hidden="true">description</span><div class="side-panel__heading"><h2>@(IsAdmin?"Tiến độ hợp đồng":"Thông tin hợp đồng")</h2><p>@SigningProgress(contract)</p></div></header>
+   {
+    var choosingMode = IsAdmin && contract.Status == "DRAFT";
+    <div class="side-panel">
+    <header class="side-panel__header">
+        <span class="side-panel__icon material-symbols-outlined" aria-hidden="true">description</span>
+        <div class="side-panel__heading">
+            <h2>@(choosingMode ? "Chọn chế độ ký" : IsAdmin ? "Tiến độ hợp đồng" : "Thông tin hợp đồng")</h2>
+            <p>@(choosingMode ? "Chọn cách ký phù hợp với PDF trước khi đặt vùng ký." : SigningProgress(contract))</p>
+        </div>
+    </header>
     <div class="side-panel__body">
      @if(IsAdmin&&contract.Status=="DRAFT"){<section class="side-section"><p class="side-kicker">Bước 1/@(contract.SigningMode=="INVESTOR_AND_RESIDENT"?"5":"4") · Chế độ ký</p><div class="side-modes"><label class="workspace-mode-card @(selectedSigningMode == "INVESTOR_AND_RESIDENT" ? "selected" : "")"><input type="radio" name="detail-signing-mode" value="INVESTOR_AND_RESIDENT" @onchange='() => selectedSigningMode = "INVESTOR_AND_RESIDENT"' checked="@(selectedSigningMode == "INVESTOR_AND_RESIDENT")" /><span class="material-symbols-outlined" aria-hidden="true">group</span><span><strong>Hai bên ký</strong><small>Chủ đầu tư và cư dân lần lượt ký.</small></span></label><label class="workspace-mode-card @(selectedSigningMode == "PRE_SIGNED_INVESTOR" ? "selected" : "")"><input type="radio" name="detail-signing-mode" value="PRE_SIGNED_INVESTOR" @onchange='() => selectedSigningMode = "PRE_SIGNED_INVESTOR"' checked="@(selectedSigningMode == "PRE_SIGNED_INVESTOR")" /><span class="material-symbols-outlined" aria-hidden="true">file_download_done</span><span><strong>PDF đã được chủ đầu tư ký sẵn</strong><small>Chỉ yêu cầu cư dân ký.</small></span></label></div><button class="side-btn side-btn--primary side-btn--block" disabled="@(busy||string.IsNullOrWhiteSpace(selectedSigningMode))" @onclick="SelectModeAsync">@(busy?"Đang lưu…":contract.SigningMode=="UNSELECTED"?"Lưu và tiếp tục":"Lưu thay đổi")</button><div class="side-divider"></div></section>}
      @if(!(IsAdmin&&contract.Status=="DRAFT")){var st=SideStatus;<div class="side-status" data-tone="@st.Tone"><span class="material-symbols-outlined" aria-hidden="true">@st.Icon</span><div><strong>@st.Title</strong><p>@st.Text</p></div></div>}
@@ -117,9 +145,15 @@ else if (contract is not null) {
    </div> }
    else if(ActiveSidebarPanel=="fields"&&IsAdmin&&contract.Status=="DRAFT")
     { <div class="side-panel">
-    <header class="side-panel__header"><span class="side-panel__icon material-symbols-outlined" aria-hidden="true">draw</span><div class="side-panel__heading"><h2>Vùng ký</h2><p>Chọn trang rồi thêm vùng ký. Kéo để di chuyển, kéo góc để đổi kích thước.</p></div></header>
+    <header class="side-panel__header">
+        <span class="side-panel__icon material-symbols-outlined" aria-hidden="true">draw</span>
+        <div class="side-panel__heading">
+            <h2>Vùng ký</h2>
+            <p>@(contract.SigningMode == "PRE_SIGNED_INVESTOR" ? "PDF đã ký sẵn. Chỉ cần đặt một vùng ký cho cư dân." : "Hai bên ký. Cần một vùng cho Chủ đầu tư và một vùng cho cư dân.")</p>
+        </div>
+    </header>
     <div class="side-panel__body">
-     <button class="side-link" @onclick="BackToMode" disabled="@busy"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Chế độ ký</button>
+     <button class="side-link" @onclick="BackToMode" disabled="@busy"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Đổi chế độ ký</button>
      <div class="side-actions">
       @if(contract.SigningMode!="PRE_SIGNED_INVESTOR"){<button class="side-btn side-btn--ghost" @onclick="AddInvestor" disabled="@busy"><span class="material-symbols-outlined" aria-hidden="true">add</span>Vùng Chủ đầu tư</button>}
       <button class="side-btn side-btn--ghost" @onclick="AddResident" disabled="@busy"><span class="material-symbols-outlined" aria-hidden="true">add</span>Vùng Cư dân</button>
@@ -151,14 +185,63 @@ else if (contract is not null) {
  [Parameter] public Guid Id {get;set;} private RemoteContractSummary? contract; private RemoteDocumentMetadata? document; private List<RemoteSignatureField> fields=[]; private List<RemoteAuditEvent> history=[]; private List<RemoteResidentCandidate> residentCandidates=[]; private RemoteResidentCandidate? selectedResident; private CancellationTokenSource? residentSearchCts; private bool residentSearching,loading=true,busy,error,isAdmin,viewerRefresh,showSigning,fieldsDirty,documentFailed,viewerFailed,pdfRendered; private string activePanel="progress"; private string? message,residentSearch,signatureMethod="TYPE",otp,selectedFieldRole; private byte[]? signatureImage; private Guid sessionId; private DateTimeOffset? otpExpiresAt,otpResendAfter; private DateTimeOffset otpClock=DateTimeOffset.UtcNow; private Timer? otpTimer; private ElementReference viewerHost; private IJSObjectReference? pdfModule,signatureModule; private DotNetObjectReference<RemoteContractDetail>? dotNet; private int viewerPage=1,viewerRotation; private decimal viewerZoom=1m;
  private bool IsAdmin=>isAdmin; private IEnumerable<RemoteAuditEvent> VisibleHistory=>isAdmin?history:history.Where(x=>x.Type!="CONTRACT_METADATA_UPDATED"||MetadataVisibleToResident(x.Metadata)); private bool HasRequiredFields=>contract is not null&&(contract.SigningMode=="PRE_SIGNED_INVESTOR"?fields.Count==1&&fields[0].Role=="RESIDENT":fields.Any(x=>x.Role=="INVESTOR")&&fields.Any(x=>x.Role=="RESIDENT")); private bool HasSavedRequiredFields=>HasRequiredFields&&!fieldsDirty; private int CurrentSetupStep=>contract is null?1:contract.SigningMode=="UNSELECTED"?1:!HasSavedRequiredFields?2:contract.SigningMode=="INVESTOR_AND_RESIDENT"&&contract.Status=="DRAFT"?3:contract.SigningMode=="INVESTOR_AND_RESIDENT"&&contract.Status=="INVESTOR_SIGNED_DRAFT"?(contract.ResidentId is null?4:5):contract.ResidentId is null?3:4; private int DisplayedSetupStep=>IsAdmin&&contract?.Status=="DRAFT"?activePanel switch{"mode"=>1,"fields"=>2,"sign"=>3,"resident"=>contract.SigningMode=="INVESTOR_AND_RESIDENT"?4:3,_=>CurrentSetupStep}:CurrentSetupStep; private string ActiveSidebarPanel=>IsAdmin&&contract?.Status=="DRAFT"&&(activePanel=="progress"||activePanel=="mode")?(activePanel=="mode"?"progress":CurrentSetupStep switch{2=>"fields",3=>contract?.SigningMode=="INVESTOR_AND_RESIDENT"?"sign":"resident",_=>"progress"}):activePanel; private bool CanAssignResident=>contract is not null&&HasSavedRequiredFields&&(contract.SigningMode=="PRE_SIGNED_INVESTOR"&&contract.Status=="DRAFT"||contract.SigningMode=="INVESTOR_AND_RESIDENT"&&contract.Status=="INVESTOR_SIGNED_DRAFT"); private bool CanSend=>CanAssignResident&&contract?.ResidentId is not null; private bool CanSign=>contract is not null&&document is not null&&pdfRendered&&((isAdmin&&((contract.Status=="PENDING_INVESTOR_SIGNATURE")||(contract.Status=="DRAFT"&&contract.SigningMode=="INVESTOR_AND_RESIDENT"&&HasSavedRequiredFields)))||(!isAdmin&&contract.Status=="PENDING_RESIDENT_SIGNATURE")); private bool OtpExpired=>otpExpiresAt is { } expiry&&otpClock>=expiry; private bool CanResendOtp=>otpResendAfter is null||otpClock>=otpResendAfter; private string OtpRemaining=>otpExpiresAt is not { } expiry?"--":FormatRemaining(expiry-otpClock); private string ResendRemaining=>otpResendAfter is not { } resend||otpClock>=resend?"ngay":FormatRemaining(resend-otpClock); private bool detailInitialized,realtimeSubscribed;
  private string? selectedSigningMode,modeChangeError,rejectError; private bool showModeConfirmation,showReject; private Guid currentUserId;
- private async Task SelectModeAsync(){if(contract is null||string.IsNullOrWhiteSpace(selectedSigningMode))return;if(contract.SigningMode!=selectedSigningMode&&fields.Count!=0){modeChangeError=null;showModeConfirmation=true;return;}await SaveModeAsync(false);}
- private async Task SaveModeAsync(bool confirm){if(contract is null||string.IsNullOrWhiteSpace(selectedSigningMode))return;busy=true;modeChangeError=null;try{var result=await Remote.SelectSigningModeAsync(contract.Id,new(selectedSigningMode,confirm,contract.Version));if(!result.IsSuccess){modeChangeError=result.Message??"Không thể lưu chế độ ký.";return;}showModeConfirmation=false;message="Đã lưu chế độ ký.";await ReloadAsync();activePanel="fields";await InvokeAsync(StateHasChanged);}finally{busy=false;}}
+ private Task SendParkingInvoiceAsync() => Work(async () =>
+ {
+     var result = await Parking.SendPurchaseInvoiceAsync(Id);
+     if (result.IsSuccess) message = "Đã phát hành hóa đơn và thông báo cho cư dân.";
+     else SetError(result.Message ?? "Chưa thể phát hành hoặc gửi hóa đơn. Vui lòng thử lại.");
+ });
+ private bool ShouldStartAtSigningMode() =>
+     contract is { Status: "DRAFT", SigningMode: "UNSELECTED" } ||
+     (contract is { IsParkingPurchase: true, Status: "DRAFT", SigningMode: "INVESTOR_AND_RESIDENT" }
+         && fields.Count == 0 && !history.Any(item => item.Type == "SIGNING_MODE_SELECTED"));
+
+ private async Task SelectModeAsync()
+ {
+     if (contract is null || string.IsNullOrWhiteSpace(selectedSigningMode)) return;
+     if (contract.SigningMode == selectedSigningMode)
+     {
+         activePanel = "fields";
+         return;
+     }
+     if (fieldsDirty || fields.Count != 0)
+     {
+         modeChangeError = null;
+         showModeConfirmation = true;
+         return;
+     }
+     await SaveModeAsync(false);
+ }
+
+ private async Task SaveModeAsync(bool confirm)
+ {
+     if (contract is null || string.IsNullOrWhiteSpace(selectedSigningMode)) return;
+     busy = true;
+     modeChangeError = null;
+     try
+     {
+         var result = await Remote.SelectSigningModeAsync(contract.Id, new(selectedSigningMode, confirm, contract.Version));
+         if (!result.IsSuccess)
+         {
+             var failure = result.Message ?? "Không thể lưu chế độ ký.";
+             if (showModeConfirmation) modeChangeError = failure;
+             else SetError(failure);
+             return;
+         }
+         showModeConfirmation = false;
+         error = false;
+         message = "Đã lưu chế độ ký.";
+         await ReloadAsync();
+         activePanel = "fields";
+     }
+     finally { busy = false; }
+ }
  protected override async Task OnParametersSetAsync(){loading=true;var state=await AuthenticationStateProvider.GetAuthenticationStateAsync();isAdmin=state.User.IsInRole("ADMIN");Guid.TryParse(state.User.FindFirst("sub")?.Value,out currentUserId);if(!realtimeSubscribed){Realtime.Changed+=HandleRealtimeChangedAsync;realtimeSubscribed=true;await Realtime.EnsureStartedAsync();}await ReloadAsync();loading=false;}
  private async Task HandleRealtimeChangedAsync(RemoteContractStatusChanged change){if(change.ContractId!=Guid.Empty&&change.ContractId!=Id)return;await InvokeAsync(async()=>{if(change.NewStatus=="EXPIRED"&&showSigning&&!busy){showSigning=false;sessionId=Guid.Empty;otp=null;signatureImage=null;signatureMethod=null;StopOtpClock();SetError("Hợp đồng đã hết hạn ký.");}await ReloadAsync(change.NewStatus=="COMPLETED");StateHasChanged();});}
  protected override async Task OnAfterRenderAsync(bool firstRender){if(viewerRefresh&&document is not null){viewerRefresh=false;await RenderViewerAsync();}}
- private async Task ReloadAsync(bool refreshViewer=true){if(refreshViewer){viewerFailed=false;pdfRendered=false;}var detail=await Remote.GetAsync(Id);if(!detail.IsSuccess||detail.Data is null){SetError(detail.Message??"Không thể tải hợp đồng.");return;}contract=detail.Data;if(contract.SigningMode!="UNSELECTED")selectedSigningMode=contract.SigningMode;else selectedSigningMode=null;var h=await Remote.HistoryAsync(Id);history=h.Data?.ToList()??[];var previousDocument=document;var m=await Remote.MetadataAsync(Id);document=m.Data;documentFailed=!m.IsSuccess&&m.Code is not "document_not_found";if(documentFailed){SetError(m.Message??"Không thể đọc metadata PDF.");}var f=await Remote.FieldsAsync(Id);fields=f.Data?.ToList()??[];fieldsDirty=false;selectedFieldRole=null;viewerRefresh=document is not null&&(refreshViewer||previousDocument?.Id!=document.Id||previousDocument?.Sha256!=document.Sha256);if(!detailInitialized&&isAdmin){activePanel=contract.SigningMode=="UNSELECTED"?"progress":!HasSavedRequiredFields?"fields":contract.SigningMode=="INVESTOR_AND_RESIDENT"&&contract.Status=="DRAFT"?"sign":CanAssignResident?(contract.ResidentId is null?"resident":"send"):"progress";}detailInitialized=true;}
+ private async Task ReloadAsync(bool refreshViewer=true){if(refreshViewer){viewerFailed=false;pdfRendered=false;}var detail=await Remote.GetAsync(Id);if(!detail.IsSuccess||detail.Data is null){SetError(detail.Message??"Không thể tải hợp đồng.");return;}contract=detail.Data;if(contract.SigningMode!="UNSELECTED")selectedSigningMode=contract.SigningMode;else selectedSigningMode=null;var h=await Remote.HistoryAsync(Id);history=h.Data?.ToList()??[];var previousDocument=document;var m=await Remote.MetadataAsync(Id);document=m.Data;documentFailed=!m.IsSuccess&&m.Code is not "document_not_found";if(documentFailed){SetError(m.Message??"Không thể đọc metadata PDF.");}var f=await Remote.FieldsAsync(Id);fields=f.Data?.ToList()??[];fieldsDirty=false;selectedFieldRole=null;viewerRefresh=document is not null&&(refreshViewer||previousDocument?.Id!=document.Id||previousDocument?.Sha256!=document.Sha256);if(!detailInitialized&&isAdmin){activePanel=ShouldStartAtSigningMode()?"mode":contract.SigningMode=="UNSELECTED"?"progress":!HasSavedRequiredFields?"fields":contract.SigningMode=="INVESTOR_AND_RESIDENT"&&contract.Status=="DRAFT"?"sign":CanAssignResident?(contract.ResidentId is null?"resident":"send"):"progress";}detailInitialized=true;}
  private async Task RenderViewerAsync(){var pdf=await Remote.DownloadAsync(Id);if(!pdf.IsSuccess||pdf.Data is null){viewerFailed=true;SetError(pdf.Message??"Không thể tải PDF để xem. Hãy thử lại.");return;}viewerFailed=false;pdfModule??=await JS.InvokeAsync<IJSObjectReference>("import","./Features/RemoteOnlineSign/Pages/remote-pdf-viewer.js");dotNet??=DotNetObjectReference.Create(this);await pdfModule.InvokeVoidAsync("render",viewerHost,pdf.Data.Bytes,viewerPage,(double)viewerZoom,viewerRotation,VisibleOverlayFields(),isAdmin&&contract?.Status=="DRAFT",dotNet);pdfRendered=true;await InvokeAsync(StateHasChanged);} private List<RemoteSignatureField> VisibleOverlayFields()=>contract?.SigningMode=="INVESTOR_AND_RESIDENT"&&contract.Status is not ("DRAFT" or "PENDING_INVESTOR_SIGNATURE")?fields.Where(x=>x.Role!="INVESTOR").ToList():fields;
- private async Task RetryViewerAsync(){viewerFailed=false;await InvokeAsync(StateHasChanged);await RenderViewerAsync();} private void NavigateList()=>Navigation.NavigateTo("/remote-contracts"); private void OpenPanel(string panel)=>activePanel=panel; private void BackToMode(){if(fieldsDirty){SetError("Hãy lưu vùng ký trước khi quay lại chế độ ký.");return;}activePanel="mode";} private void OpenSigning(){showSigning=true;activePanel="sign";} private void CloseSigning(){showSigning=false;} private void OpenReject(){rejectError=null;showReject=true;} private void CloseReject(){if(busy)return;showReject=false;rejectError=null;} private async Task RejectAsync(string reason)=>await Work(async()=>{var r=await Remote.RejectAsync(Id,reason);if(!r.IsSuccess){rejectError=r.Code=="reject_reason_required"||r.Code=="reject_reason_too_long"?r.Message??"Lý do từ chối không hợp lệ.":r.Code=="contract_expired"?"Hợp đồng đã hết hạn ký.":r.Code=="contract_not_pending"?"Hợp đồng không còn ở trạng thái chờ ký.":r.Message??"Không thể gửi yêu cầu từ chối.";return;}showReject=false;rejectError=null;message="Đã từ chối ký hợp đồng.";await ReloadAsync();}); private string? RejectionReason{get{var item=history.Where(x=>x.Type=="CONTRACT_REJECTED"&&x.ActorId==currentUserId).OrderByDescending(x=>x.OccurredAt).FirstOrDefault()??history.Where(x=>x.Type=="CONTRACT_REJECTED").OrderByDescending(x=>x.OccurredAt).FirstOrDefault();if(item is null)return null;try{using var json=JsonDocument.Parse(item.Metadata);return json.RootElement.TryGetProperty("reason",out var value)?value.GetString():null;}catch(JsonException){return null;}}}
+ private async Task RetryViewerAsync(){viewerFailed=false;await InvokeAsync(StateHasChanged);await RenderViewerAsync();} private void NavigateList()=>Navigation.NavigateTo("/remote-contracts"); private void OpenPanel(string panel)=>activePanel=panel; private void BackToMode(){selectedSigningMode=contract?.SigningMode;error=false;message=null;activePanel="mode";} private void OpenSigning(){showSigning=true;activePanel="sign";} private void CloseSigning(){showSigning=false;} private void OpenReject(){rejectError=null;showReject=true;} private void CloseReject(){if(busy)return;showReject=false;rejectError=null;} private async Task RejectAsync(string reason)=>await Work(async()=>{var r=await Remote.RejectAsync(Id,reason);if(!r.IsSuccess){rejectError=r.Code=="reject_reason_required"||r.Code=="reject_reason_too_long"?r.Message??"Lý do từ chối không hợp lệ.":r.Code=="contract_expired"?"Hợp đồng đã hết hạn ký.":r.Code=="contract_not_pending"?"Hợp đồng không còn ở trạng thái chờ ký.":r.Message??"Không thể gửi yêu cầu từ chối.";return;}showReject=false;rejectError=null;message="Đã từ chối ký hợp đồng.";await ReloadAsync();}); private string? RejectionReason{get{var item=history.Where(x=>x.Type=="CONTRACT_REJECTED"&&x.ActorId==currentUserId).OrderByDescending(x=>x.OccurredAt).FirstOrDefault()??history.Where(x=>x.Type=="CONTRACT_REJECTED").OrderByDescending(x=>x.OccurredAt).FirstOrDefault();if(item is null)return null;try{using var json=JsonDocument.Parse(item.Metadata);return json.RootElement.TryGetProperty("reason",out var value)?value.GetString():null;}catch(JsonException){return null;}}}
  private async Task UploadAsync(InputFileChangeEventArgs e)=>await Work(async()=>{try{var r=await Remote.UploadAsync(Id,e.File).WaitAsync(TimeSpan.FromMinutes(2));if(!r.IsSuccess){SetError(r.Message??"Không thể tải PDF.");return;}message="Đã tải PDF gốc.";await ReloadAsync();}catch(TimeoutException){SetError("Tải PDF quá thời gian chờ. Vui lòng thử lại.");}});
  private Task ResidentSearchInputAsync(ChangeEventArgs args){residentSearch=args.Value?.ToString();return ScheduleResidentSearchAsync();}
  private async Task ScheduleResidentSearchAsync(){residentSearchCts?.Cancel();residentCandidates=[];selectedResident=null;if(!isAdmin||string.IsNullOrWhiteSpace(residentSearch)){residentSearching=false;return;}var cts=new CancellationTokenSource();residentSearchCts=cts;try{residentSearching=true;await Task.Delay(350,cts.Token);var r=await Remote.SearchResidentsAsync(residentSearch,cts.Token);if(cts.IsCancellationRequested||residentSearchCts!=cts)return;if(!r.IsSuccess){SetError(r.Message??"Không thể tìm cư dân.");return;}residentCandidates=r.Data?.ToList()??[];}catch(OperationCanceledException){}finally{if(residentSearchCts==cts){residentSearchCts=null;residentSearching=false;}cts.Dispose();}}

@@ -50,16 +50,9 @@ public sealed class ParkingPurchase
 
     internal bool CanCancel => Status is ParkingPurchaseStatus.Requested or ParkingPurchaseStatus.Approved;
 
-    internal void Approve(Guid actor, DateTimeOffset now)
-    {
-        RequireState(ParkingPurchaseStatus.Requested);
-        ApprovedBy = actor;
-        SetStatus(ParkingPurchaseStatus.Approved, now);
-    }
-
     internal void BeginSigning(Guid admin, DateTimeOffset now)
     {
-        RequireState(ParkingPurchaseStatus.Approved);
+        if (!CanCancel) throw StateChanged();
         SigningAdminId = admin;
         SetStatus(ParkingPurchaseStatus.Signing, now);
     }
@@ -78,6 +71,24 @@ public sealed class ParkingPurchase
         if (ContractReady) throw StateChanged();
         ContractReady = true;
         UpdatedAt = now;
+    }
+
+    internal void SyncSigningDeadline(DateTimeOffset deadline, DateTimeOffset now)
+    {
+        RequireState(ParkingPurchaseStatus.Signing);
+        ExpiresAt = deadline;
+        UpdatedAt = now;
+    }
+
+    internal void RenewReservation(DateTimeOffset deadline, bool contractReady, DateTimeOffset now)
+    {
+        if (Status is not (ParkingPurchaseStatus.Signing or ParkingPurchaseStatus.Expired) || InvoiceId is not null)
+            throw StateChanged();
+        ReleasedAt = null;
+        Reason = null;
+        ContractReady = contractReady;
+        ExpiresAt = deadline;
+        SetStatus(ParkingPurchaseStatus.Signing, now);
     }
 
     internal void Complete(DateTimeOffset now)

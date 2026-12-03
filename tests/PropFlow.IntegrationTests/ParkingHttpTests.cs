@@ -24,6 +24,33 @@ namespace PropFlow.IntegrationTests;
 [Trait("Feature","FE-04-Parking-ScopeExtension")]
 public sealed partial class ParkingHttpTests
 {
+    [Theory]
+    [InlineData("MANAGER")]
+    [InlineData("RESIDENT")]
+    [InlineData("STAFF")]
+    public async Task Only_admin_can_process_a_parking_purchase(string role)
+    {
+        await using var app = await Start();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Role", role);
+        client.DefaultRequestHeaders.Add("X-Permission", "MANAGE_OPERATIONS");
+        const string queue = "/api/v1/admin/parking-purchases";
+        var purchase = $"{queue}/{Guid.NewGuid()}";
+        using var upload = new MultipartFormDataContent();
+        upload.Add(new ByteArrayContent("%PDF-1.4"u8.ToArray()), "file", "contract.pdf");
+        using var list = await client.GetAsync(queue);
+        using var create = await client.PutAsync($"{purchase}/contract", upload);
+        using var resume = await client.PostAsync($"{purchase}/contract", null);
+        using var reject = await client.PostAsJsonAsync($"{purchase}/reject", new ParkingPurchaseDecision("Từ chối"));
+        using var invoice = await client.PostAsync($"{purchase}/invoice", null);
+        Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, resume.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, reject.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, invoice.StatusCode);
+        await app.StopAsync();
+    }
+
     [Fact]
     public async Task Manager_can_remove_a_published_drawing_and_republish_the_preserved_draft()
     {
