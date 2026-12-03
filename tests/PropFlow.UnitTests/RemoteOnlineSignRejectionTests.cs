@@ -16,6 +16,73 @@ namespace PropFlow.UnitTests;
 // Uses EF InMemory like the other RemoteOnlineSign tests.
 public sealed class RemoteOnlineSignRejectionTests
 {
+    [Theory]
+    [InlineData(RemoteContractStatus.PENDING_RESIDENT_SIGNATURE)]
+    [InlineData(RemoteContractStatus.REJECTED)]
+    [InlineData(RemoteContractStatus.EXPIRED)]
+    [InlineData(RemoteContractStatus.CANCELLED)]
+    public async Task Parking_metadata_is_locked_after_invitation_or_closure(RemoteContractStatus status)
+    {
+        await using var fixture=new Fixture();
+        var contract=new RemoteContract {CreatorId=fixture.Owner,ResidentId=fixture.Resident,ParkingBuyerUserId=fixture.Resident,
+            ContractName="Original",Status=status,Deadline=DateTimeOffset.UtcNow.AddDays(1)};
+        fixture.Db.Contracts.Add(contract);await fixture.Db.SaveChangesAsync();
+        Assert.Equal(409,(await Assert.ThrowsAsync<RemoteContractException>(()=>fixture.Service.UpdateMetadataAsync(
+            fixture.Owner,contract.Id,new("Changed",contract.Deadline,contract.Version),default))).Status);
+        Assert.Equal("Original",(await fixture.Db.Contracts.AsNoTracking().SingleAsync()).ContractName);
+        Assert.Empty(await fixture.Db.Events.ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task Admin_cancellation_requires_owned_expired_parking_version_and_bounded_reason()
+    {
+        var cancellation=new CancellationProbe();
+        await using var fixture=new Fixture(cancellation);
+        var contract=new RemoteContract {CreatorId=fixture.Owner,ResidentId=fixture.Resident,ParkingBuyerUserId=fixture.Resident,
+            Status=RemoteContractStatus.EXPIRED,Deadline=DateTimeOffset.UtcNow.AddDays(-1)};
+        fixture.Db.Contracts.Add(contract);await fixture.Db.SaveChangesAsync();
+        foreach(var reason in new string?[]{null," ",new('x',401),new('x',500)})
+            Assert.Equal(400,(await Assert.ThrowsAsync<RemoteContractException>(()=>fixture.Service.CancelExpiredParkingContractAsync(
+                fixture.Owner,contract.Id,new(reason,contract.Version),default))).Status);
+        Assert.Equal(404,(await Assert.ThrowsAsync<RemoteContractException>(()=>fixture.Service.CancelExpiredParkingContractAsync(
+            Guid.NewGuid(),contract.Id,new("Reason",contract.Version),default))).Status);
+        Assert.Equal(409,(await Assert.ThrowsAsync<RemoteContractException>(()=>fixture.Service.CancelExpiredParkingContractAsync(
+            fixture.Owner,contract.Id,new("Reason",contract.Version+1),default))).Status);
+        Assert.Equal(0,cancellation.Calls);
+        await fixture.Service.CancelExpiredParkingContractAsync(fixture.Owner,contract.Id,new(new string('x',400),contract.Version),default);
+        Assert.Equal(1,cancellation.Calls);
+        Assert.Equal(RemoteContractStatus.REJECTED,(await fixture.Db.Contracts.AsNoTracking().SingleAsync()).Status);
+        Assert.Single(await fixture.Db.Events.Where(x=>x.Type=="PARKING_CONTRACT_CANCELLED_BY_ADMIN").ToArrayAsync());
+        Assert.Equal(409,(await Assert.ThrowsAsync<RemoteContractException>(()=>fixture.Service.CancelExpiredParkingContractAsync(
+            fixture.Owner,contract.Id,new("Retry",contract.Version),default))).Status);
+        Assert.Equal(1,cancellation.Calls);
+    }
+
+    [Fact]
+    public async Task Admin_cancellation_failure_keeps_contract_expired_without_a_success_event()
+    {
+        var cancellation=new CancellationProbe {Fail=true};
+        await using var fixture=new Fixture(cancellation);
+        var contract=new RemoteContract {CreatorId=fixture.Owner,ResidentId=fixture.Resident,ParkingBuyerUserId=fixture.Resident,
+            Status=RemoteContractStatus.EXPIRED};
+        fixture.Db.Contracts.Add(contract);await fixture.Db.SaveChangesAsync();
+        await Assert.ThrowsAsync<RemoteContractException>(()=>fixture.Service.CancelExpiredParkingContractAsync(
+            fixture.Owner,contract.Id,new("Reason",contract.Version),default));
+        Assert.Equal(RemoteContractStatus.EXPIRED,(await fixture.Db.Contracts.AsNoTracking().SingleAsync()).Status);
+        Assert.Empty(await fixture.Db.Events.ToArrayAsync());
+    }
+
+    private sealed class CancellationProbe : IParkingReservationCancellation
+    {
+        public int Calls; public bool Fail;
+        public Task CancelAsync(Guid purchaseId,Guid admin,Guid buyer,string reason,CancellationToken ct)
+        {
+            Calls++;
+            if(Fail)throw new RemoteContractException(409,"parking_state_changed","Fixture blocked");
+            return Task.CompletedTask;
+        }
+    }
+
     [Fact]
     public async Task Reject_requires_reason_and_length_limit()
     {
@@ -99,14 +166,14 @@ public sealed class RemoteOnlineSignRejectionTests
         public CountingOtp Otp { get; } = new();
         public RemoteContractService Service { get; }
 
-        public Fixture()
+        public Fixture(IParkingReservationCancellation? cancellation=null)
         {
             Db = new(new DbContextOptionsBuilder<RemoteOnlineSignDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
                 .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
             Service = new(Db, Storage, Otp, new PdfSignatureStamper(), NullLogger<RemoteContractService>.Instance,
                 new RemoteTestAccountAccess(), new RemoteTestAccountDirectory(), new RemoteTestResidentScope(),
-                new RemoteContractCodeGenerator(Db));
+                new RemoteContractCodeGenerator(Db), parkingCancellation:cancellation);
         }
 
         public async Task<RemoteContract> AddPendingContractAsync(Guid residentId, RemoteSigningMode mode = RemoteSigningMode.PRE_SIGNED_INVESTOR)

@@ -147,6 +147,8 @@ window.initLandingPage = function() {
     window.syncPublicTheme();
     const container = document.getElementById("threejs-bg");
     if (!container) return;
+    // This optional background must not block authentication when its CDN is unavailable.
+    if (typeof THREE === "undefined") return;
 
     // Check if already initialized to prevent multiple canvases when navigating back and forth in Blazor
     if (container.children.length > 0) return;
