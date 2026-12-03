@@ -52,8 +52,9 @@ public sealed class KnowledgeDocumentsTests(KnowledgeDatabaseFixture database) :
     [Fact]
     public async Task PublishedSqlSourcesExcludeDraftAndInternalAndRevokedVersions()
     {
+        const string editorState = """{"version":1,"nodes":[{"tag":"p","style":{"textAlign":"right"},"children":["Công khai"]}]}""";
         await using var db = database.CreateDb(); var service = new KnowledgeDocuments(db); var actor = Guid.NewGuid();
-        var id = await service.SaveAsync(null, new("Nội quy", "Công khai", "RESIDENT", null), actor, default);
+        var id = await service.SaveAsync(null, new("Nội quy", "Công khai", "RESIDENT", null, editorState), actor, default);
         Assert.Null(await service.GetAsync(id, false, default));
         var draft = (await service.GetAsync(id, true, default))!;
         await service.SetPublicationAsync(id, draft.Document.Token, true, actor, default);
@@ -64,6 +65,7 @@ public sealed class KnowledgeDocumentsTests(KnowledgeDatabaseFixture database) :
         Assert.Equal(staffPublished, (await service.GetAsync(id, false, default))!.Document);
         Assert.Equal(staffListBeforeDraft, (await service.ListAsync(false, null, 1, default)).Items);
         Assert.Equal("Công khai", (await service.GetAsync(id, false, default))!.Revision.Content);
+        Assert.Equal(editorState, (await service.GetAsync(id, false, default))!.Revision.EditorState);
         Assert.Equal("Công khai", (await service.FindResidentSourceAsync(id, default))!.Content);
         draft = (await service.GetAsync(id, true, default))!;
         await service.SetPublicationAsync(id, draft.Document.Token, true, actor, default);

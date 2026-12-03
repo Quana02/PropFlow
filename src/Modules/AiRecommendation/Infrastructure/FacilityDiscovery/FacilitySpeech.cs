@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Caching.Memory;
@@ -28,7 +29,7 @@ public sealed class FacilitySpeech(IFacilitySpeechProvider provider, FacilitySpe
         var item = view.Suggestions[0]; var facility = item.Facility; var time = item.OpeningTimes.FirstOrDefault();
         var intro = view.Mode == "GEMINI" ? $"Mình tìm được {view.Suggestions.Length} lựa chọn cho bạn." : "Mình đang tra cứu thông tin do Ban quản lý cung cấp.";
         var name = FacilityNeedMatcher.Redact(facility.Name).Replace("[DEMO]", "bản mẫu").Replace("CLB", "câu lạc bộ");
-        var schedule = time is null ? "" : $" Ngày {time.Date.Day} tháng {time.Date.Month}, mở cửa từ {Hour(time.OpensAt)} đến {Hour(time.ClosesAt)}.";
+        var schedule = time is null ? "" : $" {time.Date.ToString("dddd, 'ngày' d 'tháng' M 'năm' yyyy", CultureInfo.GetCultureInfo("vi-VN"))}, mở cửa từ {Hour(time.OpensAt)} đến {Hour(time.ClosesAt)}.";
         var condition = !view.ForChildren && facility.Audience!="CHILDREN" ? "" : facility.ChildPolicy == "SUPERVISED_CONTACT_REQUIRED" ? " Cần liên hệ Ban quản lý xác nhận tiếp nhận trẻ, đây chưa phải đăng ký thành công."
             : view.ForChildren || facility.Audience=="CHILDREN" ? " Trẻ em cần có phụ huynh hoặc người giám hộ đi cùng." : "";
         // The provider receives public amenity name/schedule, never the resident's query, staff names, phone numbers or contact fields.

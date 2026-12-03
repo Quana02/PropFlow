@@ -48,7 +48,7 @@ public sealed class FacilityLiveSessionTests
     {
         using var handler = new TokenHandler(); using var http = new HttpClient(handler) { BaseAddress = new("https://provider.test/v1beta/") };
         var provider = new GeminiFacilityLive(http, "server-only-key", true, new(), NullLogger<GeminiFacilityLive>.Instance);
-        var session = await provider.CreateAsync(DateTime.UtcNow, DateTimeOffset.UtcNow.AddMinutes(10), default);
+        var session = await provider.CreateAsync(new(2026, 12, 27, 9, 0, 0), DateTimeOffset.UtcNow.AddMinutes(10), default);
         Assert.NotNull(session);
         using var body = JsonDocument.Parse(handler.Body!);
         var locked = body.RootElement.GetProperty("bidiGenerateContentSetup");
@@ -67,6 +67,11 @@ public sealed class FacilityLiveSessionTests
         Assert.Contains("find_facilities chỉ trả ứng viên", instructions);
         Assert.Contains("bắt buộc gọi show_facilities", instructions);
         Assert.Contains("Không chỉ xin lỗi bằng lời rồi giữ các thẻ sai", instructions);
+        Assert.Contains("Tuần này — Thứ Hai 21/12/2026", instructions, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Tuần sau — Thứ Hai 28/12/2026", instructions, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Chủ Nhật 03/01/2027", instructions, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Tuần kia (sau tuần sau, khi nói về tương lai) — Thứ Hai 04/01/2027", instructions, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("luôn nói đủ thứ, ngày, tháng và năm", instructions);
     }
     [Fact]
     public async Task Unavailable_or_invalid_token_response_never_exposes_provider_errors()

@@ -87,8 +87,8 @@
                     <section class="assistant-missing" aria-label="Thông tin cần bổ sung"><strong>Mình cần biết thêm</strong><ul>@foreach(var missing in draftReview.MissingInformation){<li>@missing.Message</li>}</ul></section>
                 }
                 @if(draftReview is { Available: false }){<p class="assistant-panel-notice">@draftReview.Notice</p>}
-                @if(draftReview?.PreferredDate is { } date || draftReview?.PreferredTimeCode is not null)
-                {<p class="assistant-panel-meta">Lịch bạn đã nêu: @(draftReview?.PreferredDate?.ToString("dd/MM/yyyy") ?? "Chưa chọn ngày") · @(draftReview?.PreferredTimeCode switch { "MORNING" => "Buổi sáng", "AFTERNOON" => "Buổi chiều", "EVENING" => "Buổi tối", _ => "Không yêu cầu khung giờ riêng" })</p>}
+                @if(DraftDateLabel is not null || draftReview?.PreferredTimeCode is not null)
+                {<p class="assistant-panel-meta">Lịch bạn đã nêu: @(DraftDateLabel ?? "Chưa chọn ngày") · @(draftReview?.PreferredTimeCode switch { "MORNING" => "Buổi sáng", "AFTERNOON" => "Buổi chiều", "EVENING" => "Buổi tối", _ => "Không yêu cầu khung giờ riêng" })</p>}
                 @if(DraftReady){<div class="assistant-consent-note"><strong>Đã sẵn sàng để bạn xem lại</strong><p>Nói “Gửi đơn này cho BQL” hoặc bấm Gửi yêu cầu khi bạn đồng ý với nội dung trên.</p></div>}
                 <div class="assistant-panel-actions"><button type="button" class="assistant-panel-secondary" @onclick="ReviewEditedDraft" disabled="@(requestPreparing || requestSubmitting || draftDescription.Trim().Length < 10)">Kiểm tra nội dung</button><button type="button" class="assistant-panel-send" @onclick="SendDraftByButton" disabled="@(!DraftReady)">@(requestSubmitting ? "Đang gửi…" : "Gửi yêu cầu ↗")</button></div>
                 <a class="assistant-panel-link" href="/resident/service-requests/new">Mở form tạo yêu cầu</a>
