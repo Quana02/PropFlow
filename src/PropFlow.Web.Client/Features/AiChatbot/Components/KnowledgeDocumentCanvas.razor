@@ -1,5 +1,6 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
+@using PropFlow.Web.Client.Shared.Forms
 
 @if (Editable)
 {
@@ -9,14 +10,8 @@
             @Tool("redo", "redo", "Làm lại")
         </div>
         <div class="tool-group" role="group" aria-label="Phông chữ">
-            <select @key='("font", formatVersion)' aria-label="Phông chữ" title="Phông chữ" @onchange='e => ChooseFormat("fontName", e.Value?.ToString())'>
-                <option value="" disabled selected>Phông chữ</option>
-                @foreach (var font in Fonts) { <option value="@font">@font</option> }
-            </select>
-            <select @key='("size", formatVersion)' aria-label="Cỡ chữ" title="Cỡ chữ" @onchange='e => ChooseFormat("fontSize", e.Value?.ToString())'>
-                <option value="" disabled selected>Cỡ chữ</option>
-                @for (var index = 0; index < FontSizes.Length; index++) { <option value="@(index + 1)">@FontSizes[index]</option> }
-            </select>
+            <PropFlowSelect Options="FontOptions" Placeholder="Phông chữ" AriaLabel="Phông chữ" Disabled="@(!ready || Disabled)" ValueChanged='value => Apply("fontName", value)' />
+            <PropFlowSelect Options="SizeOptions" Placeholder="Cỡ chữ" AriaLabel="Cỡ chữ" Disabled="@(!ready || Disabled)" ValueChanged='value => Apply("fontSize", value)' />
             @Tool("bold", "format_bold", "Đậm")
             @Tool("italic", "format_italic", "Nghiêng")
             @Tool("underline", "format_underlined", "Gạch chân")
@@ -26,10 +21,7 @@
             @Tool("removeFormat", "format_clear", "Xóa định dạng chữ")
         </div>
         <div class="tool-group" role="group" aria-label="Đoạn văn">
-            <select @key="formatVersion" aria-label="Kiểu đoạn" title="Kiểu đoạn" @onchange='e => ChooseFormat("formatBlock", e.Value?.ToString())'>
-                <option value="" disabled selected>Kiểu đoạn</option>
-                <option value="p">Văn bản thường</option><option value="h1">Tiêu đề 1</option><option value="h2">Tiêu đề 2</option><option value="h3">Tiêu đề 3</option><option value="blockquote">Trích dẫn</option>
-            </select>
+            <PropFlowSelect Options="BlockOptions" Placeholder="Kiểu đoạn" AriaLabel="Kiểu đoạn" Disabled="@(!ready || Disabled)" ValueChanged='value => Apply("formatBlock", value)' />
             @Tool("justifyLeft", "format_align_left", "Căn trái")
             @Tool("justifyCenter", "format_align_center", "Căn giữa")
             @Tool("justifyRight", "format_align_right", "Căn phải")
@@ -44,10 +36,10 @@
             @Tool("insertHorizontalRule", "horizontal_rule", "Chèn đường kẻ")
         </div>
         <div class="tool-group tool-page" role="group" aria-label="Bố cục trang">
-            <label>Khổ giấy <select aria-label="Khổ giấy" @bind="paperSize" @bind:after="UpdateLayout"><option value="a4">A4</option><option value="letter">Letter</option></select></label>
-            <label>Hướng giấy <select aria-label="Hướng giấy" @bind="orientation" @bind:after="UpdateLayout"><option value="portrait">Dọc</option><option value="landscape">Ngang</option></select></label>
-            <label>Lề trang <select aria-label="Lề trang" @bind="margins" @bind:after="UpdateLayout"><option value="normal">Chuẩn</option><option value="narrow">Hẹp</option><option value="wide">Rộng</option></select></label>
-            <label>Giãn dòng <select aria-label="Giãn dòng" @bind="spacing" @bind:after="UpdateLayout"><option value="1">1,0</option><option value="1.15">1,15</option><option value="1.5">1,5</option><option value="2">2,0</option></select></label>
+            <div class="page-option"><span>Khổ giấy</span><PropFlowSelect Options="PaperOptions" AriaLabel="Khổ giấy" Disabled="@(!ready || Disabled)" @bind-Value="paperSize" @bind-Value:after="UpdateLayout" /></div>
+            <div class="page-option"><span>Hướng giấy</span><PropFlowSelect Options="OrientationOptions" AriaLabel="Hướng giấy" Disabled="@(!ready || Disabled)" @bind-Value="orientation" @bind-Value:after="UpdateLayout" /></div>
+            <div class="page-option"><span>Lề trang</span><PropFlowSelect Options="MarginOptions" AriaLabel="Lề trang" Disabled="@(!ready || Disabled)" @bind-Value="margins" @bind-Value:after="UpdateLayout" /></div>
+            <div class="page-option"><span>Giãn dòng</span><PropFlowSelect Options="SpacingOptions" AriaLabel="Giãn dòng" Disabled="@(!ready || Disabled)" @bind-Value="spacing" @bind-Value:after="UpdateLayout" /></div>
         </div>
     </fieldset>
 }
@@ -69,13 +61,17 @@
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public EventCallback Changed { get; set; }
 
-    private static readonly string[] Fonts = ["Arial", "Calibri", "Cambria", "Georgia", "Times New Roman", "Verdana", "Courier New"];
-    private static readonly int[] FontSizes = [8, 10, 12, 14, 18, 24, 36];
+    private static readonly PropFlowSelectOption[] FontOptions = new[] { "Arial", "Calibri", "Cambria", "Georgia", "Times New Roman", "Verdana", "Courier New" }.Select(font => new PropFlowSelectOption(font, font)).ToArray();
+    private static readonly PropFlowSelectOption[] SizeOptions = new[] { 8, 10, 12, 14, 18, 24, 36 }.Select((size, index) => new PropFlowSelectOption((index + 1).ToString(), size.ToString())).ToArray();
+    private static readonly PropFlowSelectOption[] BlockOptions = [new("p", "Văn bản thường"), new("h1", "Tiêu đề 1"), new("h2", "Tiêu đề 2"), new("h3", "Tiêu đề 3"), new("blockquote", "Trích dẫn")];
+    private static readonly PropFlowSelectOption[] PaperOptions = [new("a4", "A4"), new("letter", "Letter")];
+    private static readonly PropFlowSelectOption[] OrientationOptions = [new("portrait", "Dọc"), new("landscape", "Ngang")];
+    private static readonly PropFlowSelectOption[] MarginOptions = [new("normal", "Chuẩn"), new("narrow", "Hẹp"), new("wide", "Rộng")];
+    private static readonly PropFlowSelectOption[] SpacingOptions = [new("1", "1,0"), new("1.15", "1,15"), new("1.5", "1,5"), new("2", "2,0")];
     private ElementReference paper, body;
     private IJSObjectReference? module, editor;
     private DotNetObjectReference<KnowledgeDocumentCanvas>? callback;
     private bool ready, disposed;
-    private int formatVersion;
     private string paperSize = "a4", orientation = "portrait", margins = "normal", spacing = "1.15";
     private string? error;
 
@@ -105,12 +101,6 @@
     {
         if (editor is null || Disabled) return;
         await editor.InvokeVoidAsync("apply", command, value);
-    }
-
-    private async Task ChooseFormat(string command, string? value)
-    {
-        await Apply(command, value);
-        formatVersion++;
     }
 
     private async Task UpdateLayout()
