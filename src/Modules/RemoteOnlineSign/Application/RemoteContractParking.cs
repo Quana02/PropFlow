@@ -11,6 +11,11 @@ public interface IParkingReservationRenewal
     Task RenewAsync(Guid purchaseId, Guid admin, Guid buyer, DateTimeOffset deadline, bool readyForResident, CancellationToken ct);
 }
 
+public interface IParkingReservationCancellation
+{
+    Task CancelAsync(Guid purchaseId, Guid admin, Guid buyer, string reason, CancellationToken ct);
+}
+
 public sealed partial class RemoteContractService
 {
     private const string ParkingDraftDeleted = "PARKING_CONTRACT_DRAFT_DELETED";

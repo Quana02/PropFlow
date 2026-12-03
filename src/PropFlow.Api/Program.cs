@@ -323,6 +323,7 @@ builder.Services.AddScoped<PropFlow.Modules.Complaints.Application.IComplaintCon
 builder.Services.AddScoped<PropFlow.Modules.Complaints.Application.ComplaintUseCases>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.RemoteContractService>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IParkingReservationRenewal, ParkingReservationRenewal>();
+builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IParkingReservationCancellation, ParkingReservationCancellation>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.IRemoteContractCodeGenerator, PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.RemoteContractCodeGenerator>();
 builder.Services.AddHostedService<PropFlow.Modules.RemoteOnlineSign.Application.RemoteOnlineSignSignatureCleanupWorker>();
 builder.Services.AddScoped<PropFlow.Modules.Communication.Application.Announcements.IAnnouncementStore, EfAnnouncementStore>();

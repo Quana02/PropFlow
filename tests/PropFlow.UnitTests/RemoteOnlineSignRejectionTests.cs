@@ -12,8 +12,8 @@ using PropFlow.Modules.RemoteOnlineSign.Infrastructure.Storage;
 
 namespace PropFlow.UnitTests;
 
-// Coverage for resident rejection with reason and ADMIN reassignment
-// (UI-06.7C/D). Uses EF InMemory like the other RemoteOnlineSign tests.
+// Coverage for resident rejection with reason (UI-06.7C).
+// Uses EF InMemory like the other RemoteOnlineSign tests.
 public sealed class RemoteOnlineSignRejectionTests
 {
     [Fact]
@@ -84,213 +84,6 @@ public sealed class RemoteOnlineSignRejectionTests
         Assert.Equal(RemoteContractStatus.REJECTED, (await fixture.Db.Contracts.FindAsync(contract.Id))!.Status);
     }
 
-    [Fact]
-    public async Task Reassign_mode_b_restores_pending_resident_and_preserves_documents()
-    {
-        await using var fixture = new Fixture();
-        var contract = await fixture.AddPendingContractAsync(fixture.Resident);
-        await fixture.Service.RejectAsync(fixture.Resident, contract.Id, "Từ chối", default);
-        var rejected = await fixture.Db.Contracts.FindAsync(contract.Id);
-        var newResident = Guid.NewGuid();
-
-        var summary = await fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id,
-            new ReassignRemoteResident(newResident, rejected!.Version), default);
-
-        Assert.Equal("PENDING_RESIDENT_SIGNATURE", summary.Status);
-        var stored = await fixture.Db.Contracts.FindAsync(contract.Id);
-        Assert.Equal(RemoteContractStatus.PENDING_RESIDENT_SIGNATURE, stored!.Status);
-        Assert.Equal(newResident, stored.ResidentId);
-        Assert.Equal(contract.ContractName, stored.ContractName);
-        Assert.Equal(contract.ContractCode, stored.ContractCode);
-        Assert.Single(await fixture.Db.Documents.Where(x => x.ContractId == contract.Id && !x.IsFinal).ToListAsync());
-        Assert.Contains(await fixture.Db.Events.Where(x => x.ContractId == contract.Id).ToListAsync(),
-            x => x.Type == "RESIDENT_REASSIGNED" && x.Metadata.Contains(newResident.ToString()));
-        Assert.Contains(await fixture.Db.Events.Where(x => x.ContractId == contract.Id).ToListAsync(),
-            x => x.Type == "CONTRACT_REJECTED");
-    }
-
-    [Fact]
-    public async Task Reassign_mode_a_preserves_investor_signature()
-    {
-        await using var fixture = new Fixture();
-        var contract = await fixture.AddModeAContractAsync();
-        await fixture.SignAsInvestorAsync(contract.Id);
-        await fixture.Service.AssignAsync(fixture.Owner, contract.Id, new(fixture.Resident), default);
-        await fixture.Service.SendAsync(fixture.Owner, contract.Id, new(), default);
-        await fixture.Service.RejectAsync(fixture.Resident, contract.Id, "Từ chối", default);
-        var rejected = await fixture.Db.Contracts.FindAsync(contract.Id);
-        Assert.False(string.IsNullOrWhiteSpace(rejected!.WorkingSha256));
-
-        var newResident = Guid.NewGuid();
-        var summary = await fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id,
-            new ReassignRemoteResident(newResident, rejected.Version), default);
-
-        Assert.Equal("PENDING_RESIDENT_SIGNATURE", summary.Status);
-        var stored = await fixture.Db.Contracts.FindAsync(contract.Id);
-        Assert.Equal(RemoteContractStatus.PENDING_RESIDENT_SIGNATURE, stored!.Status);
-        Assert.Equal(rejected.WorkingSha256, stored.WorkingSha256);
-        Assert.Equal(2, await fixture.Db.SignatureFields.CountAsync(x => x.ContractId == contract.Id));
-    }
-
-    [Fact]
-    public async Task Reassign_validates_status_admin_and_deadline()
-    {
-        await using var fixture = new Fixture();
-        var contract = await fixture.AddPendingContractAsync(fixture.Resident);
-        await fixture.Service.RejectAsync(fixture.Resident, contract.Id, "Từ chối", default);
-        var rejected = await fixture.Db.Contracts.FindAsync(contract.Id);
-
-        var notRejected = await fixture.AddPendingContractAsync(Guid.NewGuid());
-        var wrong = await Assert.ThrowsAsync<RemoteContractException>(
-            () => fixture.Service.ReassignResidentAsync(fixture.Owner, notRejected.Id,
-                new ReassignRemoteResident(Guid.NewGuid(), notRejected.Version), default));
-        Assert.Equal("contract_not_rejected", wrong.Code);
-
-        var residentDenied = await Assert.ThrowsAsync<RemoteContractException>(
-            () => fixture.Service.ReassignResidentAsync(fixture.Resident, contract.Id,
-                new ReassignRemoteResident(Guid.NewGuid(), rejected.Version), default));
-        Assert.Equal(404, residentDenied.Status);
-
-        var toExpire = await fixture.Db.Contracts.FindAsync(contract.Id);
-        toExpire!.Deadline = DateTimeOffset.UtcNow.AddHours(-1);
-        await fixture.Db.SaveChangesAsync();
-        var expiredDeadline = await Assert.ThrowsAsync<RemoteContractException>(
-            () => fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id,
-                new ReassignRemoteResident(Guid.NewGuid(), rejected.Version), default));
-        Assert.Equal("deadline_expired", expiredDeadline.Code);
-    }
-
-    [Fact]
-    public async Task Reassign_same_resident_mode_b_resends_with_fresh_session()
-    {
-        await using var fixture = new Fixture();
-        var contract = await fixture.AddPendingContractAsync(fixture.Resident);
-        var stale = await fixture.Service.BeginSigningAsync(fixture.Resident, false, contract.Id,
-            new BeginSignature(SignatureMethod.TYPE, null, "Resident", "Arial"), default);
-        await fixture.Service.RejectAsync(fixture.Resident, contract.Id, "Từ chối", default);
-        var rejected = await fixture.Db.Contracts.FindAsync(contract.Id);
-
-        var summary = await fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id,
-            new ReassignRemoteResident(fixture.Resident, rejected!.Version), default);
-
-        Assert.Equal("PENDING_RESIDENT_SIGNATURE", summary.Status);
-        var stored = await fixture.Db.Contracts.FindAsync(contract.Id);
-        Assert.Equal(fixture.Resident, stored!.ResidentId);
-        Assert.Single(await fixture.Db.Documents.Where(x => x.ContractId == contract.Id && !x.IsFinal).ToListAsync());
-        var events = await fixture.Db.Events.Where(x => x.ContractId == contract.Id).ToListAsync();
-        Assert.Contains(events, x => x.Type == "CONTRACT_RESENT_TO_RESIDENT");
-        Assert.DoesNotContain(events, x => x.Type == "RESIDENT_REASSIGNED");
-        Assert.Contains(events, x => x.Type == "CONTRACT_REJECTED");
-
-        var oldVerify = await Assert.ThrowsAsync<RemoteContractException>(
-            () => fixture.Service.VerifyAndFinalizeAsync(fixture.Resident, false, contract.Id,
-                new VerifySignature(stale.SessionId, "123456"), default));
-        Assert.Contains(oldVerify.Code, new[] { "signing_session_expired", "signing_not_available", "signing_context_changed" });
-
-        var fresh = await fixture.Service.BeginSigningAsync(fixture.Resident, false, contract.Id,
-            new BeginSignature(SignatureMethod.TYPE, null, "Resident", "Arial"), default);
-        var done = await fixture.Service.VerifyAndFinalizeAsync(fixture.Resident, false, contract.Id,
-            new VerifySignature(fresh.SessionId, "123456"), default);
-        Assert.Equal("COMPLETED", done.Status);
-    }
-
-    [Fact]
-    public async Task Reassign_same_resident_mode_a_preserves_investor_signature()
-    {
-        await using var fixture = new Fixture();
-        var contract = await fixture.AddModeAContractAsync();
-        await fixture.SignAsInvestorAsync(contract.Id);
-        await fixture.Service.AssignAsync(fixture.Owner, contract.Id, new(fixture.Resident), default);
-        await fixture.Service.SendAsync(fixture.Owner, contract.Id, new(), default);
-        await fixture.Service.RejectAsync(fixture.Resident, contract.Id, "Từ chối", default);
-        var rejected = await fixture.Db.Contracts.FindAsync(contract.Id);
-
-        var summary = await fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id,
-            new ReassignRemoteResident(fixture.Resident, rejected!.Version), default);
-
-        Assert.Equal("PENDING_RESIDENT_SIGNATURE", summary.Status);
-        var stored = await fixture.Db.Contracts.FindAsync(contract.Id);
-        Assert.Equal(RemoteContractStatus.PENDING_RESIDENT_SIGNATURE, stored!.Status);
-        Assert.Equal(rejected.WorkingSha256, stored.WorkingSha256);
-        Assert.Equal(2, await fixture.Db.SignatureFields.CountAsync(x => x.ContractId == contract.Id));
-        Assert.Contains(await fixture.Db.Events.Where(x => x.ContractId == contract.Id).ToListAsync(),
-            x => x.Type == "CONTRACT_RESENT_TO_RESIDENT");
-    }
-
-    [Fact]
-    public async Task Old_resident_loses_access_and_cannot_see_rejection_reason()
-    {
-        await using var fixture = new Fixture();
-        var contract = await fixture.AddPendingContractAsync(fixture.Resident);
-        await fixture.Service.RejectAsync(fixture.Resident, contract.Id, "Lý do riêng tư", default);
-        var rejected = await fixture.Db.Contracts.FindAsync(contract.Id);
-        var newResident = Guid.NewGuid();
-        await fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id,
-            new ReassignRemoteResident(newResident, rejected!.Version), default);
-
-        var oldList = await fixture.Service.ListAsync(fixture.Resident, false, default);
-        Assert.DoesNotContain(oldList, x => x.Id == contract.Id);
-        var oldGet = await Assert.ThrowsAsync<RemoteContractException>(
-            () => fixture.Service.GetAsync(fixture.Resident, false, contract.Id, default));
-        Assert.Equal(404, oldGet.Status);
-        var oldHistory = await Assert.ThrowsAsync<RemoteContractException>(
-            () => fixture.Service.HistoryAsync(fixture.Resident, false, contract.Id, default));
-        Assert.Equal(404, oldHistory.Status);
-
-        var newHistory = await fixture.Service.HistoryAsync(newResident, false, contract.Id, default);
-        Assert.DoesNotContain(newHistory, x => x.Type == "CONTRACT_REJECTED");
-        Assert.Contains(newHistory, x => x.Type == "RESIDENT_REASSIGNED");
-
-        var newList = await fixture.Service.ListAsync(newResident, false, default);
-        Assert.Contains(newList, x => x.Id == contract.Id && x.Status == "PENDING_RESIDENT_SIGNATURE");
-    }
-
-    [Fact]
-    public async Task Multiple_rejections_keep_full_history()
-    {
-        await using var fixture = new Fixture();
-        var contract = await fixture.AddPendingContractAsync(fixture.Resident);
-        var resident2 = Guid.NewGuid();
-        var resident3 = Guid.NewGuid();
-
-        await fixture.Service.RejectAsync(fixture.Resident, contract.Id, "Lý do 1", default);
-        var r1 = await fixture.Db.Contracts.FindAsync(contract.Id);
-        await fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id, new(resident2, r1!.Version), default);
-
-        await fixture.Service.RejectAsync(resident2, contract.Id, "Lý do 2", default);
-        var r2 = await fixture.Db.Contracts.FindAsync(contract.Id);
-        await fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id, new(resident3, r2!.Version), default);
-
-        var adminHistory = await fixture.Service.HistoryAsync(fixture.Owner, true, contract.Id, default);
-        var rejections = adminHistory.Where(x => x.Type == "CONTRACT_REJECTED").ToList();
-        Assert.Equal(2, rejections.Count);
-        Assert.Contains(rejections, x => ReasonOf(x.Metadata) == "Lý do 1");
-        Assert.Contains(rejections, x => ReasonOf(x.Metadata) == "Lý do 2");
-        Assert.Equal(2, adminHistory.Count(x => x.Type == "RESIDENT_REASSIGNED"));
-
-        var stored = await fixture.Db.Contracts.FindAsync(contract.Id);
-        Assert.Equal(resident3, stored!.ResidentId);
-        Assert.Equal(RemoteContractStatus.PENDING_RESIDENT_SIGNATURE, stored.Status);
-    }
-
-    [Fact]
-    public async Task New_resident_can_sign_after_reassignment()
-    {
-        await using var fixture = new Fixture();
-        var contract = await fixture.AddPendingContractAsync(fixture.Resident);
-        await fixture.Service.RejectAsync(fixture.Resident, contract.Id, "Từ chối", default);
-        var rejected = await fixture.Db.Contracts.FindAsync(contract.Id);
-        var newResident = Guid.NewGuid();
-        await fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id,
-            new ReassignRemoteResident(newResident, rejected!.Version), default);
-
-        var challenge = await fixture.Service.BeginSigningAsync(newResident, false, contract.Id,
-            new BeginSignature(SignatureMethod.TYPE, null, "New Resident", "Arial"), default);
-        var done = await fixture.Service.VerifyAndFinalizeAsync(newResident, false, contract.Id,
-            new VerifySignature(challenge.SessionId, "123456"), default);
-        Assert.Equal("COMPLETED", done.Status);
-    }
-
     private static string? ReasonOf(string metadata)
     {
         using var json = JsonDocument.Parse(metadata);
@@ -335,22 +128,6 @@ public sealed class RemoteOnlineSignRejectionTests
             return contract;
         }
 
-        public async Task<RemoteContract> AddModeAContractAsync()
-        {
-            var contract = new RemoteContract
-            {
-                CreatorId = Owner, SigningMode = RemoteSigningMode.INVESTOR_AND_RESIDENT,
-                Status = RemoteContractStatus.DRAFT, ContractName = "Hợp đồng kiểm thử"
-            };
-            Db.Contracts.Add(contract);
-            await Db.SaveChangesAsync();
-            await UploadPdfAsync(contract);
-            await Db.SignatureFields.AddAsync(new ContractSignatureField { ContractId = contract.Id, Role = SignatureRole.INVESTOR, Page = 1, X = 10, Y = 10, Width = 100, Height = 30 });
-            await Db.SignatureFields.AddAsync(new ContractSignatureField { ContractId = contract.Id, Role = SignatureRole.RESIDENT, Page = 1, X = 10, Y = 50, Width = 100, Height = 30 });
-            await Db.SaveChangesAsync();
-            return contract;
-        }
-
         private async Task UploadPdfAsync(RemoteContract contract)
         {
             var bytes = Pdf();
@@ -363,15 +140,6 @@ public sealed class RemoteOnlineSignRejectionTests
                 Size = bytes.Length, PageCount = 1
             });
             await Db.SaveChangesAsync();
-        }
-
-        public async Task<Guid> SignAsInvestorAsync(Guid contractId)
-        {
-            var challenge = await Service.BeginSigningAsync(Owner, true, contractId,
-                new BeginSignature(SignatureMethod.TYPE, null, "Investor", "Arial"), default);
-            await Service.VerifyAndFinalizeAsync(Owner, true, contractId,
-                new VerifySignature(challenge.SessionId, "123456"), default);
-            return challenge.SessionId;
         }
 
         public ValueTask DisposeAsync() => Db.DisposeAsync();

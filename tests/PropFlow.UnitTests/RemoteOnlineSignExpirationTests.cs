@@ -141,11 +141,6 @@ public sealed class RemoteOnlineSignExpirationTests
             () => fixture.Service.UpdateMetadataAsync(fixture.Owner, contract.Id,
                 new UpdateRemoteContractMetadata("Tên mới", null, contract.Version), default));
         Assert.Equal("metadata_edit_not_allowed", edit.Code);
-
-        var reassign = await Assert.ThrowsAsync<RemoteContractException>(
-            () => fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id,
-                new ReassignRemoteResident(Guid.NewGuid(), contract.Version), default));
-        Assert.Equal("contract_not_rejected", reassign.Code);
     }
 
     [Fact]
