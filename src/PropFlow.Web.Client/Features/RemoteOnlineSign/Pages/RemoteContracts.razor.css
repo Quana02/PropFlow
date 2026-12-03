@@ -32,21 +32,6 @@
 
 .remote-reject-reason-box{padding:.7rem .85rem;border:1px solid var(--pf-line,#dbe5ef);border-radius:.65rem;background:var(--pf-menu-surface,#fff);font-size:.88rem;line-height:1.55;color:var(--pf-text,#17243a);white-space:pre-wrap;overflow-wrap:anywhere;max-height:10rem;overflow-y:auto}
 .remote-metadata-name{overflow-wrap:anywhere}
-.remote-reassign-search{display:flex;align-items:center;gap:.5rem;min-height:2.6rem;padding:0 .75rem;border:1px solid var(--pf-line,#dbe5ef);border-radius:.65rem;background:var(--pf-menu-surface,#fff)}
-.remote-reassign-search:focus-within{border-color:var(--pf-accent,#0284c7);box-shadow:0 0 0 3px color-mix(in srgb,var(--pf-accent,#0284c7) 15%,transparent)}
-.remote-reassign-search .material-symbols-outlined{color:var(--pf-muted,#52647a);font-size:1.15rem;flex:none}
-.remote-reassign-search input{flex:1;min-width:0;margin:0;padding:0;border:0;outline:0;background:transparent;color:var(--pf-text,#17243a);font:inherit;font-size:.85rem}
-.remote-reassign-list{list-style:none;margin:0;padding:0;display:grid;gap:.5rem;max-height:14rem;overflow-y:auto}
-.remote-reassign-item{display:flex;align-items:center;gap:.65rem;width:100%;padding:.65rem .75rem;border:1px solid var(--pf-line,#dbe5ef);border-radius:.65rem;background:var(--pf-menu-surface,#fff);color:var(--pf-text,#17243a);font:inherit;cursor:pointer;text-align:left}
-.remote-reassign-item:hover:not(:disabled){border-color:var(--pf-accent,#0284c7)}
-.remote-reassign-item.selected{border-color:var(--pf-accent,#0284c7);background:color-mix(in srgb,var(--pf-accent,#0284c7) 7%,var(--pf-menu-surface,#fff))}
-.remote-reassign-item .material-symbols-outlined{color:var(--pf-accent,#0284c7);font-size:1.2rem;flex:none}
-.remote-reassign-item__text{display:grid;gap:.1rem;min-width:0;flex:1}
-.remote-reassign-item__text strong{font-size:.85rem;overflow-wrap:anywhere}
-.remote-reassign-item__text small{color:var(--pf-muted,#52647a);font-size:.75rem;overflow-wrap:anywhere}
-.remote-reassign-item:disabled{opacity:.55;cursor:not-allowed}
-
-.remote-reassign-badge{display:inline-block;margin-left:.45rem;padding:.1rem .45rem;border-radius:999px;font-size:.68rem;font-style:normal;font-weight:700;color:var(--pf-accent,#0284c7);background:color-mix(in srgb,var(--pf-accent,#0284c7) 12%,transparent);vertical-align:middle}
 
 .remote-delete-action{color:var(--pf-danger,#b42318)}
 .remote-delete-action:hover{color:var(--pf-danger,#b42318);background:color-mix(in srgb,var(--pf-danger,#b42318) 10%,transparent)}
