@@ -27,8 +27,11 @@ exports.verify=async function(h){
  await until(p,"!!document.querySelector('[role=listbox]:popover-open')");await evaluate(p,"[...document.querySelectorAll('[role=listbox]:popover-open [role=option]')].find(x=>x.textContent.includes('Đang sử dụng')).click()");await click('Cập nhật trạng thái');
  await until(p,"!document.querySelector('.parking-progress')&&document.querySelector('.parking-notice[role=status]')?.textContent.includes('Đã cập nhật')");
  area=(await apiRequest(p,'GET','/api/v1/parking-areas/'+id)).body;assert.equal(area.spaces[0].status,'IN_USE');
- await evaluate(p,"document.querySelector('details.parking-space-settings').open=true;const input=document.querySelector('#parking-listing-price');input.value='12500000';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))");
- await click('Lưu thông tin ô');await until(p,"!document.querySelector('.parking-progress')");
+ await until(p,"!!document.querySelector('.parking-space-price-editor #parking-listing-price')");
+ await evaluate(p,"const input=document.querySelector('#parking-listing-price');input.value='12500000';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))");
+ const priceButton=await evaluate(p,"[...document.querySelectorAll('.parking-space-price-editor button')].find(x=>x.textContent.trim().startsWith('Lưu giá ô '))?.textContent.trim()");
+ assert.ok(priceButton,'Per-space price save action must be visible');
+ await click(priceButton);await until(p,"!document.querySelector('.parking-progress')");
  area=(await apiRequest(p,'GET','/api/v1/parking-areas/'+id)).body;
  assert.equal(area.spaces[0].priceVnd,12500000);assert.equal(area.spaces[0].listingStatus,'AVAILABLE');assert.equal(area.spaces[0].status,'IN_USE');
  const conflict=await apiRequest(p,'PUT','/api/v1/parking-areas/'+id+'/spaces/'+area.spaces[0].id,{expectedVersion:initialVersion,status:'AVAILABLE',note:''});assert.equal(conflict.status,409);
@@ -53,8 +56,8 @@ exports.verify=async function(h){
  area=available.body;
  assert.equal((await apiRequest(p,'PUT',`/api/v1/parking-areas/${id}/spaces/${slot}/sale`,{expectedVersion:area.version,open:true})).status,204);
  async function requestPurchase(){
-  await navigate(resident,'/resident/parking');await until(resident,"!!document.querySelector('.resident-parking .listing-available')");
-  await evaluate(resident,"document.querySelector('.resident-parking .listing-available').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+  await navigate(resident,'/resident/parking');await until(resident,"!!document.querySelector('.resident-parking .listing-on-sale')");
+  await evaluate(resident,"document.querySelector('.resident-parking .listing-on-sale').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
   await until(resident,"!!document.querySelector('.parking-buy')");await evaluate(resident,"document.querySelector('.parking-buy').click()");
   await until(resident,"!!document.querySelector('.pf-dialog__primary')");await evaluate(resident,"document.querySelector('.pf-dialog__primary').click()");
   await until(resident,"!!document.querySelector('.listing-reserved')");
@@ -87,7 +90,7 @@ exports.verify=async function(h){
  await until(admin,"document.querySelector('.purchase-feedback.is-error')?.textContent.toLocaleLowerCase('vi').includes('kho lưu trữ')",900);
  assert.ok(network.some(x=>x.page===admin.name&&x.method==='PUT'&&x.path===`/api/v1/admin/parking-purchases/${requested.id}/contract`&&x.status===503));
  const contract=await apiRequest(admin,'GET','/api/v1/remote-online-sign/'+requested.id);assert.equal(contract.status,200);
- assert.equal(contract.body.signingMode,'INVESTOR_AND_RESIDENT');
+ assert.equal(contract.body.signingMode,'UNSELECTED');
  assert.equal((await apiRequest(resident,'POST',`/api/v1/resident/parking-purchases/${requested.id}/cancel`)).status,409);
  await navigate(admin,'/admin/parking/purchases');await until(admin,"!!document.querySelector('.purchase-row')");
  assert.ok((await apiRequest(admin,'GET','/api/v1/admin/parking-purchases')).body.some(x=>x.id===requested.id&&x.status==='SIGNING'&&x.hasContractDraft));
