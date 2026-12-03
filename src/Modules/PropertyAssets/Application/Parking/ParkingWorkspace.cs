@@ -8,7 +8,7 @@ public interface IParkingStore
     Task<ParkingAreaSummary[]> ListAsync(CancellationToken ct);
     Task<ParkingAreaView?> ReadAsync(Guid id,CancellationToken ct);
     Task<PublishedParkingAreaSummary[]> ListPublishedAsync(CancellationToken ct);
-    Task<PublishedParkingArea?> ReadPublishedAsync(Guid id, CancellationToken ct);
+    Task<PublishedParkingArea?> ReadPublishedAsync(Guid id, CancellationToken ct, Guid? viewerUserId = null);
     Task CreateAsync(ParkingArea area,ParkingAction action,CancellationToken ct);
     Task<ParkingAreaView> ChangeAsync(Guid id,Guid expectedVersion,Action<ParkingArea> change,ParkingAction action,
         ParkingSource? source,bool revision,CancellationToken ct);
@@ -28,7 +28,8 @@ public sealed class ParkingWorkspace(IParkingStore store,IParkingPlanRecognition
     public async Task<ParkingAreaView> GetAsync(Guid id,CancellationToken ct)=>await store.ReadAsync(id,ct)
         ??throw new ParkingFailure(404,"parking_area_not_found","Không tìm thấy bãi đỗ.");
     public Task<PublishedParkingAreaSummary[]> ListPublishedAsync(CancellationToken ct) => store.ListPublishedAsync(ct);
-    public Task<PublishedParkingArea?> GetPublishedAsync(Guid id, CancellationToken ct) => store.ReadPublishedAsync(id, ct);
+    public Task<PublishedParkingArea?> GetPublishedAsync(Guid id, CancellationToken ct, Guid? viewerUserId = null) =>
+        store.ReadPublishedAsync(id, ct, viewerUserId);
     public async Task<ParkingAreaView> CreateAsync(CreateParkingArea input,Guid actor,CancellationToken ct)
     {
         var area=new ParkingArea(input.Name,actor,clock.GetUtcNow());

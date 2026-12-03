@@ -132,17 +132,24 @@
         "UTILITY_CONSUMPTION" => ("Điện, nước", "monitoring"),
         "ASSET_STATUS" or "MAINTENANCE" => ("Vận hành tòa nhà", "build"),
         "FACILITY_WEEKEND" => ("Tiện ích", "weekend"),
+        "PARKING_SALE" => ("Bãi đỗ xe", "local_parking"),
+        "REMOTE_CONTRACT" => ("Hợp đồng", "contract"),
         "PRICING" => ("Ban quản lý", "campaign"),
         "INVOICE" or "PAYMENT" or "FINANCE" => ("Tài chính", "receipt_long"),
         _ => ("PropFlow", "notifications")
     };
     private static bool IsComplaint(ResidentNotice? notice) => notice?.SourceType == "COMPLAINT";
-    private static bool IsManagement(ResidentNotice? notice) => IsComplaint(notice) || notice?.SourceType is "PRICING" or "ASSET_STATUS" or "MAINTENANCE" or "UTILITY_CONSUMPTION";
+    private static bool IsManagement(ResidentNotice? notice) => IsComplaint(notice)
+        || notice?.SourceType is "PRICING" or "ASSET_STATUS" or "MAINTENANCE" or "UTILITY_CONSUMPTION" or "PARKING_SALE";
     private static (string Path, string Label)? GetAction(ResidentNotice? notice)
     {
         if (notice?.ActionPath is not { } path) return null;
         if (notice.SourceType == "UTILITY_CONSUMPTION" && path == "/resident/utilities")
             return (path, "Xem phân tích điện nước");
+        if (notice.SourceType == "PARKING_SALE" && path.StartsWith("/resident/parking?area=", StringComparison.Ordinal))
+            return (path, "Xem bãi đỗ xe");
+        if (notice.SourceType == "REMOTE_CONTRACT" && path.StartsWith("/remote-contracts/", StringComparison.Ordinal))
+            return (path, "Mở hợp đồng");
         if (notice.SourceType == "SERVICE_REQUEST" && path.StartsWith("/resident/service-requests/", StringComparison.Ordinal))
             return (path, "Xem yêu cầu và xác nhận chi phí");
         if (IsComplaint(notice) && path.StartsWith("/resident/complaints/", StringComparison.Ordinal))

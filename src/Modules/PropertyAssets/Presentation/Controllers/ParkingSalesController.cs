@@ -47,6 +47,9 @@ public sealed class ParkingSalesController(ParkingSales sales) : ControllerBase
     [Authorize(Roles = "ADMIN"), HttpGet("admin/parking-purchases")]
     public Task<IActionResult> AdminList(CancellationToken ct) => Run(() => sales.ListAsync("ADMIN", Actor, ct));
 
+    [Authorize(Roles = "ADMIN"), HttpPost("admin/parking-purchases/{id:guid}/invoice")]
+    public Task<IActionResult> SendInvoice(Guid id, CancellationToken ct) => Run(() => sales.IssueAndSendInvoiceAsync(id, Actor, ct));
+
     [Authorize(Roles = "ADMIN"), HttpPost("admin/parking-purchases/{id:guid}/reject")]
     public Task<IActionResult> Reject(Guid id, ParkingPurchaseDecision input, CancellationToken ct) =>
         Run(() => sales.RejectAsync(id, Actor, input.Reason, ct));

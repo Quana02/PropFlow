@@ -91,7 +91,10 @@
                     </div>
                     @if (area.Spaces.Length > 0)
                     {
-                        <span class="parking-capacity"><strong>@availableSpaces</strong> / @area.Spaces.Length ô trống</span>
+                        <div class="parking-summary">
+                            <span class="parking-capacity"><strong>@availableSpaces</strong> / @area.Spaces.Length ô trống</span>
+                            <span class="parking-state" data-state="ON_SALE">@spacesForSale ô đang đăng bán</span>
+                        </div>
                     }
                 </header>
                 <div class="parking-map-body">
@@ -112,13 +115,26 @@
                 <div class="parking-info-body" aria-live="polite">
                     @if (selected is { } space)
                     {
+                        var canBuy = ParkingListingPresentation.CanBuy(space);
+                        var status = canBuy ? ParkingListingPresentation.OnSale : space.ListingStatus;
                         <strong class="resident-space-label">@area.Drawing.Shapes.First(shape => shape.Id == space.Id).Label</strong>
                         <dl class="parking-facts">
                             <div><dt>STT ô đỗ</dt><dd>@space.Number</dd></div>
-                            <div><dt>Trạng thái</dt><dd><span class="parking-state" data-state="@space.ListingStatus">@ParkingListingPresentation.Label(space.ListingStatus)</span></dd></div>
-                            <div class="parking-price"><dt>Giá niêm yết</dt><dd>@ParkingListingPresentation.Price(space.PriceVnd)</dd></div>
+                            <div><dt>Trạng thái</dt><dd><span class="parking-state" data-state="@status">@ParkingListingPresentation.Label(status)</span></dd></div>
+                            @if (space.Purchase is { } purchase)
+                            {
+                                <div><dt>Người mua</dt><dd>@purchase.BuyerName</dd></div>
+                                <div><dt>Căn hộ</dt><dd>@(purchase.ApartmentNumber ?? "Chưa xác định")</dd></div>
+                                <div><dt>Biển số</dt><dd>@(purchase.VehiclePlate ?? "Chưa đăng ký")</dd></div>
+                                <div><dt>Bàn giao</dt><dd>@(purchase.HandedOver ? "Đã bàn giao" : "Chưa bàn giao")</dd></div>
+                                <div class="parking-price"><dt>Giá đã mua</dt><dd>@ParkingListingPresentation.Price(purchase.AgreedPriceVnd)</dd></div>
+                            }
+                            else
+                            {
+                                <div class="parking-price"><dt>Giá niêm yết</dt><dd>@ParkingListingPresentation.Price(space.PriceVnd)</dd></div>
+                            }
                         </dl>
-                        @if (space.IsForSale && space.ListingStatus == ParkingListingStatus.Available && space.PriceVnd is > 0)
+                        @if (canBuy)
                         {
                             <button class="parking-button is-primary parking-buy" type="button" disabled="@(loading || buying)" @onclick="() => confirmPurchase = space">
                                 Gửi yêu cầu mua
@@ -129,11 +145,12 @@
                     {
                         <div class="parking-info-empty">
                             @if (area.Spaces.Length == 0) { <strong>Sơ đồ này chưa có ô đỗ</strong> }
-                            else if (area.Spaces.All(space => space.ListingStatus == ParkingListingStatus.Sold)) { <strong>Tất cả các ô đã được mua</strong> }
                             else
                             {
                                 <strong>Chọn ô trên sơ đồ</strong>
-                                <p>Chọn ô màu xanh hoặc vàng để xem giá và trạng thái.</p>
+                                @if (spacesForSale > 0) { <p>Chọn ô xanh lá để gửi yêu cầu mua.</p> }
+                                @if (area.Spaces.Any(space => space.Purchase is not null)) { <p>Bạn có thể mở ô đỏ mình đã mua để xem thông tin.</p> }
+                                else if (spacesForSale == 0) { <p>Bãi này hiện chưa có ô có thể mua.</p> }
                             }
                         </div>
                     }
@@ -146,18 +163,20 @@
 @if (confirmPurchase is { } offer && current is { } offerArea)
 {
     <PropFlowConfirmationDialog Title="Gửi yêu cầu mua ô đỗ?"
-        Message="@($"Giá niêm yết {ParkingListingPresentation.Price(offer.PriceVnd)}. Hệ thống giữ ô tối đa 48 giờ để chủ đầu tư và bạn hoàn tất ký hợp đồng.")"
+        Message="@($"Giá niêm yết {ParkingListingPresentation.Price(offer.PriceVnd)}. Hạn giữ chỗ ban đầu là 48 giờ để chủ đầu tư và bạn hoàn tất ký hợp đồng.")"
         Tone="DialogTone.Confirm" ConfirmText="Gửi yêu cầu" Busy="buying"
         OnConfirm="() => BuyAsync(offerArea.Id, offer)" OnCancel="() => confirmPurchase = null" />
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "area")] public Guid? RequestedAreaId { get; set; }
+
     private readonly CancellationTokenSource lifetime = new();
     private PublishedParkingAreaSummary[] areas = [];
     private PublishedParkingArea? current;
     private Guid? activeAreaId;
     private PublishedParkingSpace? selected;
-    private int availableSpaces;
+    private int availableSpaces, spacesForSale;
     private ParkingSpaceView[] mapSpaces = [];
     private bool loading;
     private string? error;
@@ -165,7 +184,16 @@
     private PublishedParkingSpace? confirmPurchase;
     private bool buying;
 
-    protected override Task OnInitializedAsync() => ReloadAsync();
+    private Guid? loadedAreaQuery;
+    private bool initialized;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (initialized && loadedAreaQuery == RequestedAreaId) return Task.CompletedTask;
+        initialized = true;
+        loadedAreaQuery = RequestedAreaId;
+        return LoadAsync(RequestedAreaId, refreshList: true);
+    }
 
     private Task ReloadAsync() => LoadAsync(activeAreaId, refreshList: true);
 
@@ -203,8 +231,10 @@
 
             current = result.Data;
             availableSpaces = current.Spaces.Count(space => space.ListingStatus == ParkingListingStatus.Available);
+            spacesForSale = current.Spaces.Count(ParkingListingPresentation.CanBuy);
             mapSpaces = current.Spaces.Select(space =>
-                new ParkingSpaceView(space.Id, "", space.Number, space.PriceVnd, space.ListingStatus)).ToArray();
+                new ParkingSpaceView(space.Id, "", space.Number, space.PriceVnd, space.ListingStatus,
+                    ParkingListingPresentation.CanBuy(space), space.Purchase)).ToArray();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         finally { loading = false; }
@@ -213,7 +243,8 @@
     private void SelectSpace(Guid? id)
     {
         if (loading || current is null) return;
-        selected = current.Spaces.SingleOrDefault(space => space.Id == id && space.ListingStatus != ParkingListingStatus.Sold);
+        selected = current.Spaces.SingleOrDefault(space => space.Id == id
+            && (space.ListingStatus != ParkingListingStatus.Sold || space.Purchase is not null));
     }
 
     private async Task BuyAsync(Guid areaId, PublishedParkingSpace offer)

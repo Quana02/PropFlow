@@ -23,9 +23,13 @@ public static class ParkingListingStatus
     public const string Sold = "SOLD";
 }
 
-public sealed record ParkingSpaceView(Guid Id, string Status, int Number = 0, decimal? PriceVnd = null, string ListingStatus = ParkingListingStatus.Available, bool IsForSale = false);
+public sealed record ParkingSpacePurchaseInfo(string BuyerName, string? ApartmentNumber, decimal AgreedPriceVnd,
+    string? VehiclePlate, DateTimeOffset? SoldAt, bool HandedOver);
+public sealed record ParkingSpaceView(Guid Id, string Status, int Number = 0, decimal? PriceVnd = null,
+    string ListingStatus = ParkingListingStatus.Available, bool IsForSale = false, ParkingSpacePurchaseInfo? Purchase = null);
 public sealed record PublishedParkingAreaSummary(Guid Id, string Name);
-public sealed record PublishedParkingSpace(Guid Id, int Number, decimal? PriceVnd, string ListingStatus, bool IsForSale = false);
+public sealed record PublishedParkingSpace(Guid Id, int Number, decimal? PriceVnd, string ListingStatus,
+    bool IsForSale = false, ParkingSpacePurchaseInfo? Purchase = null);
 public sealed record PublishedParkingArea(Guid Id, string Name, ParkingDrawing Drawing, PublishedParkingSpace[] Spaces);
 public sealed record ParkingActionView(Guid Id, string Action, Guid ActorId, DateTimeOffset At, Guid? SpaceId, string Note);
 public sealed record ParkingAreaSummary(Guid Id, string Name, bool Published, int Total, int Available, int InUse, int Maintenance);

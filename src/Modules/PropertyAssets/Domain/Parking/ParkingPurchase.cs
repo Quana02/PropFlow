@@ -73,6 +73,24 @@ public sealed class ParkingPurchase
         UpdatedAt = now;
     }
 
+    internal void SyncSigningDeadline(DateTimeOffset deadline, DateTimeOffset now)
+    {
+        RequireState(ParkingPurchaseStatus.Signing);
+        ExpiresAt = deadline;
+        UpdatedAt = now;
+    }
+
+    internal void RenewReservation(DateTimeOffset deadline, bool contractReady, DateTimeOffset now)
+    {
+        if (Status is not (ParkingPurchaseStatus.Signing or ParkingPurchaseStatus.Expired) || InvoiceId is not null)
+            throw StateChanged();
+        ReleasedAt = null;
+        Reason = null;
+        ContractReady = contractReady;
+        ExpiresAt = deadline;
+        SetStatus(ParkingPurchaseStatus.Signing, now);
+    }
+
     internal void Complete(DateTimeOffset now)
     {
         RequireState(ParkingPurchaseStatus.AwaitingPayment);

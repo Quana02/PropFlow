@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using PropFlow.Modules.Apartments.Contracts;
 using PropFlow.Modules.PropertyAssets.Application.Parking;
 using PropFlow.Modules.PropertyAssets.Contracts;
 using PropFlow.Modules.PropertyAssets.Domain.Parking;
@@ -7,7 +8,7 @@ using PropFlow.Modules.PropertyAssets.Infrastructure.Persistence;
 
 namespace PropFlow.Modules.PropertyAssets.Infrastructure.Parking;
 
-public sealed class EfParkingStore(PropertyAssetsDbContext db):IParkingStore
+public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResidentRelationshipSource? apartments = null) : IParkingStore
 {
     private IQueryable<ParkingArea> ActiveAreas => db.Set<ParkingArea>().Where(area => area.ArchivedAt == null);
 
@@ -22,8 +23,10 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db):IParkingStore
         var sources=await db.Set<ParkingSource>().AsNoTracking().Where(x=>x.AreaId==id&&(x.Id==area.DraftSourceId||x.Id==area.PublishedSourceId))
             .Select(x=>new ParkingSourceView(x.Id,x.FileName,x.ContentType,x.Page)).ToArrayAsync(ct);
         var published = area.Published;
+        var purchases = published is null ? null : await ReadPurchasesAsync(id, ct);
         var spaces = area.Spaces.Where(x => !x.Archived)
-            .Select(x => new ParkingSpaceView(x.Id, x.Status, 0, x.PriceVnd, x.ListingStatus, x.IsForSale));
+            .Select(x => new ParkingSpaceView(x.Id, x.Status, 0, x.PriceVnd, x.ListingStatus, x.IsForSale,
+                purchases?.GetValueOrDefault(x.Id)));
         return new(area.Id,area.Name,area.Version,area.Draft,published,sources.SingleOrDefault(x=>x.Id==area.DraftSourceId),
             sources.SingleOrDefault(x=>x.Id==area.PublishedSourceId),NumberSpaces(published, spaces),area.PublishedAt);
     }
@@ -33,7 +36,7 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db):IParkingStore
             .OrderBy(area => area.Name).ThenBy(area => area.Id).Take(200)
             .Select(area => new PublishedParkingAreaSummary(area.Id, area.Name)).ToArrayAsync(ct);
 
-    public async Task<PublishedParkingArea?> ReadPublishedAsync(Guid id, CancellationToken ct)
+    public async Task<PublishedParkingArea?> ReadPublishedAsync(Guid id, CancellationToken ct, Guid? viewerUserId = null)
     {
         var area = await ActiveAreas.AsNoTracking()
             .Where(area => area.Id == id && area.PublishedJson != null)
@@ -43,18 +46,40 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db):IParkingStore
                 area.Name,
                 area.PublishedJson,
                 Spaces = area.Spaces.Where(space => !space.Archived)
-                    .Select(space => new ParkingSpaceView(space.Id, space.Status, 0, space.PriceVnd, space.ListingStatus, space.IsForSale)).ToArray()
+                    .Select(space => new ParkingSpaceView(space.Id, space.Status, 0, space.PriceVnd, space.ListingStatus, space.IsForSale, null)).ToArray()
             }).SingleOrDefaultAsync(ct);
         if (area is null) return null;
 
         var drawing = JsonSerializer.Deserialize<ParkingDrawing>(area.PublishedJson!)!;
+        var owned = viewerUserId.HasValue && area.Spaces.Any(space => space.ListingStatus == ParkingListingStatus.Sold)
+            ? await ReadPurchasesAsync(id, ct, viewerUserId) : null;
         var spaces = NumberSpaces(drawing, area.Spaces)
             .Select(space => new PublishedParkingSpace(space.Id, space.Number,
                 space.ListingStatus == ParkingListingStatus.Sold ? null : space.PriceVnd, space.ListingStatus,
-                space.IsForSale && space.Status == "AVAILABLE" && space.ListingStatus == ParkingListingStatus.Available)).ToArray();
+                space.IsForSale && space.Status == "AVAILABLE" && space.ListingStatus == ParkingListingStatus.Available,
+                space.ListingStatus == ParkingListingStatus.Sold ? owned?.GetValueOrDefault(space.Id) : null)).ToArray();
         var residentDrawing = new ParkingDrawing(drawing.Width, drawing.Height,
             drawing.Shapes.Where(shape => shape.Kind != "TRACE").ToArray(), InfiniteCanvas: drawing.InfiniteCanvas);
         return new(area.Id, area.Name, residentDrawing, spaces);
+    }
+
+    private async Task<Dictionary<Guid, ParkingSpacePurchaseInfo>> ReadPurchasesAsync(Guid areaId, CancellationToken ct,
+        Guid? buyerUserId = null)
+    {
+        var purchases = db.Set<ParkingPurchase>().AsNoTracking().Where(purchase => purchase.AreaId == areaId && purchase.ReleasedAt == null);
+        if (buyerUserId is { } buyer)
+            purchases = purchases.Where(purchase => purchase.BuyerUserId == buyer && purchase.Status == ParkingPurchaseStatus.Sold);
+        var records = await purchases.Select(purchase => new
+        {
+            purchase.SpaceId, purchase.ResidentName, purchase.ApartmentId, purchase.PriceVnd,
+            purchase.VehiclePlate, purchase.SoldAt, purchase.HandedOver
+        }).ToArrayAsync(ct);
+        var units = apartments is null || records.Length == 0
+            ? new Dictionary<Guid, string>()
+            : (await apartments.GetApartmentsAsync(records.Select(item => item.ApartmentId).Distinct().ToArray(), ct))
+                .ToDictionary(unit => unit.Id, unit => unit.UnitNumber);
+        return records.ToDictionary(item => item.SpaceId, item => new ParkingSpacePurchaseInfo(
+            item.ResidentName, units.GetValueOrDefault(item.ApartmentId), item.PriceVnd, item.VehiclePlate, item.SoldAt, item.HandedOver));
     }
 
     private static ParkingSpaceView[] NumberSpaces(ParkingDrawing? drawing, IEnumerable<ParkingSpaceView> spaces)

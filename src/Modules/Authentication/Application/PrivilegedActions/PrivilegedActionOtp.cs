@@ -31,7 +31,7 @@ public sealed class PrivilegedActionOtp(
         {
             var user = await store.UserAsync(userId, ct);
             if (user is null || user.Status != AccountStatus.ACTIVE || !user.EmailVerified || string.IsNullOrWhiteSpace(user.Email))
-                throw new AuthFailure(409, "verified_email_required", "Tài khoản Admin cần email đã xác minh để thực hiện thao tác này.");
+                throw new AuthFailure(409, "verified_email_required", "Tài khoản của bạn cần có email đã xác minh để nhận mã OTP.");
 
             var previous = await store.PrivilegedChallengesAsync(userId, normalizedPurpose, ct);
             var recent = previous.Where(item => item.CreatedAt > now.AddHours(-1)).ToArray();

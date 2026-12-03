@@ -6,6 +6,8 @@ using PropFlow.Modules.Communication.Application;
 using PropFlow.Modules.Maintenance.Domain.MaintenanceAssignments;
 using PropFlow.Modules.Maintenance.Infrastructure.Persistence;
 using PropFlow.Modules.PropertyAssets.Contracts;
+using PropFlow.Modules.PropertyAssets.Domain.Parking;
+using PropFlow.Modules.PropertyAssets.Infrastructure.Parking;
 using PropFlow.Modules.PropertyAssets.Infrastructure.Persistence;
 using PropFlow.Shared.Messaging;
 using PropFlow.Shared;
@@ -53,14 +55,31 @@ public sealed class OperationalNoticeDispatcher(PropertyAssetsDbContext assets, 
                     item.Delivered(Now);
                     continue;
                 }
-                if (item.Version != 1 || item.Name is not ("AssetAvailabilityChanged" or "MaintenanceWorkStatusChanged"))
+                if (item.Version != 1 || item.Name is not ("AssetAvailabilityChanged" or "MaintenanceWorkStatusChanged" or ParkingSales.SaleOpenedEvent))
                     throw new InvalidOperationException("Unsupported operational notification event.");
                 using var document = JsonDocument.Parse(item.Payload);
                 var payload = document.RootElement;
                 var title = payload.GetProperty("Title").GetString()!;
                 var message = payload.GetProperty("Message").GetString()!;
-                var maintenanceNotice = item.Name == "MaintenanceWorkStatusChanged";
-                if (maintenanceNotice) {
+                var sourceType = "ASSET_STATUS";
+                var actionPath = "/resident?tab=notifications";
+                if (item.Name == ParkingSales.SaleOpenedEvent)
+                {
+                    var areaId = payload.GetProperty("AreaId").GetGuid();
+                    var canBuy = await assets.Set<ParkingArea>().AsNoTracking().AnyAsync(area =>
+                        area.Id == areaId && area.ArchivedAt == null && area.PublishedJson != null &&
+                        area.Spaces.Any(space => space.Id == item.SourceId && !space.Archived && space.IsForSale
+                            && space.Status == "AVAILABLE" && space.ListingStatus == ParkingListingStatus.Available && space.PriceVnd > 0), ct);
+                    if (!canBuy)
+                    {
+                        item.Delivered(Now);
+                        continue;
+                    }
+                    sourceType = "PARKING_SALE";
+                    actionPath = $"/resident/parking?area={areaId}";
+                }
+                else if (item.Name == "MaintenanceWorkStatusChanged") {
+                    sourceType = "MAINTENANCE";
                     var equipmentId = payload.GetProperty("EquipmentId"); var facilityId = payload.GetProperty("FacilityId");
                     var asset = equipmentId.ValueKind == JsonValueKind.String ? await assetNames.GetEquipmentAsync(equipmentId.GetGuid(), ct)
                         : facilityId.ValueKind == JsonValueKind.String ? await assetNames.GetFacilityAsync(facilityId.GetGuid(), ct) : null;
@@ -69,8 +88,7 @@ public sealed class OperationalNoticeDispatcher(PropertyAssetsDbContext assets, 
                 await ResidentBroadcastDelivery.PublishAsync(
                     deliveryServices?.GetRequiredService<AuthenticationDbContext>() ?? accounts,
                     deliveryServices?.GetRequiredService<AdministrationDbContext>() ?? administration,
-                    publisher, item.Id, item.SourceId,
-                    maintenanceNotice ? "MAINTENANCE" : "ASSET_STATUS", title, message, ct);
+                    publisher, item.Id, item.SourceId, sourceType, title, message, ct, actionPath);
                 item.Delivered(Now);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
