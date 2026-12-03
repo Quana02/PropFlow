@@ -35,6 +35,7 @@ public sealed class FacilitySpeechTests
     {
         var text=FacilitySpeech.Transcript(View());
         Assert.Contains("Góc vui chơi",text);Assert.Contains("8 giờ",text);Assert.Contains("17 giờ 30 phút",text);
+        Assert.Contains("Thứ Bảy, ngày 21 tháng 11 năm 2026", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Private",text);Assert.DoesNotContain("0912345678",text);
     }
     [Fact]

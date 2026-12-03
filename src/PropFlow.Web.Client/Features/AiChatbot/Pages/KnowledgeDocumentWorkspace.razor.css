@@ -1,0 +1,56 @@
+.document-workspace { display: grid; gap: 1rem; color: var(--app-text, #17283d); }
+.document-header, .document-panel, .document-canvas {
+    min-width: 0;
+    border: 1px solid var(--pf-line, #d5e0ec);
+    border-radius: 1rem;
+    background: var(--pf-menu-surface, #fff);
+}
+
+.document-header { display: grid; gap: .9rem; padding: 1rem clamp(1rem, 2vw, 1.65rem); }
+.back-link { display: inline-flex; width: fit-content; align-items: center; gap: .35rem; color: var(--pf-accent, #006c9a); font-size: .85rem; font-weight: 650; text-decoration: none; }
+.back-link:hover { text-decoration: underline; }
+.back-link .material-symbols-outlined { font-size: 1.1rem; }
+.document-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .85rem 1rem; }
+.document-heading-text { min-width: 0; }
+.document-heading h1 { margin: 0; overflow-wrap: anywhere; font-size: clamp(1.35rem, 2.2vw, 2rem); line-height: 1.2; font-weight: 750; letter-spacing: -.025em; }
+.document-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .9rem; margin-top: .5rem; color: var(--app-muted, #526982); font-size: .82rem; }
+.document-mode { border-radius: 2rem; padding: .2rem .55rem; background: var(--pf-list-heading, #eef5fb); color: var(--pf-accent, #006c9a); font-weight: 650; }
+.document-mode.is-editing { background: #ffefc9; color: #7d4600; }
+.document-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.document-actions button, .import-document { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
+.document-actions .material-symbols-outlined, .import-document .material-symbols-outlined { font-size: 1.15rem; }
+
+.document-workbench { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+.document-workbench.with-sidebar { grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem); }
+.document-canvas { overflow: clip; }
+.document-sidebar { display: grid; gap: .75rem; min-width: 0; }
+.document-panel { padding: 1rem; font-size: .9rem; }
+.document-panel h2 { margin: 0 0 .45rem; font-size: 1rem; font-weight: 750; }
+.document-panel p { margin: 0 0 .75rem; color: var(--app-muted, #526982); line-height: 1.5; }
+.document-panel button + button { margin-block-start: .5rem; }
+.document-panel button.danger { color: var(--pf-danger, #b42339); }
+.document-history summary { cursor: pointer; overflow-wrap: anywhere; }
+.document-history details + details { margin-block-start: .75rem; }
+.document-history details details { margin-block-start: .5rem; padding: .5rem 0 0 .5rem; border-top: 1px solid var(--pf-line, #d5e0ec); }
+.document-history pre { max-height: 17rem; overflow: auto; margin: .5rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.document-message { margin: 0; padding: .75rem 1rem; border-radius: .7rem; border: 1px solid var(--pf-line, #d5e0ec); background: var(--pf-menu-surface, #fff); }
+.document-message.is-error { border-color: #e6a4ad; color: var(--pf-danger, #b42339); }
+
+.document-fields { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(12rem, 16rem) auto; gap: .8rem; align-items: end; padding: 1rem; border-bottom: 1px solid var(--pf-line, #d5e0ec); }
+.document-fields > div { min-width: 0; display: grid; gap: .35rem; }
+.document-fields label { font-size: .85rem; font-weight: 650; }
+.document-fields input#doc-title { width: 100%; min-height: 2.65rem; padding: .45rem .65rem; border: 1px solid var(--pf-line, #d5e0ec); border-radius: .6rem; background: var(--pf-menu-surface, #fff); color: inherit; font: inherit; }
+.import-document { position: relative; min-height: 2.65rem; cursor: pointer; }
+.import-document ::deep input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.import-document:focus-within { outline: 2px solid #168ac6; outline-offset: 2px; }
+.import-document:has(input:disabled) { opacity: .55; cursor: default; }
+
+@media (max-width: 68rem) {
+    .document-workbench.with-sidebar { grid-template-columns: minmax(0, 1fr); }
+    .document-sidebar { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+}
+
+@media (max-width: 44rem) {
+    .document-fields { grid-template-columns: minmax(0, 1fr); }
+    .import-document { justify-self: start; }
+}

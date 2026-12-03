@@ -72,6 +72,27 @@ public sealed partial class FacilityContinuousConversationTests
         Assert.Contains(initial, sent.Description); Assert.Contains("tủ", sent.Description); Assert.Contains("PC", sent.Description);
     });
     [Theory]
+    [InlineData("Ok rồi, cần gửi link cho tôi và nên nhớ là note là tôi chỉ rảnh từ 5 giờ chiều đến 8 giờ tối.", "tôi chỉ rảnh từ 5 giờ chiều đến 8 giờ tối.")]
+    [InlineData("OK rồi.", null)]
+    [InlineData("Cần gửi link cho tôi.", null)]
+    [InlineData("OK, cần gửi link camera hành lang cho tôi để xác minh sự cố.", "cần gửi link camera hành lang cho tôi để xác minh sự cố.")]
+    public Task Live_draft_appends_request_details_without_conversational_filler(string turn, string? details) => WithPage(async f =>
+    {
+        f.Player.LiveSupported = true; await f.InitializeVoice();
+        const string initial = "Phòng tắm bị rò nước, cần kỹ thuật kiểm tra.";
+        await f.Page.OnLiveUserTurn(f.Epoch, 1, initial);
+        await f.Page.OnLivePrepareRequest(f.Epoch, "prepare", initial);
+        var key = f.Get<Guid?>("draftId")!.Value;
+
+        await f.Page.OnLiveUserTurn(f.Epoch, 2, turn);
+        await f.Page.OnLiveUpdateRequest(f.Epoch, "supplement", key.ToString());
+
+        Assert.Equal(details is null ? initial : initial + "\nBổ sung: " + details, f.Get<string>("draftDescription"));
+        Assert.Equal(details is null, key == f.Get<Guid?>("draftId"));
+        Assert.Empty(f.Transport.Submissions);
+    });
+
+    [Theory]
     [InlineData("Gửi đơn này cho BQL", true)]
     [InlineData("Bạn gửi yêu cầu này giúp tôi nhé", true)]
     [InlineData("Ok, gửi đi", true)]
@@ -113,6 +134,23 @@ public sealed partial class FacilityContinuousConversationTests
         Assert.Contains(f.Transport.Receipt.RequestNumber, f.Html());
         Assert.Contains("Đã gửi đến Ban quản lý", WebUtility.HtmlDecode(f.Html()));
         await f.Page.OnLiveSubmitRequest(epoch, id.ToString()); Assert.Single(f.Transport.Submissions);
+    });
+
+    [Fact, Trait("UseCase", "FE-05.1")]
+    public Task Live_draft_shows_and_returns_the_full_reviewed_date() => WithPage(async f =>
+    {
+        f.Player.LiveSupported = true; await f.InitializeVoice();
+        const string description = "Sửa vòi nước phòng tắm vào thứ Hai tuần kia.";
+        f.Transport.DraftReview = new(true, [], PreferredDate: new(2027, 1, 4));
+
+        await f.Page.OnLiveUserTurn(f.Epoch, 1, description);
+        var result = await f.Page.OnLivePrepareRequest(f.Epoch, "prepare", description);
+
+        const string dateLabel = "Thứ 2, ngày 04/01/2027";
+        using var toolResult = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(result));
+        Assert.Equal(dateLabel, toolResult.RootElement.GetProperty("preferredDateLabel").GetString());
+        Assert.Contains(dateLabel, WebUtility.HtmlDecode(f.Html()));
+        Assert.Empty(f.Transport.Submissions);
     });
 
     [Theory, Trait("UseCase", "FE-05.1")]

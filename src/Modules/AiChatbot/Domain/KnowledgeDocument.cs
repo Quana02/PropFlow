@@ -13,9 +13,10 @@ public sealed class KnowledgeDocument
 
     public static KnowledgeDocument Create() => new() { Id = Guid.NewGuid() };
 
-    public KnowledgeRevision Save(string title, string content, string audience, Guid actor, DateTimeOffset now)
+    public KnowledgeRevision Save(string title, string content, string audience, Guid actor, DateTimeOffset now, string? editorState = null)
     {
         title = (title ?? "").Trim().Normalize(NormalizationForm.FormC);
+        if (editorState is not null) content = KnowledgeEditorState.ReadText(editorState);
         content = (content ?? "").Trim().Normalize(NormalizationForm.FormC);
         if (title.Length is < 1 or > 200 || content.Length is < 1 or > 60000 ||
             title.Any(char.IsControl) || content.Any(c => char.IsControl(c) && c is not '\r' and not '\n' and not '\t'))
@@ -26,7 +27,7 @@ public sealed class KnowledgeDocument
         LatestRevision++;
         // Saving a draft never replaces the published snapshot.
         Touch(now);
-        return new KnowledgeRevision(Id, LatestRevision, title, content, audience, actor, now);
+        return new KnowledgeRevision(Id, LatestRevision, title, content, audience, actor, now, editorState);
     }
 
     public void Publish(DateTimeOffset now)
@@ -49,12 +50,13 @@ public sealed class KnowledgeRevision
 {
     private KnowledgeRevision() { }
     internal KnowledgeRevision(Guid documentId, int number, string title, string content, string audience,
-        Guid createdBy, DateTimeOffset createdAt)
-    { DocumentId = documentId; Number = number; Title = title; Content = content; Audience = audience; CreatedBy = createdBy; CreatedAt = createdAt; }
+        Guid createdBy, DateTimeOffset createdAt, string? editorState)
+    { DocumentId = documentId; Number = number; Title = title; Content = content; Audience = audience; CreatedBy = createdBy; CreatedAt = createdAt; EditorState = editorState; }
     public Guid DocumentId { get; private set; }
     public int Number { get; private set; }
     public string Title { get; private set; } = "";
     public string Content { get; private set; } = "";
+    public string? EditorState { get; private set; }
     public string Audience { get; private set; } = "";
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
