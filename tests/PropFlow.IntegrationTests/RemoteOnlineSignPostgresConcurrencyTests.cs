@@ -313,7 +313,15 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
     private static RemoteContractService CreateService(RemoteOnlineSignDbContext db, RacingStorage storage,
         IParkingReservationRenewal? renewal = null, IRemoteContractInvitationCommitter? invitations = null) =>
         new(db, storage, new FakeOtp(), new PdfSignatureStamper(), NullLogger<RemoteContractService>.Instance,
-            new ResidentAccess(), new Accounts(), new Residents(), new RemoteContractCodeGenerator(db), parkingRenewal: renewal, invitations: invitations);
+            new ResidentAccess(), new Accounts(), new Residents(), new RemoteContractCodeGenerator(db), parkingRenewal: renewal, parkingCancellation: new TestCancellation(), invitations: invitations);
+
+    // This fixture owns only RemoteOnlineSign; reservation persistence is tested
+    // with both contexts and a shared transaction in ParkingPurchasePostgresTests.
+    private sealed class TestCancellation : IParkingReservationCancellation
+    {
+        public Task CancelAsync(Guid id, Guid admin, Guid buyer, string reason, CancellationToken ct) => throw new NotSupportedException();
+        public Task CancelDraftAsync(Guid id, Guid admin, Guid buyer, CancellationToken ct) => Task.CompletedTask;
+    }
 
     private sealed class InvitationRealtime : IFinanceNotificationRealtime
     {

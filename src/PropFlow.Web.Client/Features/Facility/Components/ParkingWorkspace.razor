@@ -93,11 +93,6 @@
                                             <dt>Họ tên</dt><dd>@purchase.BuyerName</dd>
                                             <dt>Căn hộ</dt><dd>@(purchase.ApartmentNumber ?? "Chưa xác định")</dd>
                                             <dt>Giá giao dịch</dt><dd>@ParkingListingPresentation.Price(purchase.AgreedPriceVnd)</dd>
-                                            @if (purchase.SoldAt.HasValue)
-                                            {
-                                                <dt>Biển số</dt><dd>@(purchase.VehiclePlate ?? "Chưa đăng ký")</dd>
-                                                <dt>Bàn giao</dt><dd>@(purchase.HandedOver ? "Đã bàn giao" : "Chưa bàn giao")</dd>
-                                            }
                                         </dl>
                                     </div>
                                 }

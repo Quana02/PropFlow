@@ -98,7 +98,7 @@
                         }
                     </dl>
                     @if (row.Reason is not null) { <p class="purchase-reason">@row.Reason</p> }
-                    @if (Scope == "staff" || row.Status == ParkingPurchaseStatus.Sold && (Scope is "resident" or "manager"))
+                    @if (Scope == "staff")
                     {
                         <p class="purchase-vehicle"><span class="material-symbols-outlined" aria-hidden="true">directions_car</span>@VehicleStatus(row)</p>
                     }

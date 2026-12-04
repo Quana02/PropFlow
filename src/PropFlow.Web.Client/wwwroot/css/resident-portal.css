@@ -191,6 +191,7 @@ html.dark .glass-inner:hover, html[data-theme="dark"] .glass-inner:hover { borde
 .resident-brand { display: flex; align-items: center; gap: .75rem; padding: .625rem 1rem; border-radius: 1rem; color: inherit; text-decoration: none; transition: transform .2s; }
 .resident-brand:hover { color: inherit; transform: scale(1.01); }
 .resident-brand-mark { display: grid; width: 2.25rem; height: 2.25rem; place-items: center; border-radius: .75rem; color: #fff; background: linear-gradient(45deg,#0369a1,#0ea5e9,#4f46e5); box-shadow: 0 6px 15px rgba(14,165,233,.25); font: 700 1.125rem var(--resident-display); }
+img.resident-brand-mark { object-fit: contain; border-radius: 0; background: transparent; box-shadow: none; }
 .resident-brand-content, .resident-brand-title { display: flex; }
 .resident-brand-content { flex-direction: column; }
 .resident-brand-title { align-items: center; gap: .5rem; }
@@ -375,6 +376,21 @@ html.dark .request-activity-timeline p, html[data-theme="dark"] .request-activit
 .resident-card-grid > [data-purpose="request-status-card"] .card-actions,
 .resident-card-grid > .announcement-card footer { min-height: 3.5rem; box-sizing: border-box; }
 .resident-card-grid > .announcement-card footer { display: flex; align-items: center; padding-top: 1rem; }
+/* Fill the paired dashboard cards with available records, keeping their actions visible. */
+.resident-card-grid > [data-purpose="request-status-card"],
+.resident-card-grid > .announcement-card { height: 34rem; min-height: 0; overflow: hidden; }
+.resident-card-grid > [data-purpose="request-status-card"] > div { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.resident-card-grid > [data-purpose="request-status-card"] .card-heading,
+.resident-card-grid > [data-purpose="request-status-card"] .request-progress,
+.resident-card-grid > [data-purpose="request-status-card"] .card-actions,
+.resident-card-grid > .announcement-card > header,
+.resident-card-grid > .announcement-card > footer { flex-shrink: 0; }
+.resident-card-grid > [data-purpose="request-status-card"] .resident-card-list,
+.resident-card-grid > .announcement-card .notice-list { flex: 1; min-height: 0; align-content: start; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-color: #94a3b8 transparent; padding-inline: .25rem; scroll-padding-block: .25rem; }
+@media (max-width: 760px) {
+    .resident-card-grid > [data-purpose="request-status-card"],
+    .resident-card-grid > .announcement-card { height: auto; max-height: 34rem; }
+}
 .resident-text-action, .resident-muted-action { border: 0; color: var(--pf-info); background: transparent; font: 600 .8125rem/1.5 var(--resident-font); cursor: pointer; }
 .resident-text-action span { font-size: 1rem; }
 .resident-muted-action { color: var(--pf-muted); font-weight: 500; }
