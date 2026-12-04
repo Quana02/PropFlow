@@ -15,7 +15,6 @@
     --pf-danger: #9f1239;
     --pf-success: #047857;
     --pf-canvas: #f8f9ff;
-    color-scheme: light;
     --bs-font-sans-serif: var(--pf-font);
     --bs-font-monospace: var(--pf-font);
     color-scheme: light;
@@ -172,7 +171,7 @@ html:has(.pf-dialog[open]) {
 }
 
 a, .btn-link {
-    color: #006bb7;
+    color: var(--pf-info);
 }
 
 .btn-primary {
@@ -207,7 +206,7 @@ h1:focus {
 }
 
 .validation-message {
-    color: #e50000;
+    color: var(--pf-danger);
 }
 
 .blazor-error-boundary {

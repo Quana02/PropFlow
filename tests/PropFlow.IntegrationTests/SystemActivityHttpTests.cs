@@ -198,6 +198,6 @@ public sealed class SystemActivityHttpTests(AuthDatabaseFixture database) : ICla
     private sealed class FailTransactionalAudit(ISystemAuditWriter inner) : ISystemAuditWriter
     {
         public Task AppendAsync(SystemAuditEvent entry, CancellationToken ct) => inner.AppendAsync(entry, ct);
-        public Task AppendInTransactionAsync(SystemAuditEvent entry, DbConnection connection, DbTransaction transaction, CancellationToken ct) => throw new InvalidOperationException("Injected audit failure.");
+        public Task AppendInTransactionAsync(SystemAuditEvent entry, DbConnection connection, DbTransaction? transaction, CancellationToken ct) => throw new InvalidOperationException("Injected audit failure.");
     }
 }

@@ -17,7 +17,7 @@ public sealed class SystemAuditWriter(IConfiguration configuration) : ISystemAud
         await transaction.CommitAsync(ct);
     }
 
-    public async Task AppendInTransactionAsync(SystemAuditEvent entry, DbConnection connection, DbTransaction transaction, CancellationToken ct)
+    public async Task AppendInTransactionAsync(SystemAuditEvent entry, DbConnection connection, DbTransaction? transaction, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;

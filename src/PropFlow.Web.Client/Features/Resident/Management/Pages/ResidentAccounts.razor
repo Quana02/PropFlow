@@ -131,7 +131,7 @@
                         <div><h2 id="account-detail-title">Chi tiết tài khoản cư dân</h2><p>@account.FullName · @account.ResidentCode</p></div>
                     </div>
                     <button class="icon-button" type="button" aria-label="Đóng chi tiết" title="Đóng chi tiết" autofocus
-                            data-dialog-close disabled="@saving" @onclick="CloseDetailsAsync">
+                            data-dialog-close @onclick="CloseDetailsAsync">
                         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M18 6 6 18"/></svg>
                     </button>
                 </header>
@@ -167,49 +167,13 @@
                     }
                     else
                     {
-                        <AuthorizeView Policy="@ResidentAccountPolicies.RequestEmailChange" Context="requestAccess">
-                            <section class="detail-section" aria-labelledby="request-title">
-                                <h3 id="request-title">Yêu cầu đổi email</h3>
-                                <p class="info-note">
-                                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
-                                    <span>Sau khi gửi, cư dân tự nhập mật khẩu hiện tại và mã gửi đến email mới trong Resident Portal. Email tài khoản chỉ đổi sau khi cư dân xác minh thành công.</span>
-                                </p>
-                                <EditForm id="resident-email-request" EditContext="editContext" OnValidSubmit="RequestAsync">
-                                    <DataAnnotationsValidator />
-                                    <fieldset class="request-form" disabled="@saving">
-                                        <div class="form-field">
-                                            <label for="new-account-email">Email mới</label>
-                                            <InputText id="new-account-email" type="email" autocomplete="off" maxlength="255" @bind-Value="form.NewEmail" />
-                                            <ValidationMessage For="() => form.NewEmail" />
-                                        </div>
-                                        <div class="form-field">
-                                            <label for="email-change-reason">Lý do thay đổi</label>
-                                            <PropFlowSelect Id="email-change-reason" Options="ReasonOptions" @bind-Value="form.Reason"
-                                                            Placeholder="Chọn lý do" AriaLabel="Lý do đổi email" Disabled="@saving" />
-                                            <ValidationMessage For="() => form.Reason" />
-                                        </div>
-                                        <div class="attestation">
-                                            <label><InputCheckbox @bind-Value="form.IdentityCheckedInPerson" /> Tôi đã trực tiếp đối chiếu giấy tờ gốc và người xuất trình với hồ sơ cư dân.</label>
-                                            <ValidationMessage For="() => form.IdentityCheckedInPerson" />
-                                        </div>
-                                    </fieldset>
-                                </EditForm>
-                            </section>
-                        </AuthorizeView>
+                        <p class="info-note">Email hồ sơ và email nhận OTP được đổi cùng một quy trình trong form chỉnh sửa hồ sơ cư dân.</p>
                     }
                 </div>
 
                 <footer class="dialog-footer">
-                    <button class="secondary" type="button" disabled="@saving" @onclick="CloseDetailsAsync">Đóng</button>
-                    @if (account.CanRequestEmailChange)
-                    {
-                        <AuthorizeView Policy="@ResidentAccountPolicies.RequestEmailChange" Context="requestAccess">
-                            <button class="primary" type="submit" form="resident-email-request" disabled="@(!form.IdentityCheckedInPerson || saving)">
-                                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></svg>
-                                @(saving ? "Đang gửi…" : "Xác nhận và gửi mã")
-                            </button>
-                        </AuthorizeView>
-                    }
+                    <button class="secondary" type="button" @onclick="CloseDetailsAsync">Đóng</button>
+                    <a class="primary" href="@($"/residents/{account.ResidentId}?editEmail=true")">Chỉnh sửa hồ sơ</a>
                 </footer>
             </div>
         </dialog>

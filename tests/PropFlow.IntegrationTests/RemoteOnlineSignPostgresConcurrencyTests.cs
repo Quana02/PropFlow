@@ -400,6 +400,10 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
     }
     private sealed class Residents : IResidentAccountScope
     {
+    public Task<Guid?> GetAccountLinkAsync(Guid residentId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<string?> ValidateEmailChangeAsync(Guid residentId, Guid userId, string newEmail, CancellationToken ct) => throw new NotSupportedException();
+    public Task UpdateVerifiedEmailAsync(Guid residentId, Guid userId, string? expectedEmail, string newEmail, bool checkExpectedEmail, Guid actorId, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<bool> IsActiveAccountAsync(Guid userId, CancellationToken ct) => Task.FromResult(true);
         public Task<IReadOnlyDictionary<Guid, ResidentAccountScopeItem>> GetByAccountIdsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<Guid, ResidentAccountScopeItem>>(userIds.ToDictionary(userId => userId, userId => new ResidentAccountScopeItem(Guid.NewGuid(), userId, "TEST", "Test resident", null, true, [])));

@@ -167,7 +167,10 @@ public sealed partial class OwnEmailChangeHttpTests
         Assert.Equal(HttpStatusCode.BadRequest, (await Post(fresh, VerifyPath, verify)).StatusCode);
 
         var profile = await scope.ServiceProvider.GetRequiredService<ResidentsDbContext>().Residents.SingleAsync(r => r.Id == linked.Id);
-        Assert.Equal(linked.ContactEmail, profile.Email);
+        Assert.Equal(target.ToLowerInvariant(), profile.Email);
+        var detachedNotice = await auth.EmailChangeNotices.AsNoTracking().SingleAsync(x => x.SourceId == pending.ChallengeId);
+        Assert.Equal("Pending", detachedNotice.Status);
+        Assert.Contains(resident.Email!, detachedNotice.Payload, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(resident.Id, profile.UserId);
         var audit = await auth.PrivilegedActionChallenges.AsNoTracking()
             .SingleAsync(item => item.Id == pending.ChallengeId);

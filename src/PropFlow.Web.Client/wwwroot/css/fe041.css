@@ -4,16 +4,16 @@
 
 /* Custom Variables for Stitch Design System */
 :root {
-    --stitch-primary: #0284c7;
-    --stitch-primary-dark: #0369a1;
+    --stitch-primary: var(--pf-info);
+    --stitch-primary-dark: var(--pf-info);
     --stitch-accent: #10b981;
-    --stitch-surface: #ffffff;
-    --stitch-body: #0f172a;
-    --stitch-muted: #64748b;
+    --stitch-surface: var(--pf-menu-surface);
+    --stitch-body: var(--pf-text);
+    --stitch-muted: var(--pf-muted);
     --stitch-emerald: #10b981;
     --stitch-amber: #f59e0b;
     --stitch-rose: #ef4444;
-    --stitch-slate: #64748b;
+    --stitch-slate: var(--pf-muted);
 }
 
 /* Material Symbols Outlined Base Styles */
@@ -31,16 +31,16 @@
 }
 
 ::-webkit-scrollbar-track {
-    background: #f1f5f9;
+    background: var(--pf-list-heading);
 }
 
 ::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
+    background: var(--pf-line);
     border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+    background: var(--pf-muted);
 }
 
 /* Stitch Design System Custom Classes */

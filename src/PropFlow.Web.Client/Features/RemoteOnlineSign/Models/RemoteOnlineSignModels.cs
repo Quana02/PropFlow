@@ -5,7 +5,7 @@ public sealed record RemoteDocumentMetadata(Guid Id, string Sha256, long Size, i
 public sealed record RemoteSignatureField(Guid Id, string Role, int Page, decimal X, decimal Y, decimal Width, decimal Height);
 public sealed record RemoteResidentCandidate(Guid UserId, Guid ResidentId, string FullName, string ResidentCode, IReadOnlyList<string> Apartments);
 public sealed record RemoteAuditEvent(Guid Id, Guid? ActorId, string Type, DateTimeOffset OccurredAt, string Metadata);
-public sealed record SigningChallenge(Guid SessionId, Guid AuthChallengeId, DateTimeOffset ExpiresAt, DateTimeOffset ResendAfter);
+public sealed record SigningChallenge(Guid SessionId, Guid AuthChallengeId, DateTimeOffset ExpiresAt, DateTimeOffset ResendAfter, string? MaskedEmail = null);
 public sealed record CreateRemoteContractRequest(DateTimeOffset? Deadline, string ContractName);
 public sealed record SelectRemoteSigningModeRequest(string SigningMode, bool ConfirmFieldReset, uint Version);
 public sealed record UpdateRemoteContractMetadataRequest(string ContractName, DateTimeOffset? Deadline, uint Version);

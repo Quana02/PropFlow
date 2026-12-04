@@ -15,7 +15,7 @@
         <div class="rsotp-body">
             <span class="rsotp-shield material-symbols-outlined">shield_lock</span>
             <h3>Nhập mã xác thực OTP</h3>
-            <p>Mã xác thực gồm 6 chữ số được gửi đến email đã đăng ký của bạn.</p>
+            <p>Mã xác thực gồm 6 chữ số được gửi đến email đã xác minh@if (!string.IsNullOrWhiteSpace(MaskedEmail)){<text>: <strong>@MaskedEmail</strong></text>}.</p>
 
             <dl>
                 <dt>Hợp đồng</dt>
@@ -67,6 +67,7 @@
 @code {
     [Parameter] public string ContractName { get; set; } = "";
     [Parameter] public string ContractCode { get; set; } = "";
+    [Parameter] public string? MaskedEmail { get; set; }
     [Parameter] public string Otp { get; set; } = "";
     [Parameter] public string ExpiryRemaining { get; set; } = "--:--";
     [Parameter] public string ResendRemaining { get; set; } = "--:--";

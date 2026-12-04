@@ -84,6 +84,14 @@ public class Resident
     // Within-module relationship
     public IReadOnlyCollection<ResidentApartment> ResidentApartments => _residentApartments.AsReadOnly();
 
+    public void ChangeVerifiedEmail(string email, Guid updatedBy, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(email);
+        Email = ResidentProfileNormalization.Email(email);
+        UpdatedBy = updatedBy;
+        UpdatedAt = now;
+    }
+
     public void LinkUserAccount(Guid userId, Guid? updatedBy, DateTimeOffset now)
     {
         if (userId == Guid.Empty)
