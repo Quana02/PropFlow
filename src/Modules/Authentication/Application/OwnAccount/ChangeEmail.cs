@@ -77,6 +77,8 @@ public sealed partial class AuthUseCases
             if (await store.EmailAsync(target, ct) is not null)
                 throw new AuthFailure(409, "email_conflict", "Không thể sử dụng email này.");
 
+            if (!string.IsNullOrWhiteSpace(user.Email))
+                store.AddEmailChangeNotice(challenge.Id, user.Email, user.Username, Now);
             user.ChangeEmail(target, id, Now);
             user.MarkEmailVerified(Now);
             challenge.Consume(Now);

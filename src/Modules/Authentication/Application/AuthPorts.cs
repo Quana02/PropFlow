@@ -7,7 +7,7 @@ using PropFlow.Modules.Authentication.Domain.PrivilegedActions;
 namespace PropFlow.Modules.Authentication.Application;
 
 public sealed record ResidentAccountSummary(Guid Id, string Username, string? Email, AccountStatus Status,
-    bool EmailVerified, DateTimeOffset? LockoutUntil);
+    bool EmailVerified, DateTimeOffset? LockoutUntil, string? PendingEmail = null, DateTimeOffset? PendingEmailExpiresAt = null);
 
 public interface IAuthStore
 {
@@ -35,6 +35,7 @@ public interface IAuthStore
     void Add(RefreshToken value);
     void Add(PrivilegedActionChallenge value);
     Task SaveAsync(CancellationToken ct);
+    void AddEmailChangeNotice(Guid changeId, string oldEmail, string username, DateTimeOffset now);
 }
 
 public interface IAuthSecrets

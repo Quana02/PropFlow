@@ -571,6 +571,6 @@ public sealed class DirectoryExcelHttpTests:IAsyncLifetime
     {
         private int count;
         public Task AppendAsync(SystemAuditEvent entry,CancellationToken ct)=>inner.AppendAsync(entry,ct);
-        public Task AppendInTransactionAsync(SystemAuditEvent entry,DbConnection connection,DbTransaction transaction,CancellationToken ct)=>Interlocked.Increment(ref count)==failOn?throw new InvalidOperationException("Injected fixture-only audit failure on last entry"):inner.AppendInTransactionAsync(entry,connection,transaction,ct);
+        public Task AppendInTransactionAsync(SystemAuditEvent entry,DbConnection connection,DbTransaction? transaction,CancellationToken ct)=>Interlocked.Increment(ref count)==failOn?throw new InvalidOperationException("Injected fixture-only audit failure on last entry"):inner.AppendInTransactionAsync(entry,connection,transaction,ct);
     }
 }

@@ -5,6 +5,9 @@
 @using PropFlow.Web.Client.Features.Resident.Portal.Models
 @using PropFlow.Web.Client.Features.Resident.Portal.Services
 @using PropFlow.Modules.ServiceRequests.Contracts
+@using PropFlow.Modules.Authentication.Contracts
+@using PropFlow.Web.Client.Features.Authentication.Services
+@inject AuthenticationService Auth
 @inject IResidentServiceRequestApiClient Requests
 @inject IJSRuntime JS
 @implements IDisposable
@@ -29,7 +32,6 @@
                         <div><dt>Quan hệ với căn hộ</dt><dd>@Profile.RelationshipLabel</dd></div>
                         <div><dt>Mã cư dân</dt><dd>@resident.ResidentCode</dd></div>
                         <div><dt>Số điện thoại trên hồ sơ</dt><dd>@(resident.PhoneNumber ?? "Chưa cập nhật")</dd></div>
-                        <div><dt>Email trên hồ sơ</dt><dd>@(resident.Email ?? "Chưa cập nhật")</dd></div>
                     </dl>
                 }
                 else { <p class="profile-state">Tài khoản chưa có hồ sơ cư trú để hiển thị.</p> }
@@ -63,6 +65,10 @@
         </AdditionalSections>
         <SecurityContent>
             <div class="resident-security-content">
+                @if (pendingEmail?.NewEmail is { } newEmail)
+                {
+                    <p class="email-pending" role="status">Ban quản lý đã yêu cầu đổi email thành <strong>@newEmail</strong>. Email hiện tại vẫn có hiệu lực. Hãy xác minh mã gửi đến hộp thư mới để hoàn tất.</p>
+                }
                 <a class="email-verification-link" href="/resident/account-email"><span class="material-symbols-outlined" aria-hidden="true">mark_email_read</span>Xác minh email theo yêu cầu Ban quản lý →</a>
                 <details class="resident-password">
                     <summary>Đổi mật khẩu</summary>
@@ -80,7 +86,13 @@
     private IReadOnlyList<ResidentServiceRequestListItem> vehicleRequests = [];
     private bool loadingVehicles, disposed;
     private string? vehicleError;
-    protected override Task OnInitializedAsync() => LoadVehiclesAsync();
+    private ResidentEmailChangePending? pendingEmail;
+    protected override Task OnInitializedAsync() => Task.WhenAll(LoadVehiclesAsync(), LoadEmailPendingAsync());
+    private async Task LoadEmailPendingAsync()
+    {
+        var result = await Auth.PendingResidentEmailAsync();
+        if (!disposed && result.IsSuccess) pendingEmail = result.Data;
+    }
     private ValueTask ScrollToAsync(string id) => JS.InvokeVoidAsync("propFlowResident.scrollToProfileSection", id);
     private async Task LoadVehiclesAsync()
     {
