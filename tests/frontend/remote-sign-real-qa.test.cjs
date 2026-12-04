@@ -3,7 +3,7 @@ const {verify}=require('./remote-sign-real-qa.cjs');
 test('contract list polling tolerates the document replacement during navigation',async()=>{
  let gets=0,updates=0,checkedNavigation=false;const scenarios=[];
  await verify({p:{session:'fixture'},navigate:async()=>{},wait:async()=>{},send:async()=>{},shot:async()=>{},scenarios,
-  evaluate:async()=>true,
+  evaluate:async(_p,expression)=>expression.includes('Chờ chủ đầu tư ký')?false:true,
   until:async(_p,expression)=>{
    if(!expression.startsWith('document.body'))return;
    // Execute the real journey's polling expression while navigation has
