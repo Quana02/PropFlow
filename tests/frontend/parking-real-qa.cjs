@@ -134,7 +134,8 @@ exports.verify=async function(h){
  await evaluate(admin,"[...document.querySelectorAll('.purchase-work button')].find(x=>x.textContent.includes('Tạo hợp đồng')).click()");
  await until(admin,"document.querySelector('.purchase-feedback.is-error')?.textContent.toLocaleLowerCase('vi').includes('kho lưu trữ')",900);
  const deletionDraft=(await apiRequest(admin,'GET','/api/v1/remote-online-sign/'+requested.id)).body;
- assert.equal((await apiRequest(admin,'PUT',`/api/v1/remote-online-sign/${requested.id}/signing-mode`,{signingMode:'INVESTOR_AND_RESIDENT',confirmFieldReset:false,version:deletionDraft.version})).status,200);
+ const selectedMode=await apiRequest(admin,'PUT',`/api/v1/remote-online-sign/${requested.id}/signing-mode`,{signingMode:'INVESTOR_AND_RESIDENT',confirmFieldReset:false,version:deletionDraft.version});
+ assert.equal(selectedMode.status,200);assert.equal(selectedMode.body.status,'DRAFT');
  await navigate(admin,'/remote-contracts');
  await until(admin,"!!document.querySelector('[aria-label=\"Xóa hợp đồng bản nháp\"]')");
  await evaluate(admin,"document.querySelector('[aria-label=\"Xóa hợp đồng bản nháp\"]').click()");

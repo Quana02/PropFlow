@@ -351,7 +351,7 @@
     {
         ParkingPurchaseStatus.Requested => "Chờ chủ đầu tư xử lý",
         ParkingPurchaseStatus.Approved => "Chờ chủ đầu tư tạo hợp đồng",
-        ParkingPurchaseStatus.Signing => row.ContractId is null ? "Chờ chủ đầu tư ký và gửi" : "Chờ cư dân ký",
+        ParkingPurchaseStatus.Signing => row.ContractId is null ? "Đang chuẩn bị hợp đồng" : "Chờ cư dân ký",
         ParkingPurchaseStatus.AwaitingPayment => "Chờ thanh toán",
         ParkingPurchaseStatus.Sold => "Đã mua",
         ParkingPurchaseStatus.Rejected => "Đã từ chối",
