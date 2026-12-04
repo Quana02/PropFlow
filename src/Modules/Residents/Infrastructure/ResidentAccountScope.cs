@@ -9,7 +9,7 @@ using PropFlow.Modules.Residents.Infrastructure.Persistence;
 namespace PropFlow.Modules.Residents.Infrastructure;
 
 public sealed class ResidentAccountScope(ResidentsDbContext db, IApartmentResidentRelationshipSource relationships,
-    ResidentResidencyService residencyService)
+    ResidentResidencyService residencyService, ResidentDuplicatePolicy duplicates)
     : IResidentAccountScope
 {
     public async Task<ResidentAccountScopePage> SearchAsync(string? search, int pageIndex, int pageSize, CancellationToken ct)
@@ -47,6 +47,9 @@ public sealed class ResidentAccountScope(ResidentsDbContext db, IApartmentReside
         db.Residents.Where(r => r.Id == residentId && r.Status == ResidentStatus.ACTIVE)
             .Select(r => r.UserId).SingleOrDefaultAsync(ct);
 
+    public Task<Guid?> GetAccountLinkAsync(Guid residentId, CancellationToken ct) =>
+        db.Residents.AsNoTracking().Where(r => r.Id == residentId).Select(r => r.UserId).SingleOrDefaultAsync(ct);
+
     public async Task<IReadOnlyDictionary<Guid, ResidentAccountScopeItem>> GetByAccountIdsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct)
     {
         var ids = userIds.Where(x => x != Guid.Empty).Distinct().ToArray();
@@ -66,4 +69,27 @@ public sealed class ResidentAccountScope(ResidentsDbContext db, IApartmentReside
             SELECT id AS "Value" FROM residents.residents
             WHERE id = {residentId} AND user_id = {userId} AND status = 'ACTIVE' FOR UPDATE
             """).SingleOrDefaultAsync(ct) != Guid.Empty;
+
+    public async Task<string?> ValidateEmailChangeAsync(Guid residentId, Guid userId, string newEmail, CancellationToken ct)
+    {
+        var resident = await db.Residents.FromSqlInterpolated($"SELECT * FROM residents.residents WHERE id = {residentId} FOR UPDATE")
+            .AsNoTracking().SingleOrDefaultAsync(r => r.UserId == userId, ct)
+            ?? throw new ResidentEmailChangeException("resident_account_unavailable", "Liên kết tài khoản cư dân đã thay đổi.");
+        try { await duplicates.EnsureUniqueAsync(null, null, newEmail, residentId, ct); }
+        catch (ResidentDuplicateException ex) { throw new ResidentEmailChangeException("email_conflict", ex.Message); }
+        return resident.Email;
+    }
+
+    public async Task UpdateVerifiedEmailAsync(Guid residentId, Guid userId, string? expectedEmail, string newEmail,
+        bool checkExpectedEmail, Guid actorId, DateTimeOffset now, CancellationToken ct)
+    {
+        var resident = await db.Residents.FromSqlInterpolated($"SELECT * FROM residents.residents WHERE id = {residentId} FOR UPDATE")
+            .SingleOrDefaultAsync(ct);
+        if (resident is null || resident.UserId != userId || resident.Status != ResidentStatus.ACTIVE ||
+            (checkExpectedEmail && !string.Equals(resident.Email, expectedEmail?.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new ResidentEmailChangeException("email_change_superseded", "Hồ sơ hoặc liên kết đã thay đổi. Vui lòng yêu cầu mã xác minh mới.");
+        await ValidateEmailChangeAsync(residentId, userId, newEmail, ct);
+        resident.ChangeVerifiedEmail(newEmail, actorId, now);
+        await db.SaveChangesAsync(ct);
+    }
 }

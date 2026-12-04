@@ -11,7 +11,7 @@ namespace PropFlow.Modules.Authentication.Application;
 public sealed partial class AuthUseCases(IAuthStore store, IAuthSecrets secrets, IAuthEmail email,
     IResidentOnboarding residents, IResidentAccountScope residentAccounts, IAccountAccess access, AuthPolicy policy, TimeProvider clock,
     IAccountSessionInvalidation? invalidation = null)
-    : IInternalAccountProfiles
+    : IInternalAccountProfiles, IResidentProfileEmailChange
 {
     private DateTimeOffset Now => clock.GetUtcNow();
     private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Now, TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh")).DateTime);

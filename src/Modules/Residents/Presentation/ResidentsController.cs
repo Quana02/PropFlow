@@ -182,6 +182,7 @@ public sealed partial class ResidentsController(ResidentsDbContext db, IApartmen
 
     [HttpPut("{id:guid}")]
     [Authorize(Policy = ResidentsAuthorizationPolicies.Manage)]
+    [ProducesResponseType(202), ProducesResponseType(204), ProducesResponseType(400), ProducesResponseType(409)]
     public async Task<IActionResult> Update(Guid id, UpdateResidentRequest request, CancellationToken ct)
     {
         var validation = ValidateProfile(request.FullName, request.DateOfBirth, request.Nationality, request.IdentityType, request.IdentityNumber, request.IdentityIssuedDate, request.IdentityExpiryDate, request.PhoneNumber, request.Email, Guid.Empty, null, null);
@@ -190,8 +191,13 @@ public sealed partial class ResidentsController(ResidentsDbContext db, IApartmen
         {
             var updated = await profiles.UpdateAsync(id, new(request.FullName, request.DateOfBirth, request.Gender,
                 request.Nationality, request.IdentityType, request.IdentityNumber, request.IdentityIssuedDate,
-                request.IdentityExpiryDate, request.PhoneNumber, request.Email, request.Note), ActorId(), ct);
-            return updated ? NoContent() : NotFound();
+                request.IdentityExpiryDate, request.PhoneNumber, request.Email, request.Note, request.IdentityCheckedInPerson), ActorId(), ct);
+            return updated switch
+            {
+                ResidentProfileUpdateOutcome.EmailVerificationPending => Accepted(),
+                ResidentProfileUpdateOutcome.Updated => NoContent(),
+                _ => NotFound()
+            };
         }
         catch (ResidentDuplicateException ex)
         {
@@ -402,7 +408,7 @@ file sealed record ResidencyProjection(Guid Id, Guid ApartmentUnitId, HouseholdR
 file sealed record HouseholdHeadProjection(Guid ResidencyId, Guid ResidentId, string FullName, string ResidentCode);
 public enum ResidentApartmentRelationshipKind { OWNER_ONLY, RESIDENT_ONLY, OWNER_AND_RESIDENT }
 public sealed record CreateResidentRequest(string FullName, DateOnly? DateOfBirth, string? Gender, string? Nationality, string? IdentityType, string? IdentityNumber, DateOnly? IdentityIssuedDate, DateOnly? IdentityExpiryDate, string? PhoneNumber, string? Email, string? Note, Guid ApartmentUnitId, ResidentApartmentRelationshipKind RelationshipKind, CreateResidencyRequest? Residency);
-public sealed record UpdateResidentRequest(string FullName, DateOnly? DateOfBirth, string? Gender, string? Nationality, string? IdentityType, string? IdentityNumber, DateOnly? IdentityIssuedDate, DateOnly? IdentityExpiryDate, string? PhoneNumber, string? Email, string? Note);
+public sealed record UpdateResidentRequest(string FullName, DateOnly? DateOfBirth, string? Gender, string? Nationality, string? IdentityType, string? IdentityNumber, DateOnly? IdentityIssuedDate, DateOnly? IdentityExpiryDate, string? PhoneNumber, string? Email, string? Note, bool IdentityCheckedInPerson = false);
 public sealed record SetResidentStatusRequest(ResidentStatus Status);
 public sealed record CreateResidencyRequest(Guid ApartmentUnitId, HouseholdRole HouseholdRole, ResidencyType ResidencyType, Guid? HouseholdHeadResidencyId, HouseholdRelationship? RelationshipToHead, DateOnly StartDate, DateOnly? EndDate, string? Note);
 public sealed record EndResidencyRequest(DateOnly EndDate);

@@ -98,6 +98,9 @@ public sealed partial class OwnEmailChangeHttpTests(AuthDatabaseFixture database
             Assert.Equal(account.Email, await auth.UserAccounts.Where(user => user.Id == account.Id).Select(user => user.Email).SingleAsync());
             using var verify = await Post(client, "email/verify", request);
             Assert.Equal(HttpStatusCode.NoContent, verify.StatusCode);
+            var detached = await auth.EmailChangeNotices.AsNoTracking().SingleAsync(x => x.SourceId == challenge.ChallengeId);
+            Assert.Contains(account.Email!, detached.Payload, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("Pending", detached.Status);
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("api/v1/auth/me")).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await Post(client, "refresh", new { })).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await Post(otherSession, "refresh", new { })).StatusCode);

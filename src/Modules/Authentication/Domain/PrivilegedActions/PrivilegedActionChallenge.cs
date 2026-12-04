@@ -40,6 +40,15 @@ public sealed class PrivilegedActionChallenge
     public Guid? ResidentId { get; private set; }
     public string? Reason { get; private set; }
     public string? Outcome { get; private set; }
+    public string? TargetEmail { get; private set; }
+    public string? ProfileEmail { get; private set; }
+
+    public void BindResidentEmail(string targetEmail, string? profileEmail)
+    {
+        if (!ResidentId.HasValue) throw new InvalidOperationException("A resident request is required.");
+        TargetEmail = targetEmail;
+        ProfileEmail = profileEmail;
+    }
 
     public void RecordResidentRequest(Guid managerId, Guid residentId, string reason)
     {

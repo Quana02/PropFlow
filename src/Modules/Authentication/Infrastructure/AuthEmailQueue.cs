@@ -77,7 +77,11 @@ public sealed class AuthEmailQueue(AuthMailOptions options, ILogger<AuthEmailQue
                         },
                         Body = remoteSigning
                             ? $"Hệ thống PropFlow gửi bạn mã xác minh OTP ký hợp đồng {item.ContractName ?? ""} có hiệu lực {item.Minutes} phút kể từ khi yêu cầu.\n\nMã xác minh OTP của bạn là:\n\n{item.Code}\n\nKhông chia sẻ mã này.\n\nNếu bạn không yêu cầu, hãy kiểm tra lại tài khoản để hủy xác nhận ký hợp đồng.\n\nTrân trọng,\nHệ thống PropFlow."
-                            : $"Mã xác minh của bạn: {item.Code}\nMã có hiệu lực {item.Minutes} phút kể từ khi yêu cầu. Không chia sẻ mã này. Nếu bạn không yêu cầu, hãy bỏ qua email này."
+                            : item.Purpose == MailPurpose.EmailChange
+                                ? $"Mã xác minh email mới của bạn: {item.Code}\nMã có hiệu lực {item.Minutes} phút kể từ khi yêu cầu.\n\n" +
+                                    "Quay lại màn hình đổi email để xác minh. Nếu Ban quản lý gửi yêu cầu cho bạn, hãy đăng nhập PropFlow, mở Hồ sơ cá nhân → Xác minh email theo yêu cầu Ban quản lý, rồi tự nhập mật khẩu hiện tại và mã này.\n\n" +
+                                    "Email hồ sơ và email nhận OTP chỉ được cập nhật sau khi xác minh thành công. Không chia sẻ mật khẩu hoặc mã này với người khác. Nếu bạn không yêu cầu, hãy liên hệ Ban quản lý để được kiểm tra."
+                                : $"Mã xác minh của bạn: {item.Code}\nMã có hiệu lực {item.Minutes} phút kể từ khi yêu cầu. Không chia sẻ mã này. Nếu bạn không yêu cầu, hãy bỏ qua email này."
                     };
                     await client.SendMailAsync(mail, stoppingToken);
                     break;

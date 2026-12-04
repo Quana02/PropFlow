@@ -301,7 +301,7 @@ html.dark .resident-search-suggestions strong,html[data-theme="dark"] .resident-
 .resident-tabs:has(:is(#tabProcessingContent, #tabNotificationsContent):not([hidden])) { margin-top: 0; }
 .resident-tab-panel { min-width: 0; animation: resident-tab-in .35s cubic-bezier(.16,1,.3,1); }
 .resident-tab-panel[hidden] { display: none; }
-.resident-card-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 1.25rem; }
+.resident-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 1.25rem; }
 .resident-dashboard-card { display: flex; min-width: 0; min-height: 0; flex-direction: column; justify-content: space-between; padding: 1.5rem; border-radius: 1.5rem; transition: box-shadow .25s, border-color .25s; }
 .resident-dashboard-card:hover { border-color: rgba(186,230,253,.9); box-shadow: 0 24px 50px -15px rgba(15,23,42,.18); }
 .card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; margin-bottom: 1rem; }
@@ -372,6 +372,9 @@ html.dark .request-activity-section, html.dark .request-activity-timeline li>div
 html.dark .request-activity-timeline p, html[data-theme="dark"] .request-activity-timeline p { color:var(--pf-muted); }
 @media (max-width: 640px) { .request-detail-summary dl { grid-template-columns: 1fr; } }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .75rem; padding-top: 1rem; border-top: 1px solid var(--pf-line); }
+.resident-card-grid > [data-purpose="request-status-card"] .card-actions,
+.resident-card-grid > .announcement-card footer { min-height: 3.5rem; box-sizing: border-box; }
+.resident-card-grid > .announcement-card footer { display: flex; align-items: center; padding-top: 1rem; }
 .resident-text-action, .resident-muted-action { border: 0; color: var(--pf-info); background: transparent; font: 600 .8125rem/1.5 var(--resident-font); cursor: pointer; }
 .resident-text-action span { font-size: 1rem; }
 .resident-muted-action { color: var(--pf-muted); font-weight: 500; }

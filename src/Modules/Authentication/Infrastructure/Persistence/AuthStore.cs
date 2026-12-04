@@ -9,7 +9,7 @@ using PropFlow.Modules.Authentication.Domain.PrivilegedActions;
 
 namespace PropFlow.Modules.Authentication.Infrastructure.Persistence;
 
-public sealed class AuthStore(AuthenticationDbContext db) : IAuthStore
+public sealed class AuthStore(AuthenticationDbContext db, TimeProvider clock) : IAuthStore
 {
     public async Task<T> SerializedAsync<T>(string key, Func<Task<T>> action, CancellationToken ct)
     {
@@ -56,7 +56,11 @@ public sealed class AuthStore(AuthenticationDbContext db) : IAuthStore
         db.UserAccounts.FromSqlInterpolated($"SELECT * FROM auth.users WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
     public Task<List<ResidentAccountSummary>> ReadResidentAccountSummariesAsync(Guid[] ids, CancellationToken ct) =>
         db.UserAccounts.Where(user => ids.Contains(user.Id)).Select(user => new ResidentAccountSummary(
-            user.Id, user.Username, user.Email, user.Status, user.EmailVerified, user.LockoutUntil)).ToListAsync(ct);
+            user.Id, user.Username, user.Email, user.Status, user.EmailVerified, user.LockoutUntil,
+            db.PrivilegedActionChallenges.Where(c => c.UserId == user.Id && c.Purpose == "MANAGED_RESIDENT_EMAIL_CHANGE"
+                && c.UsedAt == null && c.ExpiresAt > clock.GetUtcNow()).OrderByDescending(c => c.CreatedAt).Select(c => c.TargetEmail).FirstOrDefault(),
+            db.PrivilegedActionChallenges.Where(c => c.UserId == user.Id && c.Purpose == "MANAGED_RESIDENT_EMAIL_CHANGE"
+                && c.UsedAt == null && c.ExpiresAt > clock.GetUtcNow()).OrderByDescending(c => c.CreatedAt).Select(c => (DateTimeOffset?)c.ExpiresAt).FirstOrDefault())).ToListAsync(ct);
     public Task<UserAccount?> UsernameAsync(string username, CancellationToken ct) => db.UserAccounts.SingleOrDefaultAsync(x => x.Username == username, ct);
     public Task<UserAccount?> EmailAsync(string email, CancellationToken ct) => db.UserAccounts.SingleOrDefaultAsync(x => x.Email == email, ct);
     public Task<bool> PhoneInUseAsync(string phone, Guid? except, CancellationToken ct) => db.UserAccounts.AnyAsync(x => x.PhoneNumber == phone && x.Id != except, ct);
@@ -88,4 +92,7 @@ public sealed class AuthStore(AuthenticationDbContext db) : IAuthStore
     public void Add(RefreshToken value) => db.Add(value);
     public void Add(PrivilegedActionChallenge value) => db.Add(value);
     public Task SaveAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+    public void AddEmailChangeNotice(Guid changeId, string oldEmail, string username, DateTimeOffset now) =>
+        db.EmailChangeNotices.Add(new PropFlow.Shared.Messaging.OutboxEvent("AccountEmailDetached", changeId,
+            System.Text.Json.JsonSerializer.Serialize(new AccountEmailDetached(oldEmail, username)), now));
 }

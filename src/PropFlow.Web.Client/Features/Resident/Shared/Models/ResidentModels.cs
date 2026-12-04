@@ -71,6 +71,6 @@ public sealed class CreateResidentRequest : IValidatableObject
             yield return new("Thông tin cư trú là bắt buộc.", [nameof(Residency)]);
     }
 }
-public sealed class UpdateResidentRequest { public string FullName { get; set; } = ""; public DateOnly? DateOfBirth { get; set; } public string? Gender { get; set; } public string? Nationality { get; set; } public string? IdentityType { get; set; } public string? IdentityNumber { get; set; } public DateOnly? IdentityIssuedDate { get; set; } public DateOnly? IdentityExpiryDate { get; set; } public string? PhoneNumber { get; set; } public string? Email { get; set; } public string? Note { get; set; } }
+public sealed class UpdateResidentRequest { public string FullName { get; set; } = ""; public DateOnly? DateOfBirth { get; set; } public string? Gender { get; set; } public string? Nationality { get; set; } public string? IdentityType { get; set; } public string? IdentityNumber { get; set; } public DateOnly? IdentityIssuedDate { get; set; } public DateOnly? IdentityExpiryDate { get; set; } public string? PhoneNumber { get; set; } public string? Email { get; set; } public string? Note { get; set; } public bool IdentityCheckedInPerson { get; set; } }
 public sealed class SetResidentStatusRequest { public string Status { get; set; } = "ACTIVE"; }
 public sealed class EndResidencyRequest { public DateOnly EndDate { get; set; } = DateOnly.FromDateTime(DateTime.Today); }
