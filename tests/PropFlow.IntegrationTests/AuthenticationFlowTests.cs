@@ -100,6 +100,9 @@ public sealed class AuthFlowFactory(string connection, Action<IServiceCollection
         }));
         builder.ConfigureTestServices(services =>
         {
+            foreach (var worker in services.Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+                && d.ImplementationType == typeof(PropFlow.Modules.Authentication.Infrastructure.AuthEmailNoticeDispatcher)).ToArray())
+                services.Remove(worker);
             services.RemoveAll<IAuthEmail>(); services.AddSingleton<IAuthEmail>(Mail);
             services.RemoveAll<TimeProvider>(); services.AddSingleton<TimeProvider>(Clock);
             services.RemoveAll<IAccountAvatarStorage>(); services.AddSingleton<IAccountAvatarStorage>(Avatars);

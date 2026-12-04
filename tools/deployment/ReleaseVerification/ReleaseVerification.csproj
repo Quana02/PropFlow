@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../src/Modules/Authentication/PropFlow.Modules.Authentication.csproj" />
+    <ProjectReference Include="../../../src/Modules/Apartments/PropFlow.Modules.Apartments.csproj" />
+    <ProjectReference Include="../../../src/Modules/Residents/PropFlow.Modules.Residents.csproj" />
+    <ProjectReference Include="../../../src/Modules/Administration/PropFlow.Modules.Administration.csproj" />
+    <ProjectReference Include="../../../src/Modules/AiChatbot/PropFlow.Modules.AiChatbot.csproj" />
     <ProjectReference Include="../../../src/Modules/PropertyAssets/PropFlow.Modules.PropertyAssets.csproj" />
     <ProjectReference Include="../../../src/Modules/Billing/PropFlow.Modules.Billing.csproj" />
     <ProjectReference Include="../../../src/Modules/Communication/PropFlow.Modules.Communication.csproj" />

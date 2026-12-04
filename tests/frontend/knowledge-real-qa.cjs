@@ -1,0 +1,62 @@
+const assert = require('node:assert/strict');
+
+// Only runs inside the owned real Web/API/PostgreSQL harness. No API doubles.
+exports.verify = async function ({p, newPage, login, navigate, until, evaluate, apiRequest, send, shot, checks, scenarios}) {
+ const root='/api/v1/knowledge/documents';
+ const button=async(page,text)=>evaluate(page,`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===${JSON.stringify(text)});if(!b||b.disabled)throw Error('Knowledge action unavailable');b.click()})()`);
+ await navigate(p,'/knowledge/documents/new');
+ await until(p,"!!document.querySelector('.document-body[contenteditable=true]')");
+ await evaluate(p,"(()=>{const t=document.getElementById('doc-title');t.value='QA Tài liệu định dạng';t.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('.document-body');b.focus();document.execCommand('insertText',false,'Nội quy tổng hợp tiếng Việt');const r=document.createRange();r.selectNodeContents(b);document.getSelection().removeAllRanges();document.getSelection().addRange(r);document.dispatchEvent(new Event('selectionchange'));})()");
+ await evaluate(p,"document.querySelector('button[aria-label=\"Đậm\"]').click()");
+ await evaluate(p,"document.querySelector('button[aria-label=\"Phông chữ\"]').click()");
+ await until(p,"!!document.querySelector('[role=listbox] [role=option]')");
+ await evaluate(p,"[...document.querySelectorAll('[role=listbox] [role=option]')].find(x=>x.textContent.trim()==='Georgia').click()");
+ await until(p,"!![...document.querySelectorAll('.document-body *')].find(x=>getComputedStyle(x).fontFamily.includes('Georgia'))");
+ await evaluate(p,"document.querySelector('button[aria-label=\"Cỡ chữ\"]').click()");
+ await until(p,"!!document.querySelector('[role=listbox] [role=option]')");
+ await evaluate(p,"[...document.querySelectorAll('[role=listbox] [role=option]')].find(x=>x.textContent.trim()==='24').click()");
+ await evaluate(p,"document.querySelector('button[aria-label=\"Kiểu đoạn\"]').click()");
+ await until(p,"!!document.querySelector('[role=listbox] [role=option]')");
+ await evaluate(p,"[...document.querySelectorAll('[role=listbox] [role=option]')].find(x=>x.textContent.trim()==='Tiêu đề 2').click()");
+ await until(p,"!!document.querySelector('.document-body h2')");
+ await evaluate(p,"document.querySelector('button[aria-label=\"Hướng giấy\"]').click()");
+ await until(p,"!!document.querySelector('[role=listbox] [role=option]')");
+ await evaluate(p,"[...document.querySelectorAll('[role=listbox] [role=option]')].find(x=>x.textContent.trim()==='Ngang').click()");
+ await until(p,"document.querySelector('.document-paper')?.style.getPropertyValue('--paper-width')==='297mm'");
+ await evaluate(p,"document.getElementById('knowledge-draft').requestSubmit()");
+ await until(p,"!document.getElementById('knowledge-draft')&&!!document.querySelector('.document-body b,.document-body strong')");
+ const id=await evaluate(p,"location.pathname.split('/').pop()");
+ let saved=await apiRequest(p,'GET',root+'/'+id);
+ assert.equal(saved.status,200); assert.equal(saved.body.revision.content,'Nội quy tổng hợp tiếng Việt');
+ assert.ok(saved.body.revision.editorState.includes('strong')||saved.body.revision.editorState.includes('"b"'));
+ assert.equal(JSON.parse(saved.body.revision.editorState).layout.orientation,'landscape');
+ assert.ok(saved.body.revision.editorState.includes('Georgia'));
+ const stale=saved.body.document.token;
+ await evaluate(p,"[...document.querySelectorAll('button')].find(x=>x.textContent.trim().startsWith('Xuất bản phiên bản')).click()");
+ await until(p,"!!document.querySelector('dialog[open]')"); await button(p,'Xuất bản');
+ await until(p,"document.body.innerText.includes('Đã xuất bản tài liệu.')");
+ assert.equal((await apiRequest(p,'PUT',root+'/'+id,{title:'Stale edit',content:'Must not overwrite',audience:'RESIDENT',expectedToken:stale})).status,409);
+ const staff=await newPage('knowledge-staff');await login(staff,'STAFF');
+ await navigate(staff,'/knowledge/documents/'+id);
+ await until(staff,"!!document.querySelector('.document-body b,.document-body strong')");
+ assert.equal(await evaluate(staff,"!!document.querySelector('.document-toolbar, #knowledge-draft')"),false);
+ assert.equal((await apiRequest(staff,'PUT',root+'/'+id,{title:'Forbidden',content:'Forbidden',audience:'RESIDENT'})).status,403);
+ await evaluate(p,"[...document.querySelectorAll('.document-actions button')].find(x=>x.textContent.trim().endsWith('Chỉnh sửa')).click()");
+ await until(p,"!!document.querySelector('.document-body[contenteditable=true]')");
+ await evaluate(p,"(()=>{const b=document.querySelector('.document-body');b.focus();const r=document.createRange();r.selectNodeContents(b);document.getSelection().removeAllRanges();document.getSelection().addRange(r);document.execCommand('insertText',false,'Bản nháp mới chưa xuất bản');})()");
+ await evaluate(p,"document.getElementById('knowledge-draft').requestSubmit()");
+ await until(p,"!document.getElementById('knowledge-draft')&&document.body.innerText.includes('Đã lưu bản nháp.')");
+ const staffRead=await apiRequest(staff,'GET',root+'/'+id);
+ assert.equal(staffRead.body.revision.content,'Nội quy tổng hợp tiếng Việt');assert.equal(staffRead.body.history.length,1);
+ saved=await apiRequest(p,'GET',root+'/'+id);assert.equal(saved.body.revision.content,'Bản nháp mới chưa xuất bản');
+ await navigate(p,'/knowledge/documents/'+id);
+ await until(p,"document.querySelector('.document-body')?.innerText.includes('Bản nháp mới chưa xuất bản')");
+ for(const width of [1440,768,390])for(const theme of ['light','dark']){
+  await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600},p.session);
+  await evaluate(p,`document.documentElement.dataset.theme=${JSON.stringify(theme)};document.documentElement.classList.toggle('dark',${theme==='dark'})`);
+  assert.ok(await evaluate(p,"document.documentElement.scrollWidth<=innerWidth+1"),'Knowledge workspace overflow');
+  await shot(p,`knowledge-${width}-${theme}`);checks.push({feature:'knowledge',width,theme});
+ }
+ await send('Emulation.clearDeviceMetricsOverride',{},p.session);
+ scenarios.push('knowledge-real-editor-create-format-save-refresh-publish-staff-isolation-conflict');
+};

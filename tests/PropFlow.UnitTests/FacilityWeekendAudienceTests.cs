@@ -30,6 +30,10 @@ public sealed class FacilityWeekendAudienceTests
     }
     private sealed class Directory(ResidentAccountScopeItem[] items):IResidentAccountScope
     {
+    public Task<Guid?> GetAccountLinkAsync(Guid residentId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<string?> ValidateEmailChangeAsync(Guid residentId, Guid userId, string newEmail, CancellationToken ct) => throw new NotSupportedException();
+    public Task UpdateVerifiedEmailAsync(Guid residentId, Guid userId, string? expectedEmail, string newEmail, bool checkExpectedEmail, Guid actorId, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<ResidentAccountScopePage> SearchAsync(string? search,int pageIndex,int pageSize,CancellationToken ct)=>Task.FromResult(new ResidentAccountScopePage(items,items.Length,pageIndex));
         public Task<Guid?> FindActiveAccountAsync(Guid id,CancellationToken ct)=>throw new NotSupportedException();
         public Task<IReadOnlyDictionary<Guid,ResidentAccountScopeItem>> GetByAccountIdsAsync(IReadOnlyCollection<Guid> users,CancellationToken ct)=>Task.FromResult<IReadOnlyDictionary<Guid,ResidentAccountScopeItem>>(items.Where(item=>item.UserId is not null&&users.Contains(item.UserId.Value)).ToDictionary(item=>item.UserId!.Value));

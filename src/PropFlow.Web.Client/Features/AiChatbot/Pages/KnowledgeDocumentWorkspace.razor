@@ -1,0 +1,151 @@
+@page "/knowledge/documents/new"
+@page "/knowledge/documents/{DocumentId:guid}"
+@layout PropFlow.Web.Client.Layout.MainLayout
+@attribute [Authorize(Policy = KnowledgePolicies.Read)]
+@using Microsoft.AspNetCore.Components.Authorization
+@using PropFlow.Modules.AiChatbot.Contracts
+@using PropFlow.Web.Client.Features.AiChatbot.Components
+@using PropFlow.Web.Client.Features.AiChatbot.Services
+@using PropFlow.Web.Client.Shared.Feedback
+@implements IDisposable
+@inject KnowledgeApiClient Api
+@inject AuthenticationStateProvider Authentication
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@PageTitleText - PropFlow</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="BeforeNavigate" />
+
+<div class="document-workspace" aria-busy="@(loading || busy)">
+    <header class="document-header">
+        <a class="back-link" href="/knowledge/documents"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Tài liệu chung cư</a>
+        <div class="document-heading">
+            <div class="document-heading-text">
+                <h1>@PageTitleText</h1>
+                <div class="document-meta">
+                    @if (detail is not null) { <span>@AudienceLabel(detail.Revision.Audience)</span><span>Phiên bản @detail.Revision.Number</span> }
+                    @if (editing) { <span class="document-mode is-editing">@((Dirty || DocumentId is null) ? "Đang soạn" : "Đang chỉnh sửa")</span> }
+                    else if (detail is not null) { <span class="document-mode">@StatusLabel(detail.Document)</span> }
+                </div>
+            </div>
+            @if (editing)
+            {
+                <div class="document-actions">
+                    <button type="button" class="pf-management-secondary" @onclick="CancelEdit" disabled="@Blocked">Hủy</button>
+                    <button type="submit" form="knowledge-draft" class="pf-management-primary" disabled="@Blocked">
+                        <span class="material-symbols-outlined" aria-hidden="true">save</span>Lưu bản nháp
+                    </button>
+                </div>
+            }
+            else if (detail is not null)
+            {
+                <div class="document-actions">
+                    <button type="button" class="pf-management-secondary" @onclick="Print" disabled="@Blocked"><span class="material-symbols-outlined" aria-hidden="true">print</span>In</button>
+                    @if (canManage)
+                    {
+                        <button type="button" class="pf-management-primary" @onclick="BeginEdit" disabled="@Blocked">
+                            <span class="material-symbols-outlined" aria-hidden="true">edit</span>Chỉnh sửa
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    </header>
+
+    @if (error is not null) { <p class="document-message is-error" role="alert">@error</p> }
+    @if (status is not null) { <p class="document-message" role="status">@status</p> }
+
+    @if (loading) { <p class="document-message" role="status">Đang tải tài liệu…</p> }
+    else if (editing || detail is not null)
+    {
+        <div class="document-workbench @((!editing && canManage) ? "with-sidebar" : "")">
+            <section class="document-canvas" aria-label="Nội dung tài liệu">
+                @if (editing)
+                {
+                    <form id="knowledge-draft" @onsubmit="Save" @onsubmit:preventDefault>
+                        <div class="document-fields">
+                            <div class="title-field"><label for="doc-title">Tiêu đề</label>
+                                <input id="doc-title" @bind="title" @bind:event="oninput" placeholder="Nhập tiêu đề" required maxlength="200" disabled="@Blocked" />
+                            </div>
+                            <div><label for="doc-audience">Phạm vi xuất bản</label>
+                                <PropFlowSelect Id="doc-audience" @bind-Value="audience" Options="AudienceOptions" Disabled="@Blocked" AriaLabel="Phạm vi xuất bản" />
+                            </div>
+                            <label class="import-document pf-management-secondary" title="Đọc tệp UTF-8, tối đa 256 KB">
+                                <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>Nhập .txt / .md
+                                <InputFile aria-label="Nhập tệp .txt hoặc .md" accept=".txt,.md,text/plain,text/markdown" OnChange="Import" disabled="@Blocked" />
+                            </label>
+                        </div>
+                        <KnowledgeDocumentCanvas @key="canvasKey" @ref="canvas" Content="@InitialContent" EditorState="@detail?.Revision.EditorState" Editable="true"
+                                                 Changed="MarkBodyChanged" Disabled="@Blocked" />
+                    </form>
+                }
+                else if (detail is not null)
+                {
+                    <KnowledgeDocumentCanvas @key="canvasKey" @ref="canvas" Content="@detail.Revision.Content" EditorState="@detail.Revision.EditorState" />
+                }
+            </section>
+
+            @if (!editing && canManage && detail is not null)
+            {
+                <aside class="document-sidebar" aria-label="Quản lý tài liệu">
+                    <section class="document-panel">
+                        <h2>Xuất bản</h2>
+                        <p>@(detail.Document.PublishedRevision is int published ? $"Đang hiển thị phiên bản {published}." : "Tài liệu chưa xuất bản.")</p>
+                        <button type="button" class="pf-management-secondary" disabled="@(Blocked || detail.Document.PublishedRevision == detail.Document.Revision)"
+                                @onclick="() => AskPublication(true)">Xuất bản phiên bản @detail.Revision.Number</button>
+                        @if (detail.Document.PublishedRevision is not null)
+                        {
+                            <button type="button" class="pf-management-secondary danger" disabled="@Blocked" @onclick="() => AskPublication(false)">Ngừng xuất bản</button>
+                        }
+                    </section>
+                    <section class="document-panel">
+                        <h2>Nguồn chatbot cư dân</h2>
+                        @if (indexStatus is not null)
+                        {
+                            <p>@indexStatus.Chunks đoạn sẵn sàng tìm kiếm · @indexStatus.EmbeddedChunks đoạn có chỉ mục ngữ nghĩa.</p>
+                            @if (!indexStatus.AiConfigured) { <p>Chưa cấu hình Gemini.</p> }
+                        }
+                        else { <p>Chatbot tra cứu bản đã xuất bản cho cư dân.</p> }
+                        <button type="button" class="pf-management-secondary" disabled="@Blocked" @onclick="RefreshIndex">Kiểm tra trạng thái nguồn</button>
+                    </section>
+                    <section class="document-panel document-history">
+                        <details><summary>Lịch sử phiên bản</summary>
+                            @foreach (var revision in detail.History)
+                            {
+                                <details><summary>Phiên bản @revision.Number · @revision.Title</summary>
+                                    <p>@AudienceLabel(revision.Audience)</p><pre>@revision.Content</pre>
+                                </details>
+                            }
+                        </details>
+                        <details><summary>Nhật ký hoạt động</summary><ul>
+                            @foreach (var activity in detail.Activity) { <li>@ActionLabel(activity.Action) · phiên bản @activity.Revision</li> }
+                        </ul></details>
+                    </section>
+                </aside>
+            }
+        </div>
+    }
+    else if (DocumentId is not null)
+    {
+        <button type="button" class="pf-management-secondary" @onclick="Reload">Thử lại</button>
+    }
+</div>
+
+@if (pendingPublication is { } publication && detail is not null)
+{
+    <PropFlowConfirmationDialog Title="@(publication.Publish ? "Xuất bản tài liệu?" : "Ngừng xuất bản tài liệu?")"
+        Message="@(publication.Publish ? $"Xuất bản “{detail.Revision.Title}” cho {AudienceLabel(detail.Revision.Audience).ToLowerInvariant()}?" : $"Thu hồi “{detail.Revision.Title}” khỏi danh sách tài liệu đang xuất bản?")"
+        ConfirmText="@(publication.Publish ? "Xuất bản" : "Ngừng xuất bản")" CancelText="Hủy"
+        Tone="@(publication.Publish ? DialogTone.Confirm : DialogTone.Danger)" Busy="@busy" OnConfirm="ConfirmPublication" OnCancel="CloseConfirmation" />
+}
+else if (pendingImport is { } import)
+{
+    <PropFlowConfirmationDialog Title="Thay nội dung đang soạn?" Message="@($"Dùng nội dung tệp “{import.FileName}” cho bản nháp này?")"
+        ConfirmText="Thay nội dung" CancelText="Giữ nội dung hiện tại" Tone="DialogTone.Danger" Busy="@busy"
+        OnConfirm="ConfirmImport" OnCancel="CloseConfirmation" />
+}
+else if (confirmDiscard)
+{
+    <PropFlowConfirmationDialog Title="Bỏ thay đổi chưa lưu?" Message="Nội dung đang soạn sẽ bị bỏ."
+        ConfirmText="Bỏ thay đổi" CancelText="Tiếp tục soạn" Tone="DialogTone.Danger" OnConfirm="DiscardAndClose" OnCancel="CloseConfirmation" />
+}

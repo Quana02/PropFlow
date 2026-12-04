@@ -165,13 +165,33 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
         await assets.SaveChangesAsync(ct);
     }
 
-    public static async Task CancelExpiredReservationAsync(PropertyAssetsDbContext assets, Guid id, Guid admin, Guid buyer,
-        string reason, DateTimeOffset now, CancellationToken ct)
+    public static async Task CancelDraftReservationAsync(PropertyAssetsDbContext assets, Guid id, Guid admin, Guid buyer,
+        DateTimeOffset now, CancellationToken ct)
     {
         var purchases = assets.Set<ParkingPurchase>();
         var areaId = await purchases.Where(p => p.Id == id && p.SigningAdminId == admin && p.BuyerUserId == buyer)
             .Select(p => (Guid?)p.AreaId).SingleOrDefaultAsync(ct) ?? throw NotFound();
-        var area = await BasicAreaLockedAsync(assets, areaId, ct);
+        var area = await AreaLockedAsync(assets, areaId, ct);
+        var purchase = await purchases.SingleAsync(p => p.Id == id, ct);
+        if (purchase.Status != ParkingPurchaseStatus.Signing || purchase.InvoiceId is not null || purchase.ReleasedAt is not null)
+            throw ParkingPurchase.StateChanged();
+        var space = area.PublishedSpace(purchase.SpaceId);
+        Release(purchase, space, ParkingPurchaseStatus.Cancelled, null, now);
+        if (await assets.Set<ParkingPurchaseDocument>().FindAsync([id], ct) is { } draft)
+            assets.Remove(draft);
+        area.Touch(admin, now);
+        assets.Add(new ParkingAction(area.Id, "PURCHASE_CONTRACT_DRAFT_DELETED", admin, now, purchase.SpaceId));
+        await assets.SaveChangesAsync(ct);
+    }
+
+    public static async Task CancelExpiredReservationAsync(PropertyAssetsDbContext assets, Guid id, Guid admin, Guid buyer,
+        string reason, DateTimeOffset now, CancellationToken ct)
+    {
+        reason = RequiredNote(reason);
+        var purchases = assets.Set<ParkingPurchase>();
+        var areaId = await purchases.Where(p => p.Id == id && p.SigningAdminId == admin && p.BuyerUserId == buyer)
+            .Select(p => (Guid?)p.AreaId).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        var area = await AreaLockedAsync(assets, areaId, ct);
         var purchase = await purchases.SingleAsync(p => p.Id == id, ct);
         if (purchase.InvoiceId is not null
             || purchase.Status is not (ParkingPurchaseStatus.Signing or ParkingPurchaseStatus.Expired
@@ -179,6 +199,7 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
             throw ParkingPurchase.StateChanged();
         if (purchase.Status == ParkingPurchaseStatus.Signing)
         {
+            if (area.ArchivedAt is not null || area.PublishedJson is null) throw ParkingPurchase.StateChanged();
             var space = area.PublishedSpace(purchase.SpaceId);
             Release(purchase, space, ParkingPurchaseStatus.Rejected, reason, now);
         }
@@ -358,9 +379,15 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
 
     private static async Task<ParkingArea> BasicAreaLockedAsync(PropertyAssetsDbContext assets, Guid areaId, CancellationToken ct)
     {
+        var area = await AreaLockedAsync(assets, areaId, ct);
+        return area.ArchivedAt is null && area.PublishedJson is not null ? area : throw NotFound();
+    }
+
+    private static async Task<ParkingArea> AreaLockedAsync(PropertyAssetsDbContext assets, Guid areaId, CancellationToken ct)
+    {
         await assets.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"parking-area:" + areaId}, 8))", ct);
         return await assets.Set<ParkingArea>().Include(area => area.Spaces)
-            .SingleOrDefaultAsync(area => area.Id == areaId && area.ArchivedAt == null && area.PublishedJson != null, ct) ?? throw NotFound();
+            .SingleOrDefaultAsync(area => area.Id == areaId, ct) ?? throw NotFound();
     }
 
     private Task SaveAsync(ParkingArea area, ParkingPurchase purchase, Guid actor, string action, CancellationToken ct, string? note = null)

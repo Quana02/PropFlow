@@ -49,7 +49,8 @@ public sealed class KnowledgeDocuments(AiChatbotDbContext db, IChatAi? ai = null
         if (!manage) revisions = revisions.Where(x => x.Number == summary.Revision);
         else revisions = revisions.Where(x => x.Number > summary.Revision - 20 || x.Number == summary.PublishedRevision);
         var history = await revisions.OrderByDescending(x => x.Number)
-            .Select(x => new KnowledgeRevisionView(x.Number, x.Title, x.Content, x.Audience, x.CreatedAt)).ToArrayAsync(ct);
+            .Select(x => new KnowledgeRevisionView(x.Number, x.Title, x.Content, x.Audience, x.CreatedAt,
+                x.Number == summary.Revision ? x.EditorState : null)).ToArrayAsync(ct);
         var activity = manage ? await db.Activities.AsNoTracking().Where(x => x.DocumentId == id)
             .OrderByDescending(x => x.CreatedAt).Select(x => new KnowledgeAuditView(x.Action, x.Revision, x.CreatedAt)).Take(50).ToArrayAsync(ct) : [];
         return new(summary, history.Single(x => x.Number == summary.Revision), history, activity);
@@ -58,7 +59,7 @@ public sealed class KnowledgeDocuments(AiChatbotDbContext db, IChatAi? ai = null
     public async Task<Guid> SaveAsync(Guid? id, SaveKnowledgeDocument request, Guid actor, CancellationToken ct)
     {
         var document = id is null ? KnowledgeDocument.Create() : await FindForWrite(id.Value, request.ExpectedToken, ct);
-        var revision = document.Save(request.Title, request.Content, request.Audience, actor, DateTimeOffset.UtcNow);
+        var revision = document.Save(request.Title, request.Content, request.Audience, actor, DateTimeOffset.UtcNow, request.EditorState);
         if (id is null) db.Documents.Add(document);
         db.Revisions.Add(revision);
         db.Activities.Add(new(document.Id, revision.Number, id is null ? "CREATE" : "EDIT", actor, document.UpdatedAt));

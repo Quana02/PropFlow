@@ -191,6 +191,22 @@ public sealed class ParkingPurchasePostgresTests
             var toDelete = await Call(x => x.RequestAsync(areaId, new(slots[1].Id, Price), winner.user, default));
             using var draftPdf = new MemoryStream(pdf);
             await Call(x => x.SignAsync(toDelete.Id, signingAdmin, default, draftPdf));
+            async Task DeleteDraftReservation(bool commit, Guid? actor = null, Guid? buyer = null)
+            {
+                await using var connection = new NpgsqlConnection(target.ConnectionString);
+                await using var contracts = new RemoteOnlineSignDbContext(new DbContextOptionsBuilder<RemoteOnlineSignDbContext>().UseNpgsql(connection).Options);
+                await using var assets = new PropertyAssetsDbContext(new DbContextOptionsBuilder<PropertyAssetsDbContext>().UseNpgsql(connection).Options);
+                await using var transaction = await contracts.Database.BeginTransactionAsync();
+                await new ParkingReservationCancellation(contracts, assets, clock).CancelDraftAsync(toDelete.Id, actor ?? signingAdmin, buyer ?? winner.user, default);
+                if (commit) await transaction.CommitAsync();
+            }
+            Assert.Equal(404, (await Assert.ThrowsAsync<RemoteContractException>(() => DeleteDraftReservation(true, actor: Guid.NewGuid()))).Status);
+            Assert.Equal(404, (await Assert.ThrowsAsync<RemoteContractException>(() => DeleteDraftReservation(true, buyer: Guid.NewGuid()))).Status);
+            await DeleteDraftReservation(false);
+            Assert.Equal(ParkingPurchaseStatus.Signing, Assert.Single(await Call(x => x.ListAsync("ADMIN", signingAdmin, default)), x => x.Id == toDelete.Id).Status);
+            Assert.Equal("RESERVED", (await Read()).Spaces[1].ListingStatus);
+            await DeleteDraftReservation(true);
+            Assert.Equal(ParkingPurchaseStatus.Cancelled, Assert.Single(await Call(x => x.ListAsync("ADMIN", signingAdmin, default)), x => x.Id == toDelete.Id).Status);
             gateway.Signing = new("CANCELLED", false, false);
             await Reconcile();
             var deleted = Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Id == toDelete.Id);
@@ -227,6 +243,61 @@ public sealed class ParkingPurchasePostgresTests
             Assert.Equal(ParkingPurchaseStatus.Signing, renewed.Status);
             Assert.Equal(newDeadline.ToUnixTimeSeconds(), renewed.ExpiresAt.ToUnixTimeSeconds());
             Assert.Equal(toRenew.Id, renewed.ContractId);
+
+            async Task CancelReservation(Guid id, string reason, bool commit=true, Guid? actor=null, Guid? buyer=null)
+            {
+                await using var connection=new NpgsqlConnection(target.ConnectionString);
+                await using var contracts=new RemoteOnlineSignDbContext(new DbContextOptionsBuilder<RemoteOnlineSignDbContext>().UseNpgsql(connection).Options);
+                await using var assets=new PropertyAssetsDbContext(new DbContextOptionsBuilder<PropertyAssetsDbContext>().UseNpgsql(connection).Options);
+                await using var transaction=await contracts.Database.BeginTransactionAsync();
+                var cancellation=new ParkingReservationCancellation(contracts,assets,clock);
+                await cancellation.CancelAsync(id,actor??signingAdmin,buyer??winner.user,reason,default);
+                if(commit)await transaction.CommitAsync();
+            }
+            foreach(var length in new[]{401,500})
+                Assert.Equal(400,(await Assert.ThrowsAsync<RemoteContractException>(()=>CancelReservation(toRenew.Id,new string('x',length)))).Status);
+            Assert.Equal(404,(await Assert.ThrowsAsync<RemoteContractException>(()=>CancelReservation(toRenew.Id,"Fixture",actor:Guid.NewGuid()))).Status);
+            Assert.Equal(404,(await Assert.ThrowsAsync<RemoteContractException>(()=>CancelReservation(toRenew.Id,"Fixture",buyer:Guid.NewGuid()))).Status);
+            Assert.Equal(409,(await Assert.ThrowsAsync<RemoteContractException>(()=>CancelReservation(purchase.Id,"Already invoiced"))).Status);
+            await CancelReservation(toRenew.Id,new string('x',400),commit:false);
+            Assert.Equal("RESERVED",(await Read()).Spaces[2].ListingStatus);
+            await CancelReservation(toRenew.Id,new string('x',400));
+            var cancelled=Assert.Single(await Call(x=>x.ListAsync("RESIDENT",winner.user,default)),x=>x.Id==toRenew.Id);
+            Assert.Equal(ParkingPurchaseStatus.Rejected,cancelled.Status);
+            Assert.Equal(new string('x',400),cancelled.Reason);
+            var replacement=await Call(x=>x.RequestAsync(areaId,new(slots[2].Id,Price),anotherBuyer,default));
+            await CancelReservation(toRenew.Id,"Historical cancellation");
+            Assert.Equal("RESERVED",(await Read()).Spaces[2].ListingStatus);
+            Assert.Equal(ParkingPurchaseStatus.Requested,Assert.Single(await Call(x=>x.ListAsync("RESIDENT",anotherBuyer,default)),x=>x.Id==replacement.Id).Status);
+
+            Guid archivedAreaId;
+            var archivedSlot=new ParkingShape(Guid.NewGuid(),"SPACE","H-01",20,20,100,150);
+            await using(var assets=new PropertyAssetsDbContext(options))
+            {
+                var workspace=new ParkingWorkspace(new EfParkingStore(assets),new UnusedRecognition(),clock);
+                var historical=await workspace.CreateAsync(new("Historical cancelled fixture"),manager,default);
+                archivedAreaId=historical.Id;
+                historical=await workspace.SaveAsync(historical.Id,new(historical.Version,historical.Name,ParkingDrawing.Empty with {Shapes=[archivedSlot]}),manager,default);
+                historical=await workspace.PublishAsync(historical.Id,new(historical.Version),manager,default);
+                await workspace.UpdatePricesAsync(historical.Id,new(historical.Version,Price),manager,default);
+            }
+            await Call(async x=>{
+                await using var read=new PropertyAssetsDbContext(options);
+                var historical=await read.Set<ParkingArea>().AsNoTracking().SingleAsync(x=>x.Id==archivedAreaId);
+                await x.ConfigureAsync(archivedAreaId,archivedSlot.Id,new(historical.Version,true),manager,default);return true;});
+            var historicalPurchase=await Call(x=>x.RequestAsync(archivedAreaId,new(archivedSlot.Id,Price),winner.user,default));
+            using(var historicalPdf=new MemoryStream(pdf))await Call(x=>x.SignAsync(historicalPurchase.Id,signingAdmin,default,historicalPdf));
+            gateway.Signing=new("EXPIRED",false,false);
+            await Reconcile();
+            await using(var assets=new PropertyAssetsDbContext(options))
+            {
+                var workspace=new ParkingWorkspace(new EfParkingStore(assets),new UnusedRecognition(),clock);
+                var historical=await assets.Set<ParkingArea>().SingleAsync(x=>x.Id==archivedAreaId);
+                var removed=await workspace.RemovePublishedDrawingAsync(historical.Id,historical.Version,manager,default);
+                await workspace.ArchiveDraftAsync(historical.Id,removed.Version,manager,default);
+            }
+            await CancelReservation(historicalPurchase.Id,"Close expired historical contract");
+            Assert.Equal("RESERVED",(await Read()).Spaces[2].ListingStatus);
         }
         finally { await TestDatabaseSafety.DropAsync(admin, name); }
     }

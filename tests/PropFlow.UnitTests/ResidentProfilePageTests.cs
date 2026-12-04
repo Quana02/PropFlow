@@ -59,6 +59,7 @@ public sealed class ResidentProfilePageTests
                 "Xe đăng ký", "Yêu cầu xe của cư dân", "Bảo mật tài khoản", "id=\"current-pass\"", "id=\"change-pass\"",
                 "href=\"/resident/account-email\"", "href=\"/resident/service-requests/new\"" }) Assert.Contains(value, rendered);
             Assert.DoesNotContain("Yêu cầu sửa chữa khác", rendered);
+            Assert.DoesNotContain("Email trên hồ sơ", rendered);
             Assert.DoesNotContain("role=\"dialog\"", rendered);
             Assert.DoesNotContain("30K-888.99", rendered);
             if (Environment.GetEnvironmentVariable("PROPFLOW_PROFILE_PREVIEW_FILE") is { Length: > 0 } file)
@@ -222,6 +223,7 @@ public sealed class ResidentProfilePageTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/auth/resident-email-change") return Json(new ResidentEmailChangePending(null, null));
             if (path == "/api/v1/auth/me/avatar" && request.Method == HttpMethod.Post)
             {
                 AvatarUploads++;

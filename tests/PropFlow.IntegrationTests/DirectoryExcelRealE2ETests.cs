@@ -202,6 +202,17 @@ public sealed class DirectoryExcelRealE2ETests
                     Assert.Equal(0,reader.ExitCode);
                     checkpoints.Add(new {action,kind,reader="openpyxl",nativeExcel=false,verified=true});
                 }
+                else if(action=="expire-owned-parking")
+                {
+                    var id=command.GetProperty("id").GetGuid();
+                    await using var contractDb=Context<PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.RemoteOnlineSignDbContext>(target.ConnectionString,"remote_online_sign");
+                    var past=DateTimeOffset.UtcNow.AddMinutes(-1);
+                    var changed=await contractDb.Contracts.Where(x=>x.Id==id && x.CreatorId==users["ADMIN"] && x.ParkingBuyerUserId==users["RESIDENT"]
+                        && x.Status==PropFlow.Modules.RemoteOnlineSign.Domain.RemoteContractStatus.DRAFT)
+                        .ExecuteUpdateAsync(u=>u.SetProperty(x=>x.Deadline,past),timeout.Token);
+                    Assert.Equal(1,changed);
+                    checkpoints.Add(new{action,id,ownedFixtureOnly=true,statusNotForced=true,verified=true});
+                }
                 else if(action=="db")
                 {
                     await using var db=Context<ApartmentsDbContext>(target.ConnectionString,"apartments");

@@ -5,6 +5,7 @@ exports.verify=async function({p,newPage,login,navigate,until,evaluate,send,key,
   const page=role==='MANAGER'?p:await newPage('guide-'+role.toLowerCase());
   if(page!==p)await login(page,role);
   await navigate(page,route);await until(page,"!!document.querySelector('.guide-trigger')");
+  await until(page,"!!document.querySelector('img.app-brand-mark,img.resident-brand-mark')?.naturalWidth");
   for(const width of [1440,768,390])for(const theme of ['light','dark']){
    await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600},page.session);
    await evaluate(page,`document.documentElement.dataset.theme=${JSON.stringify(theme)};document.documentElement.classList.toggle('dark',${theme==='dark'})`);
@@ -43,5 +44,6 @@ exports.verify=async function({p,newPage,login,navigate,until,evaluate,send,key,
  }
  const accountant=await newPage('guide-accountant');await login(accountant,'ACCOUNTANT');await navigate(accountant,'/finance/dashboard');
  await until(accountant,"!!document.querySelector('.app-shell')");assert.equal(await evaluate(accountant,"document.querySelectorAll('.guide-trigger').length"),0);
+ await until(accountant,"!!document.querySelector('img.app-brand-mark')?.naturalWidth");
  scenarios.push('quick-guide-real-five-role-logins-four-tours-all-steps-back-complete-escape-tab-reopen-skip-navigation-390-768-1440-light-dark');
 };

@@ -46,7 +46,7 @@
     <header class="app-shell-header" @ref="header">
       <div class="app-header @(IsInternalRole ? "app-header-resident" : null)">
         <a class="app-brand" href="@RoleHomeNavigation.Home(Session.User?.Role)" aria-label="Về trang chủ PropFlow">
-            <span class="app-brand-mark" aria-hidden="true">P</span>
+            <img class="app-brand-mark" src="/favicon.svg?v=20261204-brand" alt="" aria-hidden="true" />
             <span class="app-brand-copy">
                 <strong>PropFlow <span class="app-badge">@RoleLabel</span></strong>
                 <small>@SectionDescription</small>

@@ -11,11 +11,11 @@ Mở rộng phạm vi theo yêu cầu người dùng ngày 04/11/2026. Đây là
 
 ## Nội dung và xuất bản
 
-Trang `/knowledge/documents`, menu **Tài liệu chung cư** trên Admin/Manager/Staff. Nhập tiêu đề, nội dung văn bản hoặc nhập tệp UTF-8 `.txt`/`.md` tối đa 256 KB. Nội dung tối đa 60.000 ký tự, tiêu đề 200 ký tự, chuẩn hóa Unicode NFC. Tệp được đọc thành văn bản, không lưu tệp gốc hoặc mở URL do người dùng cung cấp. PDF/DOCX và OCR chưa thuộc lần triển khai này.
+Menu **Tài liệu chung cư** dẫn tới `/knowledge/documents`. Tài liệu mở ở chế độ đọc tại `/knowledge/documents/{id}`. Admin và Manager chọn **Chỉnh sửa** để mở thanh công cụ định dạng đoạn, chữ và bố cục trang. Trang `/knowledge/documents/new` mở bản soạn mới. Nhập nội dung trực tiếp hoặc từ tệp UTF-8 `.txt`/`.md` tối đa 256 KB. Nội dung tối đa 60.000 ký tự, tiêu đề 200 ký tự. Văn bản nguồn được chuẩn hóa Unicode NFC.
 
 Mỗi lần lưu tạo một phiên bản bất biến. Xuất bản có hiệu lực ngay, trỏ tới phiên bản mới nhất đã lưu. Bản nháp mới không thay thế bản đang xuất bản; thay đổi phạm vi trong bản nháp cũng chỉ có hiệu lực sau khi xuất bản bản đó. Có thể ngừng xuất bản ngay để thu hồi nguồn cũ trước khi sửa. Không xóa lịch sử. Mọi thay đổi lưu actor, thời gian UTC và hoạt động trong cùng giao dịch. Token phiên bản bắt buộc khi sửa/đổi xuất bản; cập nhật đồng thời trả 409, không ghi đè.
 
-Phạm vi `RESIDENT`: cư dân và nhân sự; `INTERNAL`: nhân sự. Staff không sửa phạm vi. Văn bản được Razor mã hóa khi hiển thị, không thực thi HTML hoặc Markdown nhúng.
+Phạm vi `RESIDENT` dành cho cư dân và nhân sự. Phạm vi `INTERNAL` dành cho nhân sự. Staff chỉ đọc bản xuất bản. Dữ liệu định dạng được lưu tối đa 256 KB theo phiên bản (`EditorState`) và được dựng bằng tập phần tử, kiểu chữ và bố cục được hỗ trợ. Chatbot tiếp tục tra cứu văn bản thuần lấy từ cùng phiên bản xuất bản. Tài liệu cũ không có `EditorState` vẫn mở được. Các đoạn văn, đầu mục và danh sách Markdown cơ bản được hiển thị bằng nút văn bản và phần tử an toàn.
 
 API `/api/v1/knowledge/documents` có GET phân trang 12 mục/tìm tiêu đề và POST tạo. `/{id}` có GET/PUT. POST `/{id}/publication` xuất bản; POST `/{id}/unpublish` ngừng xuất bản. API và UI cùng sử dụng policy `knowledge.read`/`knowledge.manage`, ánh xạ vào các quyền vai trò sẵn có, không thêm quyền tài chính hay vận hành khác cho Admin.
 
@@ -29,6 +29,6 @@ Luồng chatbot RAG được bổ sung sau kho tài liệu, xem `docs/chatbot-ra
 
 ## Dữ liệu và triển khai
 
-AiChatbot sở hữu schema `ai_chatbot`, ba bảng knowledge_documents, knowledge_revisions, knowledge_activity và migration history riêng. Áp dụng migration `AddKnowledgeDocuments` trước khi dùng trang. Không cần API key AI để quản lý tài liệu.
+AiChatbot sở hữu schema `ai_chatbot` và lịch sử migration riêng. Trình soạn thảo dùng cột `EditorState` trên `knowledge_revisions` do migration `AddKnowledgeRevisionEditorState` tạo. Không cần API key AI để quản lý tài liệu.
 
 Kiểm thử bao gồm phân quyền theo role + permission, giấu nháp khỏi Staff, nguồn cư dân loại nội bộ, lịch sử bất biến, Unicode, thu hồi xuất bản, conflict và transaction PostgreSQL. Migration không chạm dữ liệu tài chính.

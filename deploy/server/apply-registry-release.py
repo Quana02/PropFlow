@@ -46,12 +46,12 @@ def main():
     assert (bundle/'source-commit.txt').read_text().strip()==args.commit
     assert (bundle/'source-branch.txt').read_text().strip()=='main','Expected main release bundle'
     migration=bundle/'upgrade.sql';assert digest(migration)==(bundle/'upgrade.sql.sha256').read_text().split()[0]
-    metadata=json.loads((bundle/'migrations.json').read_text());assert {m['schema'] for m in metadata}=={'property_assets','billing','communication','remote_online_sign'}
+    metadata=json.loads((bundle/'migrations.json').read_text());assert len(metadata)==6 and {m['schema'] for m in metadata}=={'auth','property_assets','billing','communication','remote_online_sign','ai_chatbot'}
     baselines={m['schema']:sql('SELECT max("MigrationId") FROM '+quote(m['schema'])+'."__EFMigrationsHistory";') for m in metadata}
     for m in metadata:assert baselines[m['schema']] in (m['prior'],m['current']),'Unexpected migration baseline'
     communication_pending=any(m['schema']=='communication' and baselines[m['schema']]!=m['current'] for m in metadata)
     assert sql('SELECT count(*) FROM communication.emergency_calls WHERE "Status"<>\'ENDED\';')=='0','Wait until active emergency calls finish before deployment'
-    exclusions={'property_assets.parking_areas':['archived_at'],'property_assets.parking_spaces':['is_for_sale'],'billing.invoices':['source_parking_purchase_id'],'remote_online_sign.contracts':['ParkingBuyerUserId']}
+    exclusions={'auth.privileged_action_challenges':['target_email','profile_email'],'property_assets.parking_areas':['archived_at'],'property_assets.parking_spaces':['is_for_sale'],'billing.invoices':['source_parking_purchase_id'],'remote_online_sign.contracts':['ParkingBuyerUserId'],'ai_chatbot.knowledge_revisions':['EditorState']}
     for table,fields in list(exclusions.items()):
         schema,name=table.split('.',1)
         exclusions[table]=[field for field in fields if sql("SELECT count(*) FROM information_schema.columns WHERE table_schema='"+schema+"' AND table_name='"+name+"' AND column_name='"+field+"';")=='0']
@@ -90,7 +90,7 @@ def main():
             with backup.open('rb') as f:p=subprocess.run(['docker','exec','-i','propflow-hosted-db-1','pg_restore']+flags,stdin=f,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             assert p.returncode==0,'Backup archive invalid'
         before=facts(expected=True)
-        new_tables=['property_assets.parking_purchases','property_assets.parking_purchase_documents','billing.utility_reading_outbox']
+        new_tables=['auth.email_change_notice_outbox','property_assets.parking_purchases','property_assets.parking_purchase_documents','billing.utility_reading_outbox']
         grants='\n'+'\n'.join('GRANT SELECT,INSERT,UPDATE,DELETE ON '+t+' TO propflow_runtime;' for t in new_tables)
         run(['docker','exec','-i','propflow-hosted-db-1','psql','-X','-v','ON_ERROR_STOP=1','--single-transaction','-U','propflow_owner','-d','propflow'],migration.read_text()+grants);migrated=True
         after=facts();assert all(after.get(k)==v for k,v in before.items()),'Protected rows differ from approved migration projection'

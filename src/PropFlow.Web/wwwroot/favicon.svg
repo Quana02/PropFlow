@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="170 30 1060 1060" fill="none">
+  <title>PropFlow</title>
+  <defs>
+    <linearGradient id="paper" x1="594" y1="228" x2="1001" y2="762" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset="1" stop-color="#cce8fc"/></linearGradient>
+    <linearGradient id="navy" x1="764" y1="176" x2="931" y2="640" gradientUnits="userSpaceOnUse"><stop stop-color="#103d70"/><stop offset="1" stop-color="#09254b"/></linearGradient>
+    <linearGradient id="blue" x1="764" y1="128" x2="970" y2="650" gradientUnits="userSpaceOnUse"><stop stop-color="#00a8ff"/><stop offset="1" stop-color="#0063ff"/></linearGradient>
+    <linearGradient id="swoosh" x1="216" y1="560" x2="1185" y2="930" gradientUnits="userSpaceOnUse"><stop stop-color="#00c6e9"/><stop offset=".55" stop-color="#0089ff"/><stop offset="1" stop-color="#0055ff"/></linearGradient>
+  </defs>
+  <path fill="url(#paper)" d="M412 416 561 330v423l-96 56-51-47z"/>
+  <path fill="#0b3864" d="m463 466 50-30v48l-50 30zm0 86 50-30v48l-50 30zm0 86 50-30v48l-50 30z"/>
+  <path fill="url(#paper)" d="m594 228 170-100-1 475-167 118z"/>
+  <path fill="#0b3864" d="m651 272 56-31v48l-56 32zm0 96 56-32v48l-56 32zm0 96 56-32v48l-56 32zm0 96 56-32v48l-56 32z"/>
+  <path fill="url(#navy)" d="m764 176 167 103v343l-96-36-72 53z"/>
+  <path fill="url(#blue)" d="m764 128 206 130-1 392-38-28V279L764 176z"/>
+  <path fill="url(#paper)" d="m827 263 47 28v47l-47-28zm0 97 47 28v47l-47-28zm0 96 47 28v47l-47-28z"/>
+  <path fill="url(#paper)" d="m1001 386 124 79v297l-124-78z"/>
+  <path fill="#0b3864" d="m1041 467 44 27v37l-44-27zm0 79 44 27v37l-44-27zm0 79 44 27v37l-44-27z"/>
+  <path fill="url(#paper)" d="m474 851 361-265 252 198-20 20-232-164-315 237z"/>
+  <path fill="url(#paper)" d="M772 732h51v51h-51zm71 0h49v51h-49zm-71 72h51v49h-51zm71 0h49v49h-49z"/>
+  <path fill="url(#swoosh)" d="M495 313C330 360 215 495 216 624c-7 226 274 383 566 367 205-10 348-135 403-285-75 171-280 241-459 214C471 890 275 753 289 603c9-121 80-204 206-290Z"/>
+</svg>

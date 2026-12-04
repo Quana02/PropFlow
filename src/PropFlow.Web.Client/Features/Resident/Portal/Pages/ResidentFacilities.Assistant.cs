@@ -1,10 +1,13 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using PropFlow.Modules.AiChatbot.Contracts;
 using PropFlow.Modules.ServiceRequests.Contracts;
 using PropFlow.Web.Client.Features.AiChatbot.Services;
+using PropFlow.Web.Client.Features.Facility.Services;
 using PropFlow.Web.Client.Features.Resident.Portal.Models;
 using PropFlow.Web.Client.Features.Resident.Portal.Services;
+using PropFlow.Web.Client.Shared.Forms;
 
 namespace PropFlow.Web.Client.Features.Resident.Portal.Pages;
 
@@ -26,6 +29,8 @@ public partial class ResidentFacilities
     private int userInputTurn, draftDisplayedAtTurn, draftEvidenceTurn;
     private string latestUserInput = "";
     private string draftEvidenceText = "";
+    private string? DraftDateLabel => draftReview?.PreferredDate is { } date
+        ? $"{FacilityRecommendationsApi.Weekday((int)date.DayOfWeek)}, ngày {PropFlowDateText.Format(date)}" : null;
     private bool HasAssistantContent => draftId is not null || assistantDocuments is not null || suggestions?.Suggestions.Length > 0;
     private bool DraftReady => !idleExiting && !IdleExpired && draftId is not null && draftDescription.Trim().Length is >= 10 and <= 3500 &&
         draftReview is { Available: true, MissingInformation.Count: 0 } && !requestPreparing && !requestSubmitting && submittedRequest is null;
@@ -101,13 +106,14 @@ public partial class ResidentFacilities
     public Task<object?> OnLiveUpdateRequest(int epoch, string id, string currentDraftId) => RunAssistantTool(epoch, id, async ct => {
         if (!Guid.TryParse(currentDraftId, out var key) || key != draftId || submittedRequest is not null)
             return new { error = "Bản nháp không còn hiện hành hoặc đã gửi. Không sửa đơn đã gửi." };
-        var details = latestUserInput.Trim();
-        if (userInputTurn < draftEvidenceTurn || userInputTurn == draftEvidenceTurn && latestUserInput == draftEvidenceText || details.Length < 2 || AssistantSubmissionIntent.IsExplicitSend(details) ||
-            System.Text.RegularExpressions.Regex.IsMatch(details, @"^(?:ok|okay|alo(?:\s+alo)?|cảm ơn|chưa gửi|đừng gửi|khoan|tạm biệt)[\s.!]*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        if (userInputTurn < draftEvidenceTurn || userInputTurn == draftEvidenceTurn && latestUserInput == draftEvidenceText || AssistantSubmissionIntent.IsExplicitSend(latestUserInput.Trim()))
             return new { error = "Chưa có thông tin bổ sung mới. Không tự thêm nội dung, không coi xác nhận gửi là dữ kiện của đơn." };
-        if (userInputTurn == draftEvidenceTurn && latestUserInput.StartsWith(draftEvidenceText, StringComparison.Ordinal))
-            details = latestUserInput[draftEvidenceText.Length..].Trim();
-        if (details.Length < 2) return new { error = "Chưa có thông tin bổ sung mới." };
+        var addition = userInputTurn == draftEvidenceTurn && latestUserInput.StartsWith(draftEvidenceText, StringComparison.Ordinal)
+            ? latestUserInput[draftEvidenceText.Length..] : latestUserInput;
+        var details = CleanDraftSupplement(addition);
+        if (details.Length < 2 || AssistantSubmissionIntent.IsExplicitSend(details) ||
+            Regex.IsMatch(details, @"^(?:alo(?:\s+alo)?|chưa gửi|đừng gửi|khoan|tạm biệt)[\s.!?,;:]*$", RegexOptions.IgnoreCase))
+            return new { error = "Chưa có thông tin bổ sung mới. Không tự thêm nội dung, không coi xác nhận gửi là dữ kiện của đơn." };
         var updated = draftDescription + "\nBổ sung: " + details;
         if (updated.Length > 3500) return new { error = "Bản nháp đã dài. Mời cư dân sửa trực tiếp nội dung, không tự xóa các dữ kiện đã có." };
         SetAssistantPane("request", id);
@@ -117,8 +123,19 @@ public partial class ResidentFacilities
         if (disposed || epoch != voiceEpoch || assistantOperation != id || ct.IsCancellationRequested) return null;
         return DraftToolResult();
     });
+    private static string CleanDraftSupplement(string input)
+    {
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        var details = Regex.Replace(input.Trim(),
+            @"^(?:(?:ok(?:ay)?\s+rồi|được rồi|cảm ơn)(?=\W|$)|ok(?:ay)?(?=\s*[,.:;!?]|$))[\s,.!?;:]*", "", options);
+        // A bare request for the assistant's link is part of the conversation. Keep specific link requests.
+        details = Regex.Replace(details,
+            @"^(?:(?:cần|xin|nhờ|hãy)\s+)?gửi\s+link\s+cho\s+(?:tôi|mình)(?:\s*(?:[.!?,;]+\s*|$)|\s+(?=(?:và\s+)?(?:(?:nên\s+)?nhớ|ghi\s+chú|note)\b))", "", options);
+        return Regex.Replace(details,
+            @"^(?:và\s+)?(?:(?:(?:nên\s+)?nhớ|ghi\s+chú|note)(?:\s+là\s+|\s*:\s*))+", "", options).Trim();
+    }
     private object DraftToolResult() => submittedRequest is { } receipt ? new { submitted = true, request = receipt } : (object)new {
-        draftId, description = draftDescription, review = draftReview, ready = DraftReady,
+        draftId, description = draftDescription, review = draftReview, preferredDateLabel = DraftDateLabel, ready = DraftReady,
         instruction = "Đây là nội dung thật đang hiển thị. Chỉ nói đã cập nhật khi mô tả này thực sự chứa lời bổ sung. Nếu còn thiếu thì chỉ hỏi phần thiếu, không bắt đổi tên món đồ sang nhóm đồ. Khi đầy đủ, mời cư dân đọc lại và xác nhận gửi trong lượt mới; không gửi ngay trong lượt tạo nháp." };
     private async Task ReviewDraft(CancellationToken ct)
     {

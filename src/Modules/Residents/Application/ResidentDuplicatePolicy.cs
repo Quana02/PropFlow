@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Npgsql;
+using PropFlow.Modules.Authentication.Contracts;
 using PropFlow.Modules.Residents.Contracts;
 using PropFlow.Modules.Residents.Domain.Residents;
 using PropFlow.Modules.Residents.Infrastructure.Persistence;
@@ -77,22 +78,35 @@ public sealed class ResidentProfileService(
     ResidentsDbContext db,
     ResidentDuplicatePolicy duplicates,
     IAtomicTransactionCoordinator transaction,
-    TimeProvider clock)
+    TimeProvider clock,
+    IResidentProfileEmailChange accountEmails)
 {
-    public async Task<bool> UpdateAsync(Guid residentId, ResidentProfileUpdate command, Guid? actorId, CancellationToken ct)
+    public async Task<ResidentProfileUpdateOutcome> UpdateAsync(Guid residentId, ResidentProfileUpdate command, Guid? actorId, CancellationToken ct)
     {
         try
         {
+            var snapshot = await db.Residents.AsNoTracking().SingleOrDefaultAsync(x => x.Id == residentId, ct);
+            if (snapshot is null) return ResidentProfileUpdateOutcome.NotFound;
+            if (snapshot.UserId.HasValue)
+            {
+                if (actorId is not { } managerId) throw new InvalidOperationException("An authenticated manager is required.");
+                var pending = await accountEmails.UpdateFromProfileAsync(managerId, residentId, command.Email ?? "",
+                    command.IdentityCheckedInPerson, async (emailToPersist, token) =>
+                    {
+                        // Authentication already locks the account and current resident link.
+                        var current = await db.Residents.SingleAsync(x => x.Id == residentId, token);
+                        await SaveProfileAsync(current, command, emailToPersist, actorId, token);
+                    }, ct);
+                return pending ? ResidentProfileUpdateOutcome.EmailVerificationPending : ResidentProfileUpdateOutcome.Updated;
+            }
             return await transaction.ExecuteAsync(async token =>
             {
-                var resident = await db.Residents.SingleOrDefaultAsync(x => x.Id == residentId, token);
-                if (resident is null) return false;
-                await duplicates.EnsureUniqueAsync(command.IdentityType, command.IdentityNumber, command.Email, residentId, token);
-                resident.UpdateProfile(command.FullName, command.DateOfBirth, command.Gender, command.Nationality,
-                    command.IdentityType, command.IdentityNumber, command.IdentityIssuedDate, command.IdentityExpiryDate,
-                    command.PhoneNumber, command.Email, command.Note, actorId, clock.GetUtcNow());
-                await db.SaveChangesAsync(token);
-                return true;
+                var resident = await db.Residents.FromSqlInterpolated($"SELECT * FROM residents.residents WHERE id = {residentId} FOR UPDATE").SingleOrDefaultAsync(token);
+                if (resident is null) return ResidentProfileUpdateOutcome.NotFound;
+                if (resident.UserId.HasValue)
+                    throw new ResidentDuplicateException("resident_account_changed", "email", "Tài khoản cư dân vừa được liên kết. Vui lòng tải lại hồ sơ trước khi lưu.");
+                await SaveProfileAsync(resident, command, command.Email, actorId, token);
+                return ResidentProfileUpdateOutcome.Updated;
             }, ct);
         }
         catch (DbUpdateException exception)
@@ -102,8 +116,20 @@ public sealed class ResidentProfileService(
             throw;
         }
     }
+
+    private async Task SaveProfileAsync(Resident resident, ResidentProfileUpdate command, string? email,
+        Guid? actorId, CancellationToken ct)
+    {
+        await duplicates.EnsureUniqueAsync(command.IdentityType, command.IdentityNumber, email, resident.Id, ct);
+        resident.UpdateProfile(command.FullName, command.DateOfBirth, command.Gender, command.Nationality,
+            command.IdentityType, command.IdentityNumber, command.IdentityIssuedDate, command.IdentityExpiryDate,
+            command.PhoneNumber, email, command.Note, actorId, clock.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+    }
 }
+
+public enum ResidentProfileUpdateOutcome { NotFound, Updated, EmailVerificationPending }
 
 public sealed record ResidentProfileUpdate(string FullName, DateOnly? DateOfBirth, string? Gender, string? Nationality,
     string? IdentityType, string? IdentityNumber, DateOnly? IdentityIssuedDate, DateOnly? IdentityExpiryDate,
-    string? PhoneNumber, string? Email, string? Note);
+    string? PhoneNumber, string? Email, string? Note, bool IdentityCheckedInPerson = false);

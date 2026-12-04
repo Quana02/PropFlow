@@ -31,6 +31,10 @@ internal sealed class RemoteTestAccountDirectory(Func<Guid, string?>? status = n
 
 internal sealed class RemoteTestResidentScope(Func<Guid, bool>? active = null, IReadOnlyList<ResidentAccountScopeItem>? items = null) : IResidentAccountScope
 {
+    public Task<Guid?> GetAccountLinkAsync(Guid residentId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<string?> ValidateEmailChangeAsync(Guid residentId, Guid userId, string newEmail, CancellationToken ct) => throw new NotSupportedException();
+    public Task UpdateVerifiedEmailAsync(Guid residentId, Guid userId, string? expectedEmail, string newEmail, bool checkExpectedEmail, Guid actorId, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+
     private readonly Func<Guid, bool> active = active ?? (_ => true);
     private readonly IReadOnlyList<ResidentAccountScopeItem> items = items ?? [];
     public Task<bool> IsActiveAccountAsync(Guid userId, CancellationToken ct) => Task.FromResult(active(userId));

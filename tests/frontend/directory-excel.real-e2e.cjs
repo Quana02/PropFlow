@@ -55,7 +55,11 @@ async function apiRequest(p,method,route,body,authenticated=true){
    if(m.method==='Browser.downloadWillBegin'){downloads.push({guid:m.params.guid,name:m.params.suggestedFilename,state:'started'});return;}
    if(m.method==='Browser.downloadProgress'){const d=downloads.find(x=>x.guid===m.params.guid);if(d)d.state=m.params.state;return;}
    const page=pages.find(p=>p.session===m.sessionId);if(!page)return;
-   if(m.method==='Runtime.exceptionThrown')jsErrors.push({page:page.name,message:m.params.exceptionDetails.text});
+   if(m.method==='Runtime.exceptionThrown'){
+    const detail=m.params.exceptionDetails;
+    jsErrors.push({page:page.name,message:detail.exception?.description||detail.text,url:detail.url,line:detail.lineNumber,
+     stack:detail.stackTrace?.callFrames?.map(({functionName,url,lineNumber,columnNumber})=>({functionName,url,lineNumber,columnNumber}))});
+   }
    if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')consoleErrors.push({page:page.name,message:m.params.args.map(x=>typeof x.value==='string'?x.value:'[object]').join(' ')});
    if(m.method==='Network.requestWillBeSent'){requests.set(m.sessionId+':'+m.params.requestId,m.params.request.method);if(m.params.request.url.startsWith(web+'/'))assetPaths.set(m.sessionId+':'+m.params.requestId,new URL(m.params.request.url).pathname);}
    if(m.method==='Network.loadingFailed'&&assetPaths.has(m.sessionId+':'+m.params.requestId))assetFailures.push({page:page.name,path:assetPaths.get(m.sessionId+':'+m.params.requestId),error:m.params.errorText,canceled:m.params.canceled??false});
@@ -343,13 +347,13 @@ async function apiRequest(p,method,route,body,authenticated=true){
   assert.equal(downloads.length,6,"Expected one workbook per successful download, with no extra template download");
   }
   const selectedFeatures=(process.env.PROPFLOW_FILTER_QA_FEATURES||'').split(',').filter(Boolean);
-  const managerGroups=[['assets','manager-assets-filter-qa'],['requests','manager-requests-filter-qa'],['complaints','manager-complaints-filter-qa'],['maintenance','manager-maintenance-filter-qa'],['invoice','manager-finance-filter-qa'],['announcement','manager-announcements-filter-qa'],['parking','parking-real-qa'],['remote','remote-sign-real-qa'],['utility','utility-real-qa'],['guide','quick-guide-real-qa']];
+  const managerGroups=[['assets','manager-assets-filter-qa'],['requests','manager-requests-filter-qa'],['complaints','manager-complaints-filter-qa'],['maintenance','manager-maintenance-filter-qa'],['invoice','manager-finance-filter-qa'],['announcement','manager-announcements-filter-qa'],['parking','parking-real-qa'],['remote','remote-sign-real-qa'],['utility','utility-real-qa'],['guide','quick-guide-real-qa'],['knowledge','knowledge-real-qa']];
   assert.ok(selectedFeatures.every(x=>managerGroups.some(([feature])=>feature===x)),'Unknown QA feature');
   for(const [feature,module] of managerGroups){
    if(selectedFeatures.length&&!selectedFeatures.includes(feature))continue;
    await rpc({action:'progress',phase:'manager-'+feature+'-filters'});
    const qaPage=feature==='remote'?await newPage('admin-remote'):manager;if(feature==='remote')await login(qaPage,'ADMIN');
-   await require('./'+module+'.cjs').verify({p:qaPage,newPage,login,navigate,until,evaluate,wait,filters,multi,network,checks,scenarios,apiRequest,send,shot,key,out,fs});
+   await require('./'+module+'.cjs').verify({p:qaPage,newPage,login,navigate,until,evaluate,wait,filters,multi,network,checks,scenarios,apiRequest,send,shot,key,out,fs,rpc});
   }
   await rpc({action:'db',phase:'final-manager-filter-queries-no-business-writes',count:managerOnly?0:25});
   assert.deepEqual(jsErrors,[]);assert.deepEqual(consoleErrors,[]);

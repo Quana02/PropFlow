@@ -39,6 +39,8 @@ jobs:
       PROPFLOW_TEST_DATABASE: Host=127.0.0.1;Port=5432;Database=propflow_test;Username=fixture_owner;Password=fixture-ci-only
       ConnectionStrings__PropFlowTestDatabase: Host=127.0.0.1;Port=5432;Database=propflow_test;Username=fixture_owner;Password=fixture-ci-only
       PROPFLOW_PARKING_POSTGRES: '1'
+      PROPFLOW_SCOPED_CSS_ROOT: artifacts/ci/obj/PropFlow.Web.Client/debug/scopedcss
+      PROPFLOW_EMAIL_EDITOR_PREVIEW_FILE: ${{ github.workspace }}/artifacts/resident-email-editor.html
       MSBUILDDISABLENODEREUSE: '1'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
@@ -81,9 +83,13 @@ jobs:
           dotnet build tests/PropFlow.BillingCycleTests/PropFlow.BillingCycleTests.csproj --artifacts-path artifacts/ci -m:1 /nr:false -p:UseSharedCompilation=false
           dotnet test artifacts/ci/bin/PropFlow.UnitTests/debug/PropFlow.UnitTests.dll --logger 'trx;LogFileName=unit.trx' --results-directory artifacts/ci-results
           dotnet test artifacts/ci/bin/PropFlow.ArchitectureTests/debug/PropFlow.ArchitectureTests.dll --logger 'trx;LogFileName=architecture.trx' --results-directory artifacts/ci-results
-          dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter 'FullyQualifiedName~Parking|FullyQualifiedName~RemoteOnlineSign|FullyQualifiedName~EmergencyCall|FullyQualifiedName~UtilityConsumption|FullyQualifiedName~AuthenticationFlowTests|FullyQualifiedName~PaymentAuthorizationHttpTests|FullyQualifiedName~ComplaintAnnouncementUiTests' --logger 'trx;LogFileName=integration.trx' --results-directory artifacts/ci-results
+          dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter 'FullyQualifiedName~Knowledge|FullyQualifiedName~Parking|FullyQualifiedName~RemoteOnlineSign|FullyQualifiedName~EmergencyCall|FullyQualifiedName~UtilityConsumption|FullyQualifiedName~AuthenticationFlowTests|FullyQualifiedName~OwnEmailChangeHttpTests|FullyQualifiedName~AuthEmailNoticeOutboxTests|FullyQualifiedName~SystemActivityHttpTests|FullyQualifiedName~PaymentAuthorizationHttpTests|FullyQualifiedName~ComplaintAnnouncementUiTests' --logger 'trx;LogFileName=integration.trx' --results-directory artifacts/ci-results
           dotnet test artifacts/ci/bin/PropFlow.BillingCycleTests/debug/PropFlow.BillingCycleTests.dll --filter 'FullyQualifiedName~Reserved_demo_recipient|FullyQualifiedName~Disabled_finance_delivery|FullyQualifiedName~Finance_delivery_config|FullyQualifiedName~Email_failure_keeps_receipt|FullyQualifiedName~Durable_email_worker' --logger 'trx;LogFileName=mail.trx' --results-directory artifacts/ci-results
           node --test tests/frontend/*.test.cjs
+          RESIDENT_TEST_BROWSER=/usr/bin/google-chrome node tests/frontend/knowledge-document-editor.browser.cjs
+          RESIDENT_TEST_BROWSER=/usr/bin/google-chrome node tests/frontend/remote-theme.browser.cjs
+          RESIDENT_TEST_BROWSER=/usr/bin/google-chrome node tests/frontend/remote-theme.browser.cjs --resident-editor
+          RESIDENT_TEST_BROWSER=/usr/bin/google-chrome node tests/frontend/resident-dashboard-layout.browser.cjs
       - name: Rehearse additive migrations on an owned fixture
         shell: bash
         run: |
@@ -116,7 +122,7 @@ jobs:
         env:
           PROPFLOW_RUN_EXCEL_E2E: '1'
           PROPFLOW_MANAGER_FILTERS_ONLY: '1'
-          PROPFLOW_FILTER_QA_FEATURES: parking,remote,utility,guide
+          PROPFLOW_FILTER_QA_FEATURES: parking,remote,utility,guide,knowledge
           RESIDENT_TEST_BROWSER: /usr/bin/google-chrome
           PROPFLOW_EXCEL_PYTHON: /usr/bin/python3
         run: dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter FullyQualifiedName~Real_excel_download_upload_preview_commit_postgresql_export_and_independent_read --logger 'trx;LogFileName=browser.trx' --results-directory artifacts/ci-results
@@ -154,6 +160,8 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           path: |
+            artifacts/theme/*.png
+            artifacts/resident-email-editor.html
             artifacts/ci-results/*.trx
             artifacts/ci-release/
             artifacts/excel-real-e2e/**/receipt.json

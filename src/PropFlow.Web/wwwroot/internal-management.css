@@ -313,18 +313,6 @@
     color: var(--pf-muted);
 }
 
-.app-page-body .knowledge-workspace :is(.knowledge-editor, .knowledge-editor input, .knowledge-editor textarea, .knowledge-editor select) {
-    border-color: var(--pf-line);
-    background: var(--pf-menu-surface);
-    color: var(--pf-text);
-}
-
-.app-page-body .knowledge-workspace button:not(.pf-management-primary, .pf-management-secondary, .danger, .primary, .pf-list-refresh) {
-    border-color: var(--pf-line);
-    background: var(--pf-menu-surface);
-    color: var(--pf-accent);
-}
-
 .app-page-body .service-fee-page .pf-management-toolbar > :first-child { min-width: 0; }
 
 @media (max-width: 40rem) {

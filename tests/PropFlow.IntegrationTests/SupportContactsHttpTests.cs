@@ -207,6 +207,6 @@ public sealed class SupportContactsHttpTests : IAsyncLifetime
     private sealed class FailAudit(ISystemAuditWriter inner):ISystemAuditWriter
     {
         public Task AppendAsync(SystemAuditEvent entry,CancellationToken ct)=>inner.AppendAsync(entry,ct);
-        public Task AppendInTransactionAsync(SystemAuditEvent entry,DbConnection connection,DbTransaction tx,CancellationToken ct)=>throw new InvalidOperationException("Injected test-only audit failure");
+        public Task AppendInTransactionAsync(SystemAuditEvent entry,DbConnection connection,DbTransaction? tx,CancellationToken ct)=>throw new InvalidOperationException("Injected test-only audit failure");
     }
 }
