@@ -213,26 +213,6 @@ public sealed class RemoteOnlineSignSignaturePayloadTests
     }
 
     [Fact]
-    public async Task Resend_same_resident_stores_fresh_payload()
-    {
-        await using var fixture = new Fixture();
-        var contract = await fixture.AddPendingContractAsync(fixture.Resident);
-        await fixture.Service.BeginSigningAsync(fixture.Resident, false, contract.Id,
-            new BeginSignature(SignatureMethod.DRAW, Png, null, null), default);
-        await fixture.Service.RejectAsync(fixture.Resident, contract.Id, "Từ chối", default);
-        var rejected = await fixture.Db.Contracts.FindAsync(contract.Id);
-        await fixture.Service.ReassignResidentAsync(fixture.Owner, contract.Id,
-            new ReassignRemoteResident(fixture.Resident, rejected!.Version), default);
-
-        var fresh = await fixture.Service.BeginSigningAsync(fixture.Resident, false, contract.Id,
-            new BeginSignature(SignatureMethod.DRAW, Png2, null, null), default);
-
-        var session = await fixture.Db.SigningSessions.SingleAsync(x => x.ContractId == contract.Id);
-        Assert.Equal(Png2, session.SignatureImage);
-        Assert.NotEqual(fresh.SessionId, Guid.Empty);
-    }
-
-    [Fact]
     public async Task Renewal_preserves_finalized_signing_evidence()
     {
         await using var fixture = new Fixture();

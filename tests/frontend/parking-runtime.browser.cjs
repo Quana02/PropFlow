@@ -10,6 +10,7 @@ const listingRole=process.env.PARKING_LISTING_ROLE;
 const publishFeedback=process.env.PARKING_PUBLISH_FEEDBACK_ONLY==='1';
 const publishAiPreview=process.env.PARKING_PUBLISH_AI_PREVIEW_ONLY==='1';
 const residentPurchase=process.env.PARKING_RESIDENT_PURCHASE_ONLY==='1';
+const publishedWeb=process.env.PROPFLOW_TEST_WEB_PUBLISH?path.resolve(process.env.PROPFLOW_TEST_WEB_PUBLISH):null;
 const fakes=`(()=>{
  const sourceFixture=${JSON.stringify(sourceFixture)};
  const listingRole=${JSON.stringify(listingRole || '')};
@@ -114,7 +115,9 @@ function send(method,params={},sessionId){return new Promise((resolve,reject)=>{
 async function stop(child){if(!child||child.exitCode!==null)return;if(process.platform==='win32')await new Promise(r=>execFile('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true},r));else child.kill('SIGTERM');if(child.exitCode===null)await Promise.race([once(child,'exit'),wait(5000)]);}
 (async()=>{try{
  assert.ok(chrome,'Chromium required');const free=net.createServer();free.listen(0,'127.0.0.1');await once(free,'listening');port=free.address().port;await new Promise(r=>free.close(r));
- host=spawn('dotnet',['run','--project','src/PropFlow.Web/PropFlow.Web.csproj','--no-build','-c',process.env.PROPFLOW_TEST_CONFIGURATION||'LiveVerification','--no-launch-profile','--','--urls','http://127.0.0.1:'+port],{cwd:root,windowsHide:true,env:{...process.env,ASPNETCORE_ENVIRONMENT:'Development',MSBUILDDISABLENODEREUSE:'1'},stdio:['ignore','pipe','pipe']});
+ if(publishedWeb)assert.ok(fs.existsSync(path.join(publishedWeb,'PropFlow.Web.dll')),'Published Web is required');
+ const hostArgs=publishedWeb?[path.join(publishedWeb,'PropFlow.Web.dll'),'--urls','http://127.0.0.1:'+port]:['run','--project','src/PropFlow.Web/PropFlow.Web.csproj','--no-build','-c',process.env.PROPFLOW_TEST_CONFIGURATION||'LiveVerification','--no-launch-profile','--','--urls','http://127.0.0.1:'+port];
+ host=spawn('dotnet',hostArgs,{cwd:publishedWeb||root,windowsHide:true,env:{...process.env,ASPNETCORE_ENVIRONMENT:'Development',MSBUILDDISABLENODEREUSE:'1'},stdio:['ignore','pipe','pipe']});
  host.stdout.on('data',x=>hostOutput+=x);host.stderr.on('data',x=>hostOutput+=x);console.log(JSON.stringify({hostPid:host.pid,port}));
  for(let i=0;i<300&&!hostOutput.includes('Now listening on:');i++){if(host.exitCode!==null)throw Error('Host exited');await wait(100);}assert.ok(hostOutput.includes('Now listening on:'));
  browser=spawn(chrome,['--headless=new','--ignore-certificate-errors','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','about:blank'],{windowsHide:true,stdio:'ignore'});

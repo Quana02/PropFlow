@@ -209,6 +209,36 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
     }
 
     [RemotePostgresFact]
+    public async Task Overdue_parking_metadata_cannot_extend_hold_before_expiration_worker_runs()
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db, new RacingStorage(1));
+        var admin = Guid.NewGuid();
+        var buyer = Guid.NewGuid();
+        foreach (var status in new[] { RemoteContractStatus.DRAFT, RemoteContractStatus.INVESTOR_SIGNED_DRAFT,
+            RemoteContractStatus.PENDING_RESIDENT_SIGNATURE })
+        {
+            var id = Guid.NewGuid();
+            await service.OpenParkingDraftAsync(id, admin, buyer, "B-09", DateTimeOffset.UtcNow.AddHours(1), CreatePdf(), default);
+            var past = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await db.Contracts.Where(x => x.Id == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Deadline, past)
+                .SetProperty(x => x.Status, status));
+            db.ChangeTracker.Clear();
+            var snapshot = await db.Contracts.AsNoTracking().SingleAsync(x => x.Id == id);
+            var eventCount = await db.Events.CountAsync(x => x.ContractId == id);
+            var error = await Assert.ThrowsAsync<RemoteContractException>(() => service.UpdateMetadataAsync(admin, id,
+                new("Extended without renewal", DateTimeOffset.UtcNow.AddDays(2), snapshot.Version), default));
+            Assert.Equal(409, error.Status);
+            db.ChangeTracker.Clear();
+            var unchanged = await db.Contracts.AsNoTracking().SingleAsync(x => x.Id == id);
+            Assert.Equal(snapshot.Deadline, unchanged.Deadline);
+            Assert.Equal(snapshot.ContractName, unchanged.ContractName);
+            Assert.Equal(snapshot.Status, unchanged.Status);
+            Assert.Equal(eventCount, await db.Events.CountAsync(x => x.ContractId == id));
+        }
+    }
+
+    [RemotePostgresFact]
     public async Task Renewing_expired_parking_contract_restores_its_signing_step_only_after_hold_is_renewed()
     {
         await using var db = CreateDb();

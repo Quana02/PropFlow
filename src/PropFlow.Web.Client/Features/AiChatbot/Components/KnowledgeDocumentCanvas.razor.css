@@ -24,7 +24,7 @@
 }
 
 .tool-group:last-child { border-inline-end: 0; }
-.tool-group button, .tool-group select, .tool-color {
+.tool-group button, .tool-color {
     min-height: 2.25rem;
     border: 1px solid transparent;
     border-radius: .45rem;
@@ -37,13 +37,14 @@
 .tool-group button, .tool-color { display: inline-grid; place-items: center; width: 2.25rem; cursor: pointer; }
 .tool-group button:hover, .tool-color:hover { background: var(--pf-list-heading, #edf5fa); border-color: var(--pf-line, #d2deea); }
 .tool-group button .material-symbols-outlined, .tool-color .material-symbols-outlined { font-size: 1.15rem; }
-.tool-group select { max-width: 100%; background: var(--pf-menu-surface, #fff); border-color: var(--pf-line, #d2deea); padding: .25rem .3rem; }
+.tool-group ::deep .pf-select { width: auto; min-width: 6rem; max-width: 100%; }
+.tool-group ::deep .pf-select__trigger { min-height: 2.25rem; padding: .25rem .5rem; font-size: .85rem; }
 .tool-group :focus-visible, .tool-color:focus-within { outline: 2px solid #168ac6; outline-offset: 1px; }
 .tool-group :disabled { cursor: default; opacity: .55; }
 .tool-color { position: relative; }
 .tool-color input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .tool-page { gap: .5rem .75rem; }
-.tool-page label { display: flex; gap: .4rem; align-items: center; color: var(--app-muted, #53677c); font-size: .8rem; }
+.tool-page .page-option { display: flex; gap: .4rem; align-items: center; min-width: 0; color: var(--app-muted, #53677c); font-size: .8rem; }
 
 .document-desk {
     min-width: 0;

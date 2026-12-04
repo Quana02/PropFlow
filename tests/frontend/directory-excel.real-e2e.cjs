@@ -1,4 +1,5 @@
 const directoryVisualQa=require('./directory-filter-visual-qa.cjs');
+const {redactDiagnostic}=require('./e2e-diagnostics.cjs');
 // Real published Web -> real HTTPS Kestrel API -> owned PostgreSQL fixture.
 // No fetch replacement, request interception, fake tokens or API doubles.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),readline=require('node:readline');
@@ -22,7 +23,10 @@ async function click(p,label){await evaluate(p,`(()=>{const b=[...document.query
 async function newPage(name){
  const context=await send('Target.createBrowserContext'),target=await send('Target.createTarget',{url:'about:blank',browserContextId:context.browserContextId});
  const attached=await send('Target.attachToTarget',{targetId:target.targetId,flatten:true});const p={name,context:context.browserContextId,target:target.targetId,session:attached.sessionId,token:null};pages.push(p);
- await send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:out,browserContextId:p.context,eventsEnabled:true});await send('Page.enable',{},p.session);await send('Runtime.enable',{},p.session);await send('Network.enable',{},p.session);await send('Page.bringToFront',{},p.session);return p;
+ await send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:out,browserContextId:p.context,eventsEnabled:true});await send('Page.enable',{},p.session);await send('Runtime.enable',{},p.session);await send('Network.enable',{},p.session);
+ const cpuRate=Number(process.env.PROPFLOW_E2E_CPU_THROTTLE||'1');assert.ok(cpuRate>=1&&cpuRate<=8,'Invalid fixture CPU throttle');
+ if(cpuRate!==1)await send('Emulation.setCPUThrottlingRate',{rate:cpuRate},p.session);
+ await send('Page.bringToFront',{},p.session);return p;
 }
 async function login(p,role){
  await navigate(p,'/login');await until(p,"!!document.getElementById('username')",600);
@@ -51,7 +55,11 @@ async function apiRequest(p,method,route,body,authenticated=true){
    if(m.method==='Browser.downloadWillBegin'){downloads.push({guid:m.params.guid,name:m.params.suggestedFilename,state:'started'});return;}
    if(m.method==='Browser.downloadProgress'){const d=downloads.find(x=>x.guid===m.params.guid);if(d)d.state=m.params.state;return;}
    const page=pages.find(p=>p.session===m.sessionId);if(!page)return;
-   if(m.method==='Runtime.exceptionThrown')jsErrors.push({page:page.name,message:m.params.exceptionDetails.text});
+   if(m.method==='Runtime.exceptionThrown'){
+    const detail=m.params.exceptionDetails;
+    jsErrors.push({page:page.name,message:detail.exception?.description||detail.text,url:detail.url,line:detail.lineNumber,
+     stack:detail.stackTrace?.callFrames?.map(({functionName,url,lineNumber,columnNumber})=>({functionName,url,lineNumber,columnNumber}))});
+   }
    if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')consoleErrors.push({page:page.name,message:m.params.args.map(x=>typeof x.value==='string'?x.value:'[object]').join(' ')});
    if(m.method==='Network.requestWillBeSent'){requests.set(m.sessionId+':'+m.params.requestId,m.params.request.method);if(m.params.request.url.startsWith(web+'/'))assetPaths.set(m.sessionId+':'+m.params.requestId,new URL(m.params.request.url).pathname);}
    if(m.method==='Network.loadingFailed'&&assetPaths.has(m.sessionId+':'+m.params.requestId))assetFailures.push({page:page.name,path:assetPaths.get(m.sessionId+':'+m.params.requestId),error:m.params.errorText,canceled:m.params.canceled??false});
@@ -339,22 +347,23 @@ async function apiRequest(p,method,route,body,authenticated=true){
   assert.equal(downloads.length,6,"Expected one workbook per successful download, with no extra template download");
   }
   const selectedFeatures=(process.env.PROPFLOW_FILTER_QA_FEATURES||'').split(',').filter(Boolean);
-  const managerGroups=[['assets','manager-assets-filter-qa'],['requests','manager-requests-filter-qa'],['complaints','manager-complaints-filter-qa'],['maintenance','manager-maintenance-filter-qa'],['invoice','manager-finance-filter-qa'],['announcement','manager-announcements-filter-qa'],['parking','parking-real-qa'],['remote','remote-sign-real-qa'],['utility','utility-real-qa'],['guide','quick-guide-real-qa']];
+  const managerGroups=[['assets','manager-assets-filter-qa'],['requests','manager-requests-filter-qa'],['complaints','manager-complaints-filter-qa'],['maintenance','manager-maintenance-filter-qa'],['invoice','manager-finance-filter-qa'],['announcement','manager-announcements-filter-qa'],['parking','parking-real-qa'],['remote','remote-sign-real-qa'],['utility','utility-real-qa'],['guide','quick-guide-real-qa'],['knowledge','knowledge-real-qa']];
   assert.ok(selectedFeatures.every(x=>managerGroups.some(([feature])=>feature===x)),'Unknown QA feature');
   for(const [feature,module] of managerGroups){
    if(selectedFeatures.length&&!selectedFeatures.includes(feature))continue;
    await rpc({action:'progress',phase:'manager-'+feature+'-filters'});
    const qaPage=feature==='remote'?await newPage('admin-remote'):manager;if(feature==='remote')await login(qaPage,'ADMIN');
-   await require('./'+module+'.cjs').verify({p:qaPage,newPage,login,navigate,until,evaluate,wait,filters,multi,network,checks,scenarios,apiRequest,send,shot,key,out,fs});
+   await require('./'+module+'.cjs').verify({p:qaPage,newPage,login,navigate,until,evaluate,wait,filters,multi,network,checks,scenarios,apiRequest,send,shot,key,out,fs,rpc});
   }
   await rpc({action:'db',phase:'final-manager-filter-queries-no-business-writes',count:managerOnly?0:25});
   assert.deepEqual(jsErrors,[]);assert.deepEqual(consoleErrors,[]);
   await rpc({action:'complete',passed:true,scenarios,checks,jsErrors,consoleErrors,actualLogin:true,apiDoubles:false,requestInterception:false,workbookLibraryRead:!managerOnly,nativeExcelRead:false});
- }catch(error){fs.writeFileSync(path.join(out,'browser-failure.txt'),error.stack||error.message);console.error(error.stack||error.message);process.exitCode=1;}
+ }catch(error){const message=redactDiagnostic(error.stack||error.message,[password,...pages.map(p=>p.token)]);fs.writeFileSync(path.join(out,'browser-failure.txt'),message);console.error(message);process.exitCode=1;}
  finally{
-  fs.writeFileSync(path.join(out,'network-evidence.json'),JSON.stringify(network,null,2));
-  fs.writeFileSync(path.join(out,'javascript-evidence.json'),JSON.stringify({jsErrors,consoleErrors},null,2));
-  fs.writeFileSync(path.join(out,'asset-loading-evidence.json'),JSON.stringify(assetFailures,null,2));
+  const diagnosticSecrets=[password,...pages.map(p=>p.token)];
+  fs.writeFileSync(path.join(out,'network-evidence.json'),redactDiagnostic(JSON.stringify(network,null,2),diagnosticSecrets));
+  fs.writeFileSync(path.join(out,'javascript-evidence.json'),redactDiagnostic(JSON.stringify({jsErrors,consoleErrors},null,2),diagnosticSecrets));
+  fs.writeFileSync(path.join(out,'asset-loading-evidence.json'),redactDiagnostic(JSON.stringify(assetFailures,null,2),diagnosticSecrets));
   if(socket?.readyState===WebSocket.OPEN){try{await send('Browser.close')}catch{}socket.close();}
   if(browser&&browser.exitCode===null){await new Promise(resolve=>execFile('taskkill',['/PID',String(browser.pid),'/T','/F'],{windowsHide:true},resolve));if(browser.exitCode===null)await Promise.race([once(browser,'exit'),wait(5000)]);}
   if(browser)fs.writeFileSync(path.join(out,'browser-cleanup.json'),JSON.stringify({pid:browser.pid,stopped:browser.exitCode!==null,debugPort}));

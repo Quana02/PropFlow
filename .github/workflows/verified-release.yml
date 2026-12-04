@@ -81,9 +81,10 @@ jobs:
           dotnet build tests/PropFlow.BillingCycleTests/PropFlow.BillingCycleTests.csproj --artifacts-path artifacts/ci -m:1 /nr:false -p:UseSharedCompilation=false
           dotnet test artifacts/ci/bin/PropFlow.UnitTests/debug/PropFlow.UnitTests.dll --logger 'trx;LogFileName=unit.trx' --results-directory artifacts/ci-results
           dotnet test artifacts/ci/bin/PropFlow.ArchitectureTests/debug/PropFlow.ArchitectureTests.dll --logger 'trx;LogFileName=architecture.trx' --results-directory artifacts/ci-results
-          dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter 'FullyQualifiedName~Parking|FullyQualifiedName~RemoteOnlineSign|FullyQualifiedName~EmergencyCall|FullyQualifiedName~UtilityConsumption|FullyQualifiedName~AuthenticationFlowTests|FullyQualifiedName~PaymentAuthorizationHttpTests' --logger 'trx;LogFileName=integration.trx' --results-directory artifacts/ci-results
+          dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter 'FullyQualifiedName~Knowledge|FullyQualifiedName~Parking|FullyQualifiedName~RemoteOnlineSign|FullyQualifiedName~EmergencyCall|FullyQualifiedName~UtilityConsumption|FullyQualifiedName~AuthenticationFlowTests|FullyQualifiedName~PaymentAuthorizationHttpTests|FullyQualifiedName~ComplaintAnnouncementUiTests' --logger 'trx;LogFileName=integration.trx' --results-directory artifacts/ci-results
           dotnet test artifacts/ci/bin/PropFlow.BillingCycleTests/debug/PropFlow.BillingCycleTests.dll --filter 'FullyQualifiedName~Reserved_demo_recipient|FullyQualifiedName~Disabled_finance_delivery|FullyQualifiedName~Finance_delivery_config|FullyQualifiedName~Email_failure_keeps_receipt|FullyQualifiedName~Durable_email_worker' --logger 'trx;LogFileName=mail.trx' --results-directory artifacts/ci-results
           node --test tests/frontend/*.test.cjs
+          RESIDENT_TEST_BROWSER=/usr/bin/google-chrome node tests/frontend/knowledge-document-editor.browser.cjs
       - name: Rehearse additive migrations on an owned fixture
         shell: bash
         run: |
@@ -116,7 +117,7 @@ jobs:
         env:
           PROPFLOW_RUN_EXCEL_E2E: '1'
           PROPFLOW_MANAGER_FILTERS_ONLY: '1'
-          PROPFLOW_FILTER_QA_FEATURES: parking,remote,utility,guide
+          PROPFLOW_FILTER_QA_FEATURES: parking,remote,utility,guide,knowledge
           RESIDENT_TEST_BROWSER: /usr/bin/google-chrome
           PROPFLOW_EXCEL_PYTHON: /usr/bin/python3
         run: dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter FullyQualifiedName~Real_excel_download_upload_preview_commit_postgresql_export_and_independent_read --logger 'trx;LogFileName=browser.trx' --results-directory artifacts/ci-results
@@ -159,3 +160,9 @@ jobs:
             artifacts/excel-real-e2e/**/receipt.json
             artifacts/excel-real-e2e/**/browser-result.json
             artifacts/excel-real-e2e/**/javascript-evidence.json
+            artifacts/excel-real-e2e/**/browser-failure.txt
+            artifacts/excel-real-e2e/**/browser.stderr.log
+            artifacts/excel-real-e2e/**/progress.log
+            artifacts/excel-real-e2e/**/network-evidence.json
+            artifacts/excel-real-e2e/**/asset-loading-evidence.json
+            artifacts/excel-real-e2e/**/failure-*.png
