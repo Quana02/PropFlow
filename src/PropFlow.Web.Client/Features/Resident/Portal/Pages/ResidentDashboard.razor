@@ -72,7 +72,7 @@
                         }
                         else
                         {
-                            @foreach (var request in _requests.Take(3))
+                            @foreach (var request in _requests)
                             {
                                 <button class="request-list-item" type="button" @onclick="() => OpenRequest(request)">
                                     <span class="request-list-copy">

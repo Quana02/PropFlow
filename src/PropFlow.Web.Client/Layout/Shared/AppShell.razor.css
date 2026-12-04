@@ -511,9 +511,11 @@
 }
 
 .app-header-resident .app-brand-mark {
-    background: linear-gradient(45deg, #0369a1, #0ea5e9, #4f46e5);
-    box-shadow: 0 6px 15px rgba(14, 165, 233, .25);
+    background: transparent;
+    box-shadow: none;
 }
+
+img.app-brand-mark { object-fit: contain; background: transparent; border-radius: 0; }
 
 .app-header-resident .app-badge {
     margin: 0;
