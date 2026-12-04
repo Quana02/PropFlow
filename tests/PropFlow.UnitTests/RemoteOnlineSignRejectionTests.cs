@@ -74,6 +74,7 @@ public sealed class RemoteOnlineSignRejectionTests
 
     private sealed class CancellationProbe : IParkingReservationCancellation
     {
+        public Task CancelDraftAsync(Guid id, Guid admin, Guid buyer, CancellationToken ct) => throw new NotSupportedException();
         public int Calls; public bool Fail;
         public Task CancelAsync(Guid purchaseId,Guid admin,Guid buyer,string reason,CancellationToken ct)
         {

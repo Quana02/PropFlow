@@ -249,7 +249,12 @@ public sealed partial class RemoteContractService(
             throw new RemoteContractException(409, "contract_not_draft", "Hợp đồng đã có chữ ký hoặc tài liệu hoàn tất, không thể xóa.");
         var documentKeys = await db.Documents.Where(x => x.ContractId == id).Select(x => x.StorageKey).ToListAsync(ct);
         if (contract.ParkingBuyerUserId is { } parkingBuyer)
+        {
+            if (parkingCancellation is null)
+                throw new RemoteContractException(409, "parking_cancellation_unavailable", "Chưa thể hủy yêu cầu mua ô đỗ vào lúc này.");
+            await parkingCancellation.CancelDraftAsync(id, actor, parkingBuyer, ct);
             await AuditAsync(id, actor, ParkingDraftDeleted, ParkingDraftDeletionMetadata(parkingBuyer));
+        }
         else
             await AuditAsync(id, actor, "CONTRACT_DRAFT_DELETED");
         db.SigningSessions.RemoveRange(await db.SigningSessions.Where(x => x.ContractId == id).ToListAsync(ct));

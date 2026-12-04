@@ -17,6 +17,29 @@ namespace PropFlow.UnitTests;
 public sealed class RemoteOnlineSignDeleteDraftTests
 {
     [Fact]
+    public async Task Parking_draft_deletion_cancels_the_reservation_before_returning()
+    {
+        var cancellation = new RecordingCancellation();
+        await using var fixture = new Fixture(cancellation);
+        var draft = await fixture.AddDraftAsync();
+        var buyer = Guid.NewGuid();
+        draft.ResidentId = buyer;
+        draft.ParkingBuyerUserId = buyer;
+        draft.SigningMode = RemoteSigningMode.INVESTOR_AND_RESIDENT;
+        await fixture.Db.SaveChangesAsync();
+        await fixture.Service.DeleteDraftAsync(fixture.Owner, draft.Id, default);
+        Assert.Equal((draft.Id, fixture.Owner, buyer), cancellation.Draft);
+        Assert.False(await fixture.Db.Contracts.AnyAsync(x => x.Id == draft.Id));
+        Assert.Contains(await fixture.Db.Events.ToArrayAsync(), x => x.ContractId == draft.Id && x.Type == "PARKING_CONTRACT_DRAFT_DELETED");
+    }
+
+    private sealed class RecordingCancellation : IParkingReservationCancellation
+    {
+        public (Guid, Guid, Guid)? Draft { get; private set; }
+        public Task CancelAsync(Guid purchaseId, Guid admin, Guid buyer, string reason, CancellationToken ct) => throw new NotSupportedException();
+        public Task CancelDraftAsync(Guid purchaseId, Guid admin, Guid buyer, CancellationToken ct) { Draft = (purchaseId, admin, buyer); return Task.CompletedTask; }
+    }
+    [Fact]
     public async Task Admin_deletes_own_draft_and_dependents_are_removed()
     {
         await using var fixture = new Fixture();
@@ -132,14 +155,14 @@ public sealed class RemoteOnlineSignDeleteDraftTests
         public CountingOtp Otp { get; } = new();
         public RemoteContractService Service { get; }
 
-        public Fixture()
+        public Fixture(IParkingReservationCancellation? cancellation = null)
         {
             Db = new(new DbContextOptionsBuilder<RemoteOnlineSignDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
                 .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
             Service = new(Db, Storage, Otp, new PdfSignatureStamper(), NullLogger<RemoteContractService>.Instance,
                 new RemoteTestAccountAccess(), new RemoteTestAccountDirectory(), new RemoteTestResidentScope(),
-                new RemoteContractCodeGenerator(Db));
+                new RemoteContractCodeGenerator(Db), parkingCancellation: cancellation);
         }
 
         public async Task<RemoteContract> AddDraftAsync(Guid? owner = null)

@@ -79,7 +79,7 @@
             item.SourceType == "REMOTE_CONTRACT" ? "Yêu cầu ký hợp đồng" : "Thông báo cá nhân",
             item.Title, item.Message, item.CreatedAt, SafePath(item.ActionPath), item));
         return announcements.Concat(personal).OrderByDescending(item => item.At).ThenByDescending(item => item.Id)
-            .Take(3).ToArray();
+            .ToArray();
     }
 
     private static string SafePath(string? path) =>
