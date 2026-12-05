@@ -9,8 +9,9 @@ using PropFlow.Modules.Residents.Infrastructure.Persistence;
 
 namespace PropFlow.IntegrationTests;
 
-public sealed class ApartmentOwnershipConcurrencyTests(PropFlowApiFactory factory) : IClassFixture<PropFlowApiFactory>
+public sealed class ApartmentOwnershipConcurrencyTests(AuthDatabaseFixture database) : IClassFixture<AuthDatabaseFixture>
 {
+    private PropFlowApiFactory Factory => database.Factory;
     [Fact]
     public async Task Concurrent_add_of_different_owners_commits_one_and_returns_conflict()
     {
@@ -136,7 +137,6 @@ public sealed class ApartmentOwnershipConcurrencyTests(PropFlowApiFactory factor
     private async Task<(Guid Apartment, Guid First, Guid Second)> SeedAsync()
     {
         await using var scope = NewScope();
-        await scope.Services.GetRequiredService<ResidentsDbContext>().Database.MigrateAsync();
         var now = DateTimeOffset.UtcNow;
         var apartment = new ApartmentUnit($"CON-{Guid.NewGuid():N}"[..16], 1, now, await ApartmentTypeTestData.CreateAsync(scope.Context));
         var first = new Resident($"R{Guid.NewGuid():N}"[..18], "Owner A", now);
@@ -148,7 +148,7 @@ public sealed class ApartmentOwnershipConcurrencyTests(PropFlowApiFactory factor
         return (apartment.Id, first.Id, second.Id);
     }
 
-    private Scope NewScope() => new(factory.Services.CreateAsyncScope());
+    private Scope NewScope() => new(Factory.Services.CreateAsyncScope());
 
     private sealed class Scope(AsyncServiceScope scope) : IAsyncDisposable
     {
