@@ -119,7 +119,7 @@ public sealed class ResidentServiceRequestsController(
             ResidentCompletionOutcome.InvalidInput => Problem(400, "invalid_completion", "Nhập lý do làm lại từ 3 đến 1000 ký tự và tải lại kết quả mới nhất."),
             ResidentCompletionOutcome.NotFound => Problem(404, "request_not_found", "Không tìm thấy yêu cầu của bạn."),
             ResidentCompletionOutcome.ResidenceNotFound => Problem(403, "active_residence_not_found", "Không tìm thấy căn hộ đang cư trú."),
-            ResidentCompletionOutcome.PaymentRequired => Problem(409, "payment_required", "Vui lòng hoàn tất thanh toán chi phí đã duyệt trước khi phản hồi kết quả."),
+            ResidentCompletionOutcome.PaymentRequired => Problem(409, "payment_required", "Vui lòng hoàn tất thanh toán chi phí đã duyệt trước khi xác nhận hoàn thành. Bạn vẫn có thể yêu cầu làm lại nếu kết quả chưa đạt."),
             _ => Problem(409, "completion_changed", "Yêu cầu đã thay đổi. Vui lòng tải lại trước khi phản hồi.")
         };
     }

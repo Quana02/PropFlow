@@ -1,7 +1,6 @@
 const assert=require('node:assert/strict');
-exports.verify=async function({p,newPage,login,navigate,until,evaluate,wait,send,shot,network,scenarios}){
- for(const [page,route] of [[p,'/operations/utility-insights'],[await newPage('utility-accountant'),'/finance/utility-insights']]){
-  if(page!==p)await login(page,'ACCOUNTANT');
+exports.verify=async function({p,newPage,login,navigate,until,evaluate,wait,send,shot,network,scenarios,apiRequest}){
+ for(const [page,route] of [[p,'/operations/utility-insights']]){
   await navigate(page,route);await until(page,"!!document.querySelector('button[aria-label=\"Tháng sử dụng\"]:not(:disabled)')");
   const requests=()=>network.filter(x=>x.page===page.name&&x.path==='/api/v1/utility-insights'&&x.method==='GET').length;
   const before=requests();
@@ -19,5 +18,13 @@ exports.verify=async function({p,newPage,login,navigate,until,evaluate,wait,send
    assert.ok(await evaluate(page,"document.documentElement.scrollWidth<=innerWidth+1"),'Utility page overflow');
   }
  }
- scenarios.push('utility-real-manager-accountant-shared-month-select-explicit-apply-api-query-responsive');
+ const accountant=await newPage('utility-accountant');await login(accountant,'ACCOUNTANT');
+ await navigate(accountant,'/finance/dashboard');await until(accountant,"!!document.querySelector('.app-rail')");
+ assert.equal(await evaluate(accountant,"!!document.querySelector('a[href=\"/finance/utility-insights\"],a[href=\"/operations/utility-insights\"]')"),false,'Accountant navigation must not expose utility analysis');
+ for(const route of ['/finance/utility-insights','/operations/utility-insights']){
+  await navigate(accountant,route);await until(accountant,"[...document.querySelectorAll('[role=alert]')].some(x=>x.textContent.includes('không có quyền truy cập'))");
+  assert.equal(await evaluate(accountant,"!!document.querySelector('.utility-workspace')"),false,'Direct URLs must not render analysis for accountant');
+ }
+ assert.equal((await apiRequest(accountant,'GET','/api/v1/utility-insights?month=2026-10-01')).status,403);
+ scenarios.push('utility-real-manager-month-select-explicit-apply-api-query-responsive-accountant-menu-route-api-denied');
 };
