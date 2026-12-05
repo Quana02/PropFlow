@@ -55,7 +55,7 @@ public sealed class AuthenticationUiTests
             .AddSingleton<AuthenticationService>()
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
             .AddSingleton<ISupportChatConnection, SupportChatConnection>()
-            .AddSingleton<SupportChatApi>()
+            .AddSingleton<SupportChatUnreadState>().AddSingleton<SupportChatApi>()
             .AddSingleton<PropFlow.Web.Client.Features.Finance.Services.FinanceCycleApi>()
             .AddSingleton<PropFlow.Web.Client.Features.Resident.Portal.Services.ResidentFinanceNoticeState>()
             .AddSingleton<PropFlow.Web.Client.Features.Resident.Portal.Services.ResidentNotificationConnectionFactory>()

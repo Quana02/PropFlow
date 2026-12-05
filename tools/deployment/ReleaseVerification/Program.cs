@@ -31,7 +31,7 @@ DbContext Make(string connection,string schema)=>schema switch{
  "ai_chatbot"=>new AiChatbotDbContext(new DbContextOptionsBuilder<AiChatbotDbContext>().UseNpgsql(connection,x=>x.MigrationsHistoryTable("__EFMigrationsHistory",schema)).Options),
  _=>throw new InvalidOperationException("Unsupported release schema")};
 var script="";var metadata=new List<object>();
-foreach(var item in contexts){await using var db=Make("Host=127.0.0.1;Database=script_only;Username=unused",item.Schema);var ids=db.Database.GetMigrations().ToArray();script+=db.GetService<IMigrator>().GenerateScript(item.Prior,null,MigrationsSqlGenerationOptions.Idempotent|MigrationsSqlGenerationOptions.NoTransactions)+"\n";metadata.Add(new{schema=item.Schema,prior=item.Prior,current=ids.Last()});}
+foreach(var item in contexts){await using var db=Make("Host=127.0.0.1;Database=script_only;Username=unused",item.Schema);var ids=db.Database.GetMigrations().ToArray();script+=db.GetService<IMigrator>().GenerateScript(item.Prior,null,MigrationsSqlGenerationOptions.Idempotent|MigrationsSqlGenerationOptions.NoTransactions)+"\n";metadata.Add(new{schema=item.Schema,prior=item.Prior,current=ids.Last(),supportedBaselines=ids.SkipWhile(id=>id!=item.Prior).ToArray()});}
 await File.WriteAllTextAsync(Path.Combine(output,"upgrade.sql"),script);
 await File.WriteAllTextAsync(Path.Combine(output,"migrations.json"),JsonSerializer.Serialize(metadata));
 if(!args.Contains("--verify")){Console.WriteLine("SQL_GENERATED_NO_DATABASE_CONNECTION");return;}
@@ -61,12 +61,17 @@ try{
  var oldSpaces=await Query("SELECT md5(jsonb_agg(to_jsonb(t) ORDER BY id)::text) FROM property_assets.parking_spaces t;");
  var oldAuth=await Query("SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM auth.users t;");
  var oldChallenges=await Query("SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM auth.privileged_action_challenges t;");
+ await Query("INSERT INTO communication.support_conversations(\"Id\",\"ResidentUserId\",\"ResidentId\",\"ResidentName\",\"ManagerUserId\",\"ManagerName\",\"Status\",\"LastSequence\",\"CreatedAt\",\"UpdatedAt\") VALUES ('00000000-0000-0000-0000-000000000010',gen_random_uuid(),gen_random_uuid(),'Synthetic chat resident','00000000-0000-0000-0000-000000000011','Synthetic chat manager','ACTIVE',0,now(),now());");
+ var oldSupport=await Query("SELECT md5(jsonb_agg(to_jsonb(t) ORDER BY \"Id\")::text) FROM communication.support_conversations t;");
  for(var repeat=0;repeat<2;repeat++){await using var tx=await connection.BeginTransactionAsync();await using var command=new NpgsqlCommand(script,connection,tx){CommandTimeout=120};await command.ExecuteNonQueryAsync();await tx.CommitAsync();}
  if(!Equals(oldSpaces,await Query("SELECT md5(jsonb_agg(to_jsonb(t)-'is_for_sale' ORDER BY id)::text) FROM property_assets.parking_spaces t;")))throw new Exception("Old parking rows changed");
  if(!Equals(oldAuth,await Query("SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM auth.users t;")) || !Equals(oldChallenges,await Query("SELECT md5(coalesce(jsonb_agg(to_jsonb(t)-'target_email'-'profile_email' ORDER BY id)::text,'[]')) FROM auth.privileged_action_challenges t;")))throw new Exception("Old authentication rows changed");
  if((long)(await Query("SELECT count(*) FROM auth.email_change_notice_outbox;"))! !=0)throw new Exception("Migration queued unexpected mail");
  if((long)(await Query("SELECT count(*) FROM communication.emergency_calls WHERE \"Status\"='RINGING' AND \"Revision\"=5 AND NOT \"ResidentMediaConnected\" AND NOT \"ManagerMediaConnected\";"))! !=1)throw new Exception("Emergency state conversion invalid");
  if((string?)await Query("SELECT value FROM public.release_protected_probe WHERE id=1")!="Synthetic preserved row")throw new Exception("Protected row changed");
+ if(!Equals(oldSupport,await Query("SELECT md5(jsonb_agg(to_jsonb(t) ORDER BY \"Id\")::text) FROM communication.support_conversations t;")))throw new Exception("Existing support conversation changed");
+ await Query("INSERT INTO communication.support_conversations(\"Id\",\"ResidentUserId\",\"ResidentId\",\"ResidentName\",\"ManagerUserId\",\"ManagerName\",\"Status\",\"LastSequence\",\"CreatedAt\",\"UpdatedAt\") VALUES (gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'Second synthetic resident','00000000-0000-0000-0000-000000000011','Synthetic chat manager','ACTIVE',0,now(),now());");
+ if((long)(await Query("SELECT count(*) FROM communication.support_conversations WHERE \"ManagerUserId\"='00000000-0000-0000-0000-000000000011' AND \"Status\"='ACTIVE';"))! !=2)throw new Exception("Concurrent manager support migration invalid");
  if(!Equals(oldKnowledge,await Query("SELECT md5(jsonb_agg(to_jsonb(t)-'EditorState' ORDER BY \"DocumentId\",\"Number\")::text) FROM ai_chatbot.knowledge_revisions t;")) ||
     (long)(await Query("SELECT count(*) FROM ai_chatbot.knowledge_revisions WHERE \"EditorState\" IS NOT NULL;"))! != 0)throw new Exception("Legacy knowledge revisions changed");
  foreach(var item in contexts){await using var db=Make(target.ConnectionString,item.Schema);if((await db.Database.GetPendingMigrationsAsync()).Any())throw new Exception("Pending migration "+item.Schema);}

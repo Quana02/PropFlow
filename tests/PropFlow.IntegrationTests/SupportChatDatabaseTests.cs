@@ -62,17 +62,103 @@ public sealed class SupportChatDatabaseTests(SupportChatDatabaseFixture database
     { await using var db = database.CreateDb(); return await Service(db).StartAsync(user, new(key, "Cần hỗ trợ từ Ban quản lý"), default); }
 
     [Fact]
-    public async Task ConcurrentResidentsCannotTakeTheSameManagerAndClosingAssignsTheNextWaitingOne()
+    public async Task ManagerUnreadCountUsesPersistedSeenReceiptsAcrossSessionsAndExcludesOtherManagers()
+    {
+        var manager = directory.Manager(); var otherManager = directory.Manager();
+        var one = directory.Resident(); var two = directory.Resident();
+        await Ready(manager, Guid.NewGuid().ToString());
+        var first = await Start(one, Guid.NewGuid()); var second = await Start(two, Guid.NewGuid());
+        await using var db = database.CreateDb(); var service = Service(db);
+        Assert.Equal(2, (await service.AvailabilityAsync(manager, default)).UnreadMessageCount);
+        Assert.Equal(0, (await service.AvailabilityAsync(otherManager, default)).UnreadMessageCount);
+        var firstMessage = Assert.Single((await service.MessagesAsync(manager, first.Id, null, default)).Items.Where(x => x.Kind == "RESIDENT"));
+        await service.AcknowledgeAsync(manager, first.Id, new([firstMessage.Id], Seen:false), default);
+        Assert.Equal(2, (await service.AvailabilityAsync(manager, default)).UnreadMessageCount);
+        await service.AcknowledgeAsync(manager, first.Id, new([firstMessage.Id], Seen:true), default);
+        Assert.Equal(1, (await service.AvailabilityAsync(manager, default)).UnreadMessageCount);
+        await service.SendAsync(manager, first.Id, new(Guid.NewGuid(), "Phản hồi của quản lý"), default);
+        Assert.Equal(1, (await service.AvailabilityAsync(manager, default)).UnreadMessageCount);
+        await service.CloseAsync(two, second.Id, default);
+        Assert.Equal(1, (await service.AvailabilityAsync(manager, default)).UnreadMessageCount);
+        var secondMessage = Assert.Single((await service.MessagesAsync(manager, second.Id, null, default)).Items.Where(x => x.Kind == "RESIDENT"));
+        await service.AcknowledgeAsync(manager, second.Id, new([secondMessage.Id], Seen:true), default);
+        await using var fresh = database.CreateDb();
+        Assert.Equal(0, (await Service(fresh).AvailabilityAsync(manager, default)).UnreadMessageCount);
+        var reopened = await Start(one, Guid.NewGuid());
+        Assert.Equal(1, (await Service(fresh).AvailabilityAsync(manager, default)).UnreadMessageCount);
+        var unread = (await service.MessagesAsync(one, reopened.Id, null, default)).Items.Last(x => x.Kind == "RESIDENT");
+        await service.RecallAsync(one, reopened.Id, unread.Id, default);
+        Assert.Equal(0, (await Service(fresh).AvailabilityAsync(manager, default)).UnreadMessageCount);
+        var hidden = await service.SendAsync(one, reopened.Id, new(Guid.NewGuid(), "Ẩn với quản lý"), default);
+        await service.HideAsync(manager, reopened.Id, new([hidden.Id]), default);
+        Assert.Equal(0, (await Service(fresh).AvailabilityAsync(manager, default)).UnreadMessageCount);
+    }
+
+    [Fact]
+    public async Task ResidentCanStartAgainAfterManagerClosesWhileManagerSupportsAnotherResident()
+    {
+        var manager = directory.Manager();
+        var resident = directory.Resident();
+        var otherResident = directory.Resident();
+        await Ready(manager, Guid.NewGuid().ToString());
+        var first = await Start(resident, Guid.NewGuid());
+        Assert.Equal("ACTIVE", first.Status);
+        await using var db = database.CreateDb();
+        var service = Service(db);
+        await service.CloseAsync(manager, first.Id, default);
+
+        var occupied = await Start(otherResident, Guid.NewGuid());
+        Assert.Equal("ACTIVE", occupied.Status);
+        var newKey = Guid.NewGuid();
+        var waiting = await Start(resident, newKey);
+        Assert.NotEqual(first.Id, waiting.Id);
+        Assert.Equal("ACTIVE", waiting.Status);
+        Assert.Equal(waiting.Id, (await Start(resident, newKey)).Id);
+        var followUp = await service.SendAsync(resident, waiting.Id,
+            new(Guid.NewGuid(), "Nội dung bổ sung trong hàng chờ"), default);
+        Assert.Equal("CLOSED", (await service.GetAsync(resident, first.Id, default)).Status);
+        Assert.Contains((await service.ListAsync(manager, 1, default)).Items, chat => chat.Id == waiting.Id);
+
+        await service.CloseAsync(manager, occupied.Id, default);
+        var assigned = await service.GetAsync(manager, waiting.Id, default);
+        Assert.Equal("ACTIVE", assigned.Status);
+        Assert.Equal(waiting.Id, (await service.AvailabilityAsync(manager, default)).ActiveConversationId);
+        Assert.Contains((await service.MessagesAsync(manager, waiting.Id, null, default)).Items, message => message.Id == followUp.Id);
+        Assert.Equal(1, await db.SupportMessages.CountAsync(message => message.ConversationId == waiting.Id && message.ClientMessageId == newKey));
+        Assert.Equal(1, await db.SupportConversations.CountAsync(chat => chat.ManagerUserId == manager && chat.Status == "ACTIVE"));
+    }
+
+    [Fact]
+    public async Task ConcurrentResidentsCanShareManagerWithoutDuplicateAssignmentOrCrossConversationMessages()
     {
         var manager = directory.Manager(); var first = directory.Resident(); var second = directory.Resident();
         await Ready(manager, Guid.NewGuid().ToString());
         var results = await Task.WhenAll(Start(first, Guid.NewGuid()), Start(second, Guid.NewGuid()));
-        Assert.Single(results.Where(x => x.Status == "ACTIVE")); Assert.Single(results.Where(x => x.Status == "WAITING"));
-        var active = results.Single(x => x.Status == "ACTIVE"); var waiting = results.Single(x => x.Status == "WAITING");
+        Assert.All(results, chat => Assert.Equal("ACTIVE", chat.Status));
+        Assert.Equal(2, results.Select(chat => chat.Id).Distinct().Count());
+        var active = results[0]; var waiting = results[1];
         await using var db = database.CreateDb();
+        Assert.Equal(2, (await Service(db).ListAsync(manager, 1, default)).Total);
+        Assert.NotNull((await Service(db).AvailabilityAsync(manager, default)).ActiveConversationId);
+        var firstMessage = await Service(db).SendAsync(first, active.Id, new(Guid.NewGuid(), "Riêng phiên một"), default);
+        Assert.DoesNotContain((await Service(db).MessagesAsync(manager, waiting.Id, null, default)).Items, message => message.Id == firstMessage.Id);
         await Service(db).CloseAsync(manager, active.Id, default);
         Assert.Equal("ACTIVE", (await Service(db).GetAsync(manager, waiting.Id, default)).Status);
         Assert.Equal(1, await db.SupportConversations.CountAsync(x => x.ManagerUserId == manager && x.Status == "ACTIVE"));
+    }
+
+    [Fact]
+    public async Task MultipleManagerSessionsUseCurrentMigrationModelAndKeepResidentUniqueness()
+    {
+        await using var db = database.CreateDb();
+        Assert.False(db.Database.HasPendingModelChanges());
+        Assert.Contains("20261205100000_AllowConcurrentManagerSupportChats", await db.Database.GetAppliedMigrationsAsync());
+        var manager = directory.Manager(); var resident = directory.Resident();
+        await Ready(manager, Guid.NewGuid().ToString());
+        var first = await Start(resident, Guid.NewGuid());
+        var same = await Start(resident, Guid.NewGuid());
+        Assert.Equal(first.Id, same.Id);
+        Assert.Equal(1, await db.SupportConversations.CountAsync(chat => chat.ResidentUserId == resident && chat.Status != "CLOSED"));
     }
 
     [Fact]
@@ -196,7 +282,7 @@ public sealed class SupportChatDatabaseTests(SupportChatDatabaseFixture database
         await service.HideAsync(manager, chat.Id, new([reply.Id, original.Id]), default);
         Assert.DoesNotContain((await service.MessagesAsync(manager, chat.Id, null, default)).Items,
             message => message.Id == reply.Id || message.Id == original.Id);
-        Assert.Null(Assert.Single((await service.ListAsync(manager, 1, default)).Items).LastMessage);
+        Assert.Null(Assert.Single((await service.ListAsync(manager, 1, default)).Items, item => item.Id == chat.Id).LastMessage);
         Assert.Equal(reply.Text, (await service.MessageAsync(resident, chat.Id, reply.Id, default)).Text);
     }
 

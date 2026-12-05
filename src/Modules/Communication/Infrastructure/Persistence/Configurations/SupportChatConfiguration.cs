@@ -15,7 +15,7 @@ public sealed class SupportChatConfiguration : IEntityTypeConfiguration<SupportC
         b.HasKey(x => x.Id); b.Property(x => x.Status).HasMaxLength(20).IsRequired();
         b.Property(x => x.ResidentName).HasMaxLength(200).IsRequired(); b.Property(x => x.ManagerName).HasMaxLength(200);
         b.HasIndex(x => x.ResidentUserId).IsUnique().HasFilter("\"Status\" IN ('WAITING','ACTIVE')");
-        b.HasIndex(x => x.ManagerUserId).IsUnique().HasFilter("\"Status\" = 'ACTIVE'");
+        b.HasIndex(x => x.ManagerUserId).HasFilter("\"Status\" = 'ACTIVE'");
         b.HasIndex(x => new { x.Status, x.CreatedAt }); b.HasIndex(x => new { x.ManagerUserId, x.UpdatedAt });
     }
     public void Configure(EntityTypeBuilder<SupportMessage> b)

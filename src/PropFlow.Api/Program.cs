@@ -419,7 +419,7 @@ builder.Services.AddSingleton<SessionHubFilter>();
 builder.Services.AddSignalR(options => options.AddFilter<SessionHubFilter>());
 builder.Services.AddSingleton(typeof(HubLifetimeManager<>), typeof(SessionHubLifetimeManager<>));
 builder.Services.AddHostedService<SessionConnectionReconciliation>();
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Filters.Add<DirectoryChangeFilter>())
     .AddApplicationPart(typeof(PropFlow.Modules.AiChatbot.Presentation.KnowledgeDocumentsController).Assembly)
     .AddApplicationPart(typeof(PropFlow.Modules.Administration.Presentation.AdministrationController).Assembly)
     .AddApplicationPart(typeof(PropFlow.Modules.Reporting.Presentation.AdministrationOverviewController).Assembly)
@@ -742,6 +742,7 @@ app.MapHub<PropFlow.Modules.Communication.Presentation.ResidentNotificationHub>(
     .RequireAuthorization(policy => policy.RequireRole(SystemRoleCodes.Resident));
 app.MapHub<PropFlow.Modules.Communication.Presentation.ResidentNotificationHub>("/hubs/notifications", options => options.CloseOnAuthenticationExpiration = true);
 app.MapHub<SupportChatHub>("/hubs/support-chat", options => options.CloseOnAuthenticationExpiration = true);
+app.MapHub<DirectoryHub>("/hubs/directories", options => options.CloseOnAuthenticationExpiration = true);
 app.MapHub<EmergencyCallHub>("/hubs/emergency-calls", options => options.CloseOnAuthenticationExpiration = true);
 
 app.Run();
