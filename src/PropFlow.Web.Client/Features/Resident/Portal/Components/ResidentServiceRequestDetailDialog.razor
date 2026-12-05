@@ -81,9 +81,9 @@
                     </section>
 
                     <ResidentAdditionalCostConsent RequestId="_requestId" BaseCost="_request.BaseServiceCost" Consent="_request.AdditionalCostConsent" Changed="LoadAsync" />
-                    @if (HasCharge && _request.Status != "CANCELLED")
+                    @if (ShowPayment)
                     {
-                        <ResidentServiceRequestPaymentCard @key="_requestId" RequestId="_requestId" Completed="IsCompleted" Changed="PaymentChanged" />
+                        <ResidentServiceRequestPaymentCard @key="_requestId" RequestId="_requestId" Completed="@(_request.Settlement is not null || IsCompleted)" Changed="PaymentChanged" />
                     }
 
                     @if (_request.Evidence is { Count: > 0 })
@@ -179,6 +179,7 @@
     private PropFlow.Web.Client.Features.ServiceRequests.Services.RealtimeRefreshQueue? _refreshQueue;
     private bool IsCompleted => _request?.Status is "RESOLVED" or "CLOSED";
     private bool HasCharge => (_request?.BaseServiceCost ?? 0) + (_request?.ApprovedAdditionalCost ?? 0) > 0;
+    private bool ShowPayment => _request is not null && _request.Status != "CANCELLED" && (HasCharge || _request.Settlement is not null);
     private bool CanRate => _request?.Status == "CLOSED" && _request.Settlement is not { OutstandingAmount: > 0 } && (!HasCharge || _request.Settlement?.OutstandingAmount == 0);
 
     private string reworkReason = "";

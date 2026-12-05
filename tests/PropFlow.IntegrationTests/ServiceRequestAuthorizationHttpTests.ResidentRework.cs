@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PropFlow.Modules.Billing.Infrastructure.Persistence;
+using PropFlow.Modules.Payments.Contracts;
 using PropFlow.Modules.ServiceRequests.Contracts;
 using PropFlow.Modules.ServiceRequests.Domain.ServiceRequests;
 using PropFlow.Modules.ServiceRequests.Domain.ServiceRequestActivities;
@@ -49,6 +50,18 @@ public sealed partial class ServiceRequestAuthorizationHttpTests
         using (var duplicate = await Send(residentA.Client, "resident", id, "completion", new ResidentCompletionDecision(resolved.ResolvedAt!.Value, false, "Ống vẫn còn rỉ nước")))
             Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         Assert.Equal(ServiceRequestStatus.SUBMITTED, (await Read(id)).Status);
+        async Task VerifyPreviousInvoice()
+        {
+            if (!charged) return;
+            var residentView = await residentA.Client.GetFromJsonAsync<ResidentServiceRequestDetailResponse>($"/api/v1/resident/service-requests/{id}");
+            Assert.Equal(0, residentView!.ApprovedAdditionalCost);
+            Assert.Equal(30_000, residentView.Settlement!.OutstandingAmount);
+            Assert.Equal(resolved.ServiceInvoiceId, residentView.Settlement.InvoiceId);
+            var payment = await residentA.Client.GetFromJsonAsync<ResidentServiceRequestPaymentView>($"/api/v1/resident/service-requests/{id}/payment");
+            Assert.Equal(resolved.ServiceInvoiceId, payment!.InvoiceId);
+            Assert.Equal(30_000, payment.OutstandingAmount);
+        }
+        await VerifyPreviousInvoice();
         await Call(manager, id, "review", new ReviewManagerServiceRequestRequest("Tiếp nhận yêu cầu làm lại"));
         var nextStaff = sameStaff ? staffB : staffA;
         await Call(manager, id, "assignment", new AssignManagerServiceRequestRequest(nextStaff.Id));
@@ -70,6 +83,7 @@ public sealed partial class ServiceRequestAuthorizationHttpTests
         Assert.Contains(reported.Evidence, e => e.ActivityId == newResult.Id);
         AssertStaffStep(reported, 5);
         await Call(manager, id, "resolution/approve", Resolution);
+        await VerifyPreviousInvoice();
         using (var scope = host.Services.CreateScope())
         {
             var bills = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
