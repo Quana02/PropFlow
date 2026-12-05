@@ -42,7 +42,9 @@ exports.verify=async function({p,newPage,login,navigate,until,evaluate,apiReques
  await until(p,`[...document.querySelectorAll('tbody tr')].some(r=>r.textContent.includes(${text(unit.unitNumber)})&&r.textContent.includes(${text(person.fullName)}))`);
  await until(rl,`[...document.querySelectorAll('tbody tr')].some(r=>r.textContent.includes(${text(person.residentCode)})&&r.textContent.includes(${text(unit.unitNumber)}))`);
  assert.equal(await evaluate(rd,"document.querySelector('.resident-profile-editor input').value"),'Nháp cư dân còn nguyên');
- assert.ok(await evaluate(ad,"[...document.querySelectorAll('.owner-card button')].find(b=>b.textContent.trim()==='Thêm chủ sở hữu')?.disabled"));
+ await button(ad,'Thêm chủ sở hữu',"document.querySelector('.owner-card')");
+ await until(ad,"[...document.querySelectorAll('.pf-toast')].some(t=>t.textContent.includes('Căn hộ đã có chủ sở hữu hiện tại.'))");
+ assert.equal(await evaluate(ad,"!!document.querySelector('.owner-dialog')"),false);
  const blocked=await apiRequest(p,'POST','/api/v1/apartments/'+unit.id+'/owners',{ownerResidentId:residents.body.items.find(x=>x.id!==person.id).id});assert.equal(blocked.status,409);
  await tap(rd,'.resident-profile-editor header button');await button(rd,'Chỉnh sửa');await until(rd,"document.querySelector('.resident-profile-editor input')?.value==='Nháp cư dân còn nguyên'");await button(rd,'Hủy bỏ',"document.querySelector('.resident-profile-editor')");
  await tap(ad,'.end-owner');await until(ad,"!!document.querySelector('dialog[open] .pf-dialog__primary:not(:disabled)')");
