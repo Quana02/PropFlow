@@ -11,8 +11,10 @@ using PropFlow.Modules.Residents.Domain.ResidentApartments;
 
 namespace PropFlow.IntegrationTests;
 
-public sealed class ResidentOnboardingAtomicTests(PropFlowApiFactory factory) : IClassFixture<PropFlowApiFactory>
+public sealed class ResidentOnboardingAtomicTests(AuthDatabaseFixture database) : IClassFixture<AuthDatabaseFixture>
 {
+    // Each class owns a fresh database with all dependent schemas migrated in order.
+    private PropFlowApiFactory factory => database.Factory;
     [Fact]
     public async Task Coordinator_uses_the_same_scoped_connection_for_residents_and_apartments()
     {
