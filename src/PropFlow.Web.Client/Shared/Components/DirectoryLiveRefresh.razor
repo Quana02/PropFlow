@@ -1,0 +1,21 @@
+@implements IDisposable
+@inject PropFlow.Web.Client.Shared.Services.IDirectoryRealtimeClient Realtime
+
+@code {
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private bool disposed, refreshing, repeat;
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.Changed += Changed;
+        await Realtime.EnsureStartedAsync();
+    }
+    private Task Changed() => InvokeAsync(async () =>
+    {
+        if (disposed) return;
+        if (refreshing) { repeat = true; return; }
+        refreshing = true;
+        try { do { repeat = false; await OnChanged.InvokeAsync(); } while (repeat && !disposed); }
+        finally { refreshing = false; }
+    });
+    public void Dispose() { disposed = true; Realtime.Changed -= Changed; }
+}

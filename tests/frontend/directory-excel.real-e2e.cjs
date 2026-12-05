@@ -15,7 +15,7 @@ async function rpc(message){const result=new Promise(resolve=>replies.push(resol
 let browser,socket,sequence=0,debugPort;const downloads=[];const pending=new Map(),pages=[],requests=new Map(),assetPaths=new Map(),assetFailures=[],loginRequests=new Map(),network=[],jsErrors=[],consoleErrors=[],checks=[],scenarios=[];
 function send(method,params={},sessionId){return new Promise((resolve,reject)=>{const id=++sequence,t=setTimeout(()=>{pending.delete(id);reject(Error('CDP timeout: '+method));},25000);pending.set(id,{resolve:v=>{clearTimeout(t);resolve(v)},reject:e=>{clearTimeout(t);reject(e)}});socket.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}));});}
 async function evaluate(p,expression){const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},p.session);if(r.exceptionDetails)throw Error('Browser evaluation failed ('+p.name+'): '+(r.exceptionDetails.exception?.description||r.exceptionDetails.text));return r.result.value;}
-async function until(p,expression,attempts=200){for(let n=0;n<attempts;n++){if(await evaluate(p,expression))return;await wait(100);}await shot(p,'failure-'+p.name);throw Error('UI timeout ('+p.name+'): '+expression);}
+async function until(p,expression,attempts=200){for(let n=0;n<attempts;n++){if(await evaluate(p,expression))return;await wait(100);}try{await shot(p,'failure-'+p.name);}catch{}throw Error('UI timeout ('+p.name+'): '+expression);}
 async function shot(p,name,clip){const options={format:'png',captureBeyondViewport:false};if(clip){const m=await send('Page.getLayoutMetrics',{},p.session),v=m.cssVisualViewport??m.visualViewport;options.clip={x:clip.left+v.pageX,y:clip.top+v.pageY,width:clip.width,height:clip.height,scale:1};}const s=await send('Page.captureScreenshot',options,p.session);fs.writeFileSync(path.join(out,name+'.png'),Buffer.from(s.data,'base64'));}
 async function navigate(p,route){await send('Page.navigate',{url:web+route},p.session);}
 async function input(p,id,value){await evaluate(p,`(()=>{const e=document.getElementById(${JSON.stringify(id)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));})()`);}
@@ -190,8 +190,10 @@ async function apiRequest(p,method,route,body,authenticated=true){
    if(page!=='dialog')assert.ok(await evaluate(p,"(()=>{const h=document.querySelector('."+(page==='apartments'?'header-actions':'resident-header-actions')+"');const labels=[...h.querySelectorAll('button,a')].map(x=>x.textContent.trim());const x=labels.indexOf('Xuất Excel');return x>=0&&x<labels.findIndex(t=>t.includes("+JSON.stringify(page==='apartments'?'Loại căn hộ':'Tài khoản cư dân')+"))&&!document.querySelector('.pf-list-toolbar .excel-export')})()"),'Excel actions are not before the existing header actions');
    await shot(p,page+'-'+width+'-'+theme);checks.push({page,width,theme});
   }
+  if(!['directory','chat-badge'].includes(process.env.PROPFLOW_FILTER_QA_FEATURES)){
   const staff=await newPage('staff');await login(staff,'STAFF');await directoryVisualQa.verifyDefaultCallers({p:staff,navigate,until,evaluate,filters,key,shot,checks,send});scenarios.push('staff-assets-default-filter-variant-regression');
   await send('Target.disposeBrowserContext',{browserContextId:staff.context});
+  }
   const manager=await newPage('manager');await login(manager,'MANAGER');
   const managerOnly=process.env.PROPFLOW_MANAGER_FILTERS_ONLY==='1';
   if(!managerOnly){
@@ -347,15 +349,16 @@ async function apiRequest(p,method,route,body,authenticated=true){
   assert.equal(downloads.length,6,"Expected one workbook per successful download, with no extra template download");
   }
   const selectedFeatures=(process.env.PROPFLOW_FILTER_QA_FEATURES||'').split(',').filter(Boolean);
-  const managerGroups=[['assets','manager-assets-filter-qa'],['requests','manager-requests-filter-qa'],['complaints','manager-complaints-filter-qa'],['maintenance','manager-maintenance-filter-qa'],['invoice','manager-finance-filter-qa'],['announcement','manager-announcements-filter-qa'],['parking','parking-real-qa'],['remote','remote-sign-real-qa'],['utility','utility-real-qa'],['guide','quick-guide-real-qa'],['knowledge','knowledge-real-qa']];
+  const managerGroups=[['chat-badge','support-chat-unread-real-qa'],['directory','directory-ownership-real-qa'],['assets','manager-assets-filter-qa'],['requests','manager-requests-filter-qa'],['complaints','manager-complaints-filter-qa'],['maintenance','manager-maintenance-filter-qa'],['invoice','manager-finance-filter-qa'],['announcement','manager-announcements-filter-qa'],['parking','parking-real-qa'],['remote','remote-sign-real-qa'],['utility','utility-real-qa'],['guide','quick-guide-real-qa'],['knowledge','knowledge-real-qa']];
   assert.ok(selectedFeatures.every(x=>managerGroups.some(([feature])=>feature===x)),'Unknown QA feature');
   for(const [feature,module] of managerGroups){
+   if(['directory','chat-badge'].includes(feature)&&!selectedFeatures.includes(feature))continue;
    if(selectedFeatures.length&&!selectedFeatures.includes(feature))continue;
    await rpc({action:'progress',phase:'manager-'+feature+'-filters'});
    const qaPage=feature==='remote'?await newPage('admin-remote'):manager;if(feature==='remote')await login(qaPage,'ADMIN');
    await require('./'+module+'.cjs').verify({p:qaPage,newPage,login,navigate,until,evaluate,wait,filters,multi,network,checks,scenarios,apiRequest,send,shot,key,out,fs,rpc});
   }
-  await rpc({action:'db',phase:'final-manager-filter-queries-no-business-writes',count:managerOnly?0:25});
+  if(!selectedFeatures.some(x=>['directory','chat-badge'].includes(x))) await rpc({action:'db',phase:'final-manager-filter-queries-no-business-writes',count:managerOnly?0:25});
   assert.deepEqual(jsErrors,[]);assert.deepEqual(consoleErrors,[]);
   await rpc({action:'complete',passed:true,scenarios,checks,jsErrors,consoleErrors,actualLogin:true,apiDoubles:false,requestInterception:false,workbookLibraryRead:!managerOnly,nativeExcelRead:false});
  }catch(error){const message=redactDiagnostic(error.stack||error.message,[password,...pages.map(p=>p.token)]);fs.writeFileSync(path.join(out,'browser-failure.txt'),message);console.error(message);process.exitCode=1;}

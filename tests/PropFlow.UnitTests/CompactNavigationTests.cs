@@ -52,7 +52,9 @@ public sealed class CompactNavigationTests
         var user = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
         using var services = new ServiceCollection().AddLogging().AddClientAuthorization()
           .AddSingleton<AuthenticationStateProvider>(new Authentication(user)).AddSingleton<NavigationManager>(new Navigation(route))
-          .AddSingleton<IJSRuntime, NoJavaScript>().BuildServiceProvider();
+          .AddSingleton<IJSRuntime, NoJavaScript>()
+          .AddSingleton(new AuthSession(new PropFlow.Web.Client.Services.Api.ApiClient(new HttpClient(), Microsoft.Extensions.Logging.Abstractions.NullLogger<PropFlow.Web.Client.Services.Api.ApiClient>.Instance)))
+          .AddSingleton<PropFlow.Web.Client.Features.Communication.SupportChat.SupportChatUnreadState>().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
         {

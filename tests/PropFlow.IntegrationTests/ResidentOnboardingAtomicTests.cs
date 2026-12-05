@@ -121,19 +121,26 @@ public sealed class ResidentOnboardingAtomicTests(PropFlowApiFactory factory) : 
         Assert.False(await verifyScope.ServiceProvider.GetRequiredService<ResidentsDbContext>().Residents.AnyAsync(x => x.Id == residentId));
     }
 
-    [Fact]
-    public async Task Owner_only_onboarding_adds_a_co_owner_without_ending_the_existing_owner()
+    [Theory]
+    [InlineData(OnboardingRelationshipKind.OWNER_ONLY)]
+    [InlineData(OnboardingRelationshipKind.OWNER_AND_RESIDENT)]
+    public async Task Owned_apartment_rejects_onboarding_without_orphan_resident(OnboardingRelationshipKind kind)
     {
         var apartmentId = await CreateApartmentAsync();
-        var ownerA = await AddExistingOwnerAsync(apartmentId);
-        var result = await OnboardAsync(apartmentId, OnboardingRelationshipKind.OWNER_ONLY);
-
-        await using var scope = factory.Services.CreateAsyncScope();
-        var residents = scope.ServiceProvider.GetRequiredService<ResidentsDbContext>();
-        var apartments = scope.ServiceProvider.GetRequiredService<ApartmentsDbContext>();
-        var owners = await apartments.ApartmentOwnerships.Where(x => x.ApartmentUnitId == apartmentId && x.EndDate == null).Select(x => x.OwnerResidentId).ToListAsync();
-        Assert.Contains(ownerA, owners); Assert.Contains(result.Resident.Id, owners); Assert.Equal(2, owners.Count);
-        Assert.False(await residents.ResidentApartments.AnyAsync(x => x.ResidentId == result.Resident.Id));
+        var owner = await AddExistingOwnerAsync(apartmentId);
+        var command = NewCommand(apartmentId, kind, ResidencyType.OWNER_OCCUPIED);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var error = await Assert.ThrowsAsync<ApartmentOwnershipException>(() => scope.ServiceProvider
+                .GetRequiredService<ResidentOnboardingService>().OnboardAsync(command, null, CancellationToken.None));
+            Assert.Equal("apartment_has_current_owner", error.Code);
+        }
+        await using var verify = factory.Services.CreateAsyncScope();
+        var residents = verify.ServiceProvider.GetRequiredService<ResidentsDbContext>();
+        var apartments = verify.ServiceProvider.GetRequiredService<ApartmentsDbContext>();
+        Assert.False(await residents.Residents.AnyAsync(x => x.IdentityNumber == command.IdentityNumber));
+        Assert.Equal(owner, await apartments.ApartmentOwnerships.Where(x => x.ApartmentUnitId == apartmentId && x.EndDate == null).Select(x => x.OwnerResidentId).SingleAsync());
+        Assert.False(await residents.ResidentApartments.AnyAsync(x => x.ApartmentUnitId == apartmentId));
     }
 
     [Fact]
@@ -151,7 +158,7 @@ public sealed class ResidentOnboardingAtomicTests(PropFlowApiFactory factory) : 
     }
 
     [Fact]
-    public async Task Owner_and_resident_onboarding_creates_both_relationships_and_preserves_household_role()
+    public async Task Resident_member_onboarding_preserves_household_role_without_adding_owner()
     {
         var apartmentId = await CreateApartmentAsync();
         var head = await OnboardAsync(apartmentId, OnboardingRelationshipKind.OWNER_AND_RESIDENT, ResidencyType.OWNER_OCCUPIED);
@@ -162,8 +169,8 @@ public sealed class ResidentOnboardingAtomicTests(PropFlowApiFactory factory) : 
         var apartments = scope.ServiceProvider.GetRequiredService<ApartmentsDbContext>();
         var residency = await residents.ResidentApartments.SingleAsync(x => x.ResidentId == result.Resident.Id && x.EndDate == null);
         Assert.Equal(HouseholdRole.HOUSEHOLD_MEMBER, residency.HouseholdRole);
-        Assert.Equal(ResidencyType.OWNER_OCCUPIED, residency.ResidencyType);
-        Assert.True(await apartments.ApartmentOwnerships.AnyAsync(x => x.ApartmentUnitId == apartmentId && x.OwnerResidentId == result.Resident.Id && x.EndDate == null));
+        Assert.Equal(ResidencyType.TENANT, residency.ResidencyType);
+        Assert.False(await apartments.ApartmentOwnerships.AnyAsync(x => x.ApartmentUnitId == apartmentId && x.OwnerResidentId == result.Resident.Id && x.EndDate == null));
     }
 
     [Fact]
@@ -187,18 +194,15 @@ public sealed class ResidentOnboardingAtomicTests(PropFlowApiFactory factory) : 
     }
 
     [Fact]
-    public async Task Owner_and_resident_onboarding_allows_an_existing_co_owner()
+    public async Task Resident_only_onboarding_remains_allowed_in_owned_apartment()
     {
         var apartmentId = await CreateApartmentAsync();
-        var ownerA = await AddExistingOwnerAsync(apartmentId);
-        var result = await OnboardAsync(apartmentId, OnboardingRelationshipKind.OWNER_AND_RESIDENT, ResidencyType.TENANT);
-
+        var owner = await AddExistingOwnerAsync(apartmentId);
+        var result = await OnboardAsync(apartmentId, OnboardingRelationshipKind.RESIDENT_ONLY, ResidencyType.TENANT);
         await using var scope = factory.Services.CreateAsyncScope();
-        var residents = scope.ServiceProvider.GetRequiredService<ResidentsDbContext>();
-        var apartments = scope.ServiceProvider.GetRequiredService<ApartmentsDbContext>();
-        var owners = await apartments.ApartmentOwnerships.Where(x => x.ApartmentUnitId == apartmentId && x.EndDate == null).Select(x => x.OwnerResidentId).ToListAsync();
-        Assert.Contains(ownerA, owners); Assert.Contains(result.Resident.Id, owners); Assert.Equal(2, owners.Count);
-        Assert.Equal(ResidencyType.OWNER_OCCUPIED, await residents.ResidentApartments.Where(x => x.ResidentId == result.Resident.Id && x.EndDate == null).Select(x => x.ResidencyType).SingleAsync());
+        Assert.Equal(owner, await scope.ServiceProvider.GetRequiredService<ApartmentsDbContext>().ApartmentOwnerships
+            .Where(x => x.ApartmentUnitId == apartmentId && x.EndDate == null).Select(x => x.OwnerResidentId).SingleAsync());
+        Assert.True(await scope.ServiceProvider.GetRequiredService<ResidentsDbContext>().ResidentApartments.AnyAsync(x => x.ResidentId == result.Resident.Id));
     }
 
     [Fact]
@@ -226,22 +230,17 @@ public sealed class ResidentOnboardingAtomicTests(PropFlowApiFactory factory) : 
     }
 
     [Fact]
-    public async Task Concurrent_owner_only_onboarding_allows_two_distinct_owners_and_unique_codes()
+    public async Task Concurrent_owner_only_onboarding_commits_one_and_rolls_back_loser()
     {
         var apartmentId = await CreateApartmentAsync();
         using var gate = new Barrier(2);
-        var first = Task.Run(() => OnboardConcurrentlyAsync(apartmentId, gate));
-        var second = Task.Run(() => OnboardConcurrentlyAsync(apartmentId, gate));
-        var results = await Task.WhenAll(first, second);
-
+        async Task<Exception?> Run() { try { await OnboardConcurrentlyAsync(apartmentId, gate); return null; } catch(Exception error) { return error; } }
+        var outcomes = await Task.WhenAll(Task.Run(Run), Task.Run(Run));
+        Assert.Single(outcomes, x => x is null);
+        var conflict = Assert.Single(outcomes.OfType<ApartmentOwnershipException>());
+        Assert.Equal("apartment_has_current_owner", conflict.Code);
         await using var scope = factory.Services.CreateAsyncScope();
-        var residents = scope.ServiceProvider.GetRequiredService<ResidentsDbContext>();
-        var apartments = scope.ServiceProvider.GetRequiredService<ApartmentsDbContext>();
-        var ownerIds = await apartments.ApartmentOwnerships.Where(x => x.ApartmentUnitId == apartmentId && x.EndDate == null).Select(x => x.OwnerResidentId).ToListAsync();
-        var codes = await residents.Residents.Where(x => results.Select(result => result.Resident.Id).Contains(x.Id)).Select(x => x.ResidentCode).ToListAsync();
-        Assert.Equal(2, ownerIds.Count); Assert.All(results, result => Assert.Contains(result.Resident.Id, ownerIds));
-        Assert.Equal(2, codes.Distinct(StringComparer.Ordinal).Count());
-        Assert.False(await residents.ResidentApartments.AnyAsync(x => ownerIds.Contains(x.ResidentId) && x.EndDate == null));
+        Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<ApartmentsDbContext>().ApartmentOwnerships.CountAsync(x => x.ApartmentUnitId == apartmentId && x.EndDate == null));
     }
 
     [Theory]
@@ -346,7 +345,7 @@ public sealed class ResidentOnboardingAtomicTests(PropFlowApiFactory factory) : 
         await using var scope = factory.Services.CreateAsyncScope();
         var onboarding = scope.ServiceProvider.GetRequiredService<ResidentOnboardingService>();
         var command = new ResidentOnboardingCommand("Owner household member", new DateOnly(1990, 1, 1), null, "VN", "CCCD", Guid.NewGuid().ToString("N"), null, null, null, null, null,
-            OnboardingRelationshipKind.OWNER_AND_RESIDENT, new(apartmentId, HouseholdRole.HOUSEHOLD_MEMBER, ResidencyType.TENANT, householdHeadResidencyId, HouseholdRelationship.SPOUSE, DateOnly.FromDateTime(DateTime.UtcNow), null, null));
+            OnboardingRelationshipKind.RESIDENT_ONLY, new(apartmentId, HouseholdRole.HOUSEHOLD_MEMBER, ResidencyType.TENANT, householdHeadResidencyId, HouseholdRelationship.SPOUSE, DateOnly.FromDateTime(DateTime.UtcNow), null, null));
         return await onboarding.OnboardAsync(command, null, CancellationToken.None);
     }
 

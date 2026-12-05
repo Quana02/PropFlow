@@ -27,6 +27,7 @@ builder.Services.AddScoped<PropFlow.Web.Client.Features.AiChatbot.Services.Knowl
 builder.Services.AddScoped<PropFlow.Web.Client.Features.AiChatbot.Services.ResidentChatApiClient>();
 builder.Services.AddScoped<PropFlow.Web.Client.Features.AiChatbot.Services.ResidentAssistantHandoff>();
 builder.Services.AddScoped<PropFlow.Web.Client.Features.Communication.SupportChat.SupportChatApi>();
+builder.Services.AddScoped<PropFlow.Web.Client.Features.Communication.SupportChat.SupportChatUnreadState>();
 builder.Services.AddScoped<PropFlow.Web.Client.Features.Communication.EmergencyCalls.EmergencyCallApi>();
 builder.Services.AddScoped<PropFlow.Web.Client.Features.Communication.EmergencyCalls.EmergencyCallClient>();
 builder.Services.AddScoped<PropFlow.Web.Client.Features.Communication.SupportChat.SupportChatConnection>();
@@ -58,6 +59,7 @@ builder.Services.AddScoped<IResidentServiceRequestApiClient, ResidentServiceRequ
 builder.Services.AddScoped<IManagerServiceRequestApiClient, ManagerServiceRequestApiClient>();
 builder.Services.AddScoped<IStaffServiceRequestApiClient, StaffServiceRequestApiClient>();
 builder.Services.AddScoped<ServiceRequestRealtimeClient>();
+builder.Services.AddScoped<PropFlow.Web.Client.Shared.Services.IDirectoryRealtimeClient, PropFlow.Web.Client.Shared.Services.DirectoryRealtimeClient>();
 builder.Services.AddScoped<IFinanceApiClient, FinanceApiClient>();
 builder.Services.AddScoped<FinanceCycleApi>();
 builder.Services.AddScoped<PropFlow.Web.Client.Features.Resident.Portal.Services.ResidentFinanceNoticeState>();

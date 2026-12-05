@@ -25,6 +25,57 @@ namespace PropFlow.IntegrationTests;
 [Trait("Feature", "FE-13-ScopeExtension-SupportChat")]
 public sealed class SupportChatRealtimeTests(SupportChatDatabaseFixture database) : IClassFixture<SupportChatDatabaseFixture>
 {
+    [Fact]
+    public async Task ManagerReceivesRealtimeForMultipleSessionsAndResidentCanReturnAfterClosure()
+    {
+        var directory = new SupportChatTestDirectory();
+        var manager = directory.Manager(); var first = directory.Resident(); var second = directory.Resident();
+        using var server = Server(directory);
+        using var managerApi = Client(server, "MANAGER", manager);
+        using var firstApi = Client(server, "RESIDENT", first);
+        using var secondApi = Client(server, "RESIDENT", second);
+        await using var hub = Hub(server, "MANAGER", manager);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30)); var ct = deadline.Token;
+        var changes = System.Threading.Channels.Channel.CreateUnbounded<Guid>();
+        using var watch = hub.On<Guid>("SupportChatChanged", id => changes.Writer.TryWrite(id));
+        await hub.StartAsync(ct);
+        while ((await managerApi.GetFromJsonAsync<SupportAvailabilityView>("/api/v1/support-chat/availability", ct))?.Connected != true)
+            await Task.Delay(25, ct);
+        using var ready = await managerApi.PutAsJsonAsync("/api/v1/support-chat/availability", new ChatAvailabilityRequest(true), ct);
+        ready.EnsureSuccessStatusCode();
+        async Task<SupportConversationView> Start(HttpClient api)
+        {
+            using var response = await api.PostAsJsonAsync("/api/v1/support-chat/conversations", new ChatSendRequest(Guid.NewGuid(), "Nội dung test đã gửi"), ct);
+            response.EnsureSuccessStatusCode();
+            var chat = (await response.Content.ReadFromJsonAsync<SupportConversationView>(ct))!;
+            Assert.Equal("ACTIVE", chat.Status);
+            while (await changes.Reader.ReadAsync(ct) != chat.Id) { }
+            return chat;
+        }
+        var one = await Start(firstApi); var two = await Start(secondApi);
+        Assert.NotEqual(one.Id, two.Id);
+        var available = await managerApi.GetFromJsonAsync<SupportAvailabilityView>("/api/v1/support-chat/availability", ct);
+        Assert.Equal(2, available!.ActiveConversationCount);
+        Assert.Equal(2, available.UnreadMessageCount);
+        var unread = (await managerApi.GetFromJsonAsync<SupportMessagePage>($"/api/v1/support-chat/conversations/{one.Id}/messages", ct))!.Items.Single(x => x.Kind == "RESIDENT");
+        using var receipt = await managerApi.PostAsJsonAsync($"/api/v1/support-chat/conversations/{one.Id}/messages/receipts", new ChatMessageReceipt([unread.Id], true), ct);
+        receipt.EnsureSuccessStatusCode();
+        while (await changes.Reader.ReadAsync(ct) != one.Id) { }
+        Assert.Equal(1, (await managerApi.GetFromJsonAsync<SupportAvailabilityView>("/api/v1/support-chat/availability", ct))!.UnreadMessageCount);
+
+        using var closed = await managerApi.PostAsync($"/api/v1/support-chat/conversations/{one.Id}/close", null, ct);
+        closed.EnsureSuccessStatusCode();
+        var newSession = await Start(firstApi);
+        Assert.NotEqual(one.Id, newSession.Id);
+        Assert.Equal("ACTIVE", (await managerApi.GetFromJsonAsync<SupportConversationView>($"/api/v1/support-chat/conversations/{two.Id}", ct))!.Status);
+        using var forbidden = await secondApi.GetAsync($"/api/v1/support-chat/conversations/{newSession.Id}/messages", ct);
+        Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
+        using var reply = await managerApi.PostAsJsonAsync($"/api/v1/support-chat/conversations/{newSession.Id}/messages", new ChatSendRequest(Guid.NewGuid(), "Trả lời đúng phiên mới"), ct);
+        reply.EnsureSuccessStatusCode();
+        var otherHistory = await secondApi.GetFromJsonAsync<SupportMessagePage>($"/api/v1/support-chat/conversations/{two.Id}/messages", ct);
+        Assert.DoesNotContain(otherHistory!.Items, message => message.Text == "Trả lời đúng phiên mới");
+    }
+
     [Theory]
     [InlineData("RESIDENT", HttpStatusCode.OK)] [InlineData("MANAGER", HttpStatusCode.OK)]
     [InlineData("STAFF", HttpStatusCode.Forbidden)] [InlineData("ADMIN", HttpStatusCode.Forbidden)]

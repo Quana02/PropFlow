@@ -82,17 +82,20 @@ public sealed class ResidentOnboardingHttpTests(AuthDatabaseFixture database) : 
         Assert.Contains(apartment.Occupants, x => x.ResidentId == body.Id);
     }
 
-    [Fact]
-    public async Task Owner_only_allows_an_existing_co_owner()
+    [Theory]
+    [InlineData(ResidentApartmentRelationshipKind.OWNER_ONLY)]
+    [InlineData(ResidentApartmentRelationshipKind.OWNER_AND_RESIDENT)]
+    public async Task Owned_apartment_rejects_new_owner_via_resident_creation(ResidentApartmentRelationshipKind kind)
     {
         var apartmentId = await CreateApartmentAsync();
-        var ownerA = await AddExistingOwnerAsync(apartmentId);
-        var response = await PostAsync(apartmentId, ResidentApartmentRelationshipKind.OWNER_ONLY, ResidencyType.OWNER_OCCUPIED);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var body = Assert.IsType<ResidentDetailResponse>(await response.Content.ReadFromJsonAsync<ResidentDetailResponse>());
+        var owner = await AddExistingOwnerAsync(apartmentId);
+        using var response = await PostAsync(apartmentId, kind, ResidencyType.OWNER_OCCUPIED);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("apartment_has_current_owner", await response.Content.ReadAsStringAsync());
         await using var scope = database.Factory.Services.CreateAsyncScope();
         var owners = await scope.ServiceProvider.GetRequiredService<ApartmentsDbContext>().ApartmentOwnerships.Where(x => x.ApartmentUnitId == apartmentId && x.EndDate == null).Select(x => x.OwnerResidentId).ToListAsync();
-        Assert.Contains(ownerA, owners); Assert.Contains(body!.Id, owners); Assert.Equal(2, owners.Count);
+        Assert.Equal(owner, Assert.Single(owners));
+        Assert.False(await scope.ServiceProvider.GetRequiredService<ResidentsDbContext>().ResidentApartments.AnyAsync(x => x.ApartmentUnitId == apartmentId));
     }
 
     [Fact]
