@@ -231,18 +231,19 @@ public sealed partial class AuthenticationFlowTests
         using(owner)using(manager)using(accountant)using(other)
         {
             var root="/api/v1/utility-insights";var detail=$"{root}/apartments/{provider.Apartment}?month=2026-10-01";
-            await DeltaDenied(host,provider,HttpMethod.Get,root+"?month=2026-10-01",null,["MANAGER","ACCOUNTANT"]);
-            await DeltaDenied(host,provider,HttpMethod.Get,detail,null,["MANAGER","ACCOUNTANT"]);
+            await DeltaDenied(host,provider,HttpMethod.Get,root+"?month=2026-10-01",null,["MANAGER"]);
+            await DeltaDenied(host,provider,HttpMethod.Get,detail,null,["MANAGER"]);
             await DeltaDenied(host,provider,HttpMethod.Get,"/api/v1/resident/utility-insights",null,["RESIDENT"]);
             var view=(await manager.GetFromJsonAsync<UtilityInsightView>(detail))!;Assert.Equal(provider.Apartment,view.ApartmentId);Assert.Equal("PENDING",view.Review);
-            Assert.Single((await accountant.GetFromJsonAsync<UtilityInsightPage>(root+"?month=2026-10-01"))!.Items);
+            Assert.Equal(HttpStatusCode.Forbidden,(await accountant.GetAsync(root+"?month=2026-10-01")).StatusCode);
             Assert.Single((await owner.GetFromJsonAsync<UtilityInsightView[]>("/api/v1/resident/utility-insights"))!);
             Assert.Empty((await other.GetFromJsonAsync<UtilityInsightView[]>("/api/v1/resident/utility-insights"))!);
             Assert.Equal(0,provider.ExplainCalls);Assert.Equal(HttpStatusCode.NotFound,(await manager.GetAsync($"{root}/apartments/{Guid.NewGuid()}?month=2026-10-01")).StatusCode);
             var explain=$"{root}/apartments/{provider.Apartment}/explain?month=2026-10-01";var review=$"{root}/apartments/{provider.Apartment}/review?month=2026-10-01";
-            await DeltaDenied(host,provider,HttpMethod.Post,explain,new UtilityExplainInput(view.Fingerprint),["MANAGER","ACCOUNTANT"]);
+            await DeltaDenied(host,provider,HttpMethod.Post,explain,new UtilityExplainInput(view.Fingerprint),["MANAGER"]);
             await DeltaDenied(host,provider,HttpMethod.Post,review,new UtilityReviewInput(view.Fingerprint,"CONFIRMED","Kiểm tra"),["MANAGER"]);
-            Assert.Equal(HttpStatusCode.OK,(await accountant.PostAsJsonAsync(explain,new UtilityExplainInput(view.Fingerprint))).StatusCode);Assert.Equal(1,provider.ExplainCalls);
+            Assert.Equal(HttpStatusCode.Forbidden,(await accountant.PostAsJsonAsync(explain,new UtilityExplainInput(view.Fingerprint))).StatusCode);Assert.Equal(0,provider.ExplainCalls);
+            Assert.Equal(HttpStatusCode.OK,(await manager.PostAsJsonAsync(explain,new UtilityExplainInput(view.Fingerprint))).StatusCode);Assert.Equal(1,provider.ExplainCalls);
             Assert.DoesNotContain(provider.Apartment.ToString(),provider.Analysis);Assert.DoesNotContain(session.User.Id.ToString(),provider.Analysis);Assert.DoesNotContain("DELTA-101",provider.Analysis);
             Assert.Equal(HttpStatusCode.OK,(await manager.PostAsJsonAsync(explain,new UtilityExplainInput(view.Fingerprint))).StatusCode);Assert.Equal(1,provider.ExplainCalls);
             Assert.Equal(HttpStatusCode.Conflict,(await manager.PostAsJsonAsync(review,new UtilityReviewInput("stale","CONFIRMED","Kiểm tra"))).StatusCode);

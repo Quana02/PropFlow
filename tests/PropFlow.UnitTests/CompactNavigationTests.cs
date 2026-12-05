@@ -39,8 +39,8 @@ public sealed class CompactNavigationTests
     [InlineData("MANAGER", "MANAGE_OPERATIONS", "/operations/parking", 15)]
     [InlineData("STAFF", "PERFORM_ASSIGNED_OPERATIONS", "/my-maintenance", 3)]
     [InlineData("STAFF", "PERFORM_ASSIGNED_OPERATIONS", "/staff/complaints", 3)]
-    [InlineData("ACCOUNTANT", "", "/finance/invoices", 8)]
-    [InlineData("ACCOUNTANT", "MANAGE_FINANCE", "/finance/utility-insights", 8)]
+    [InlineData("ACCOUNTANT", "", "/finance/invoices", 7)]
+    [InlineData("ACCOUNTANT", "MANAGE_FINANCE", "/finance/dashboard", 7)]
     [InlineData("RESIDENT", "", "/resident", 0)]
     [InlineData("ADMIN", "", "/admin/dashboard", 5)]
     [InlineData("MANAGER", "", "/buildings", 0)]
@@ -68,7 +68,7 @@ public sealed class CompactNavigationTests
             var expected = role switch
             {
                 "ADMIN" => new[] { "/admin/dashboard?tab=overview", "/admin/dashboard?tab=accounts", "/admin/dashboard?tab=payment", "/admin/dashboard?tab=activity", "/remote-contracts" },
-                "ACCOUNTANT" => new[] { "/finance/utility-insights", "/finance/dashboard", "/finance/payments/pending", "/finance/invoices/unpaid", "/finance/payments/overdue", "/finance/payments/confirmed", "/finance/invoices", "/finance/payments/bank-transfers" },
+                "ACCOUNTANT" => new[] { "/finance/dashboard", "/finance/payments/pending", "/finance/invoices/unpaid", "/finance/payments/overdue", "/finance/payments/confirmed", "/finance/invoices", "/finance/payments/bank-transfers" },
                 "MANAGER" when count > 0 => new[] { "/buildings", "/apartments", "/residents", "/facilities", "/equipment", "/manager/support-chat", "/manager/complaints", "/manager/announcements", "/manager/service-requests", "/maintenance", "/operations/service-fee", "/operations/utility-insights", "/operations/facility-guides", "/operations/parking" },
                 "STAFF" when count > 0 => new[] { "/staff/service-requests", "/my-maintenance", "/staff/complaints" },
                 _ => Array.Empty<string>()

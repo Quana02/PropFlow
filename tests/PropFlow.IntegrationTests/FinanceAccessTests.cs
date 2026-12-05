@@ -50,7 +50,7 @@ public sealed class FinanceAccessTests
             Assert.NotNull(authorization);
             if (page == typeof(PropFlow.Web.Client.Features.UtilityInsights.Pages.UtilityInsightsManagement))
             {
-                Assert.Equal("MANAGER,ACCOUNTANT", authorization.Roles);
+                Assert.Equal("MANAGER", authorization.Roles);
                 Assert.Equal("billing.read", authorization.Policy);
                 Assert.Equal(new[] { "/finance/utility-insights", "/operations/utility-insights" },
                     page.GetCustomAttributes(typeof(RouteAttribute), false).Cast<RouteAttribute>().Select(route => route.Template).Order().ToArray());

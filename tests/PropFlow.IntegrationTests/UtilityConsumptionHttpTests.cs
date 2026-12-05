@@ -123,6 +123,11 @@ public sealed class UtilityConsumptionHttpTests : IAsyncLifetime
         using var anonymous = factory.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/utility-insights?month=2026-10-01")).StatusCode);
         using var staff = Client("STAFF", Guid.NewGuid());
+        using var accountant = Client("ACCOUNTANT", Guid.NewGuid());
+        foreach (var deniedPath in new[] { "/api/v1/utility-insights?month=2026-10-01", $"/api/v1/utility-insights/apartments/{apartment}?month=2026-10-01" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await accountant.GetAsync(deniedPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.PostAsJsonAsync($"/api/v1/utility-insights/apartments/{apartment}/explain?month=2026-10-01", new UtilityExplainInput("denied"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.PostAsJsonAsync($"/api/v1/utility-insights/apartments/{apartment}/review?month=2026-10-01", new UtilityReviewInput("denied", "CONFIRMED", "denied"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/v1/utility-insights?month=2026-10-01")).StatusCode);
         using var owner = Client("RESIDENT", resident);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/v1/utility-insights/apartments/{apartment}?month=2026-10-01")).StatusCode);
@@ -135,7 +140,6 @@ public sealed class UtilityConsumptionHttpTests : IAsyncLifetime
         var path = $"/api/v1/utility-insights/apartments/{apartment}?month=2026-10-01";
         var view = await managerClient.GetFromJsonAsync<UtilityInsightView>(path);
         Assert.Equal("HIGH", view!.Analysis.Electricity.Severity);
-        using var accountant = Client("ACCOUNTANT", Guid.NewGuid());
         var reviewPath = $"/api/v1/utility-insights/apartments/{apartment}/review?month=2026-10-01";
         var request = new UtilityReviewInput(view.Fingerprint, "CONFIRMED", "Đã đối chiếu công tơ.");
         Assert.Equal(HttpStatusCode.Forbidden, (await accountant.PostAsJsonAsync(reviewPath, request)).StatusCode);
