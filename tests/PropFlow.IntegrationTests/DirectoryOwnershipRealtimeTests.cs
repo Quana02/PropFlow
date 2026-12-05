@@ -50,13 +50,24 @@ public sealed partial class ApartmentManagementHttpTests
     }
 
     [Theory]
-    [InlineData("RESIDENT")]
-    [InlineData("ADMIN")]
-    public async Task Directory_hub_denies_actors_without_directory_read_permission(string role)
+    [InlineData("MANAGER", HttpStatusCode.OK)]
+    [InlineData("STAFF", HttpStatusCode.OK)]
+    [InlineData("ACCOUNTANT", HttpStatusCode.OK)]
+    [InlineData("RESIDENT", HttpStatusCode.Forbidden)]
+    [InlineData("ADMIN", HttpStatusCode.Forbidden)]
+    public async Task Directory_hub_keeps_role_permission_policy_for_header_and_query_tokens(string role, HttpStatusCode expected)
     {
         using var client = await ClientAsync(role);
-        using var response = await client.PostAsync("hubs/directories/negotiate?negotiateVersion=1", null);
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var header = await client.PostAsync("hubs/directories/negotiate?negotiateVersion=1", null);
+        Assert.Equal(expected, header.StatusCode);
+        var token = client.DefaultRequestHeaders.Authorization!.Parameter!;
+        client.DefaultRequestHeaders.Authorization = null;
+        using var query = await client.PostAsync("hubs/directories/negotiate?negotiateVersion=1&access_token=" + Uri.EscapeDataString(token), null);
+        Assert.Equal(expected, query.StatusCode);
+        using var withoutToken = await client.PostAsync("hubs/directories/negotiate?negotiateVersion=1", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, withoutToken.StatusCode);
+        using var nonHub = await client.GetAsync("api/v1/residents?access_token=" + Uri.EscapeDataString(token));
+        Assert.Equal(HttpStatusCode.Unauthorized, nonHub.StatusCode);
     }
 
     private HubConnection DirectoryConnection(HttpClient client) => new HubConnectionBuilder()
