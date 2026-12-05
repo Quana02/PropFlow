@@ -315,7 +315,7 @@ public sealed class ResidentManagementHttpTests(AuthDatabaseFixture database) : 
             PhoneNumber = "0363602027",
             Email = $"resident-{emailToken}@example.test"
         };
-        var samePhoneAndNumberAcrossType = OwnerOnlyCreate(apartmentId) with
+        var samePhoneAndNumberAcrossType = OwnerOnlyCreate(await SeedApartmentAsync("DUP-EMAIL-OTHER-")) with
         {
             IdentityType = "CMND",
             IdentityNumber = identity,
@@ -353,6 +353,7 @@ public sealed class ResidentManagementHttpTests(AuthDatabaseFixture database) : 
         };
         var second = first with
         {
+            ApartmentUnitId = await SeedApartmentAsync("SAME-PERSON-OTHER-"),
             IdentityNumber = UniqueIdentity(),
             Email = $"an-{Guid.NewGuid():N}@example.test"
         };
@@ -431,12 +432,10 @@ public sealed class ResidentManagementHttpTests(AuthDatabaseFixture database) : 
         var firstApartment = await SeedApartmentAsync("SYNC-FIRST-");
         var secondApartment = await SeedApartmentAsync("SYNC-SECOND-");
         var resident = await SeedResidentAsync("Ownership sync resident");
-        var existingOwner = await SeedResidentAsync("Ownership sync co-owner");
-        await using (var seed = database.Factory.Services.CreateAsyncScope())
+                await using (var seed = database.Factory.Services.CreateAsyncScope())
         {
             var command = seed.ServiceProvider.GetRequiredService<IApartmentOwnershipCommand>();
             await command.AddOwnerAsync(firstApartment, resident.Id, Today.AddDays(-3), null, CancellationToken.None);
-            await command.AddOwnerAsync(secondApartment, existingOwner.Id, Today.AddDays(-3), null, CancellationToken.None);
         }
         var manager = await ClientAsync("MANAGER");
         var before = await manager.GetFromJsonAsync<ResidentDetailResponse>($"api/v1/residents/{resident.Id}");
@@ -451,8 +450,7 @@ public sealed class ResidentManagementHttpTests(AuthDatabaseFixture database) : 
         Assert.Contains(refreshedResident!.Ownerships, x => x.ApartmentUnitId == firstApartment && x.EndDate == null);
         Assert.Contains(refreshedResident.Ownerships, x => x.ApartmentUnitId == secondApartment && x.EndDate == null);
         var refreshedApartment = await manager.GetFromJsonAsync<ApartmentDetailResponse>($"api/v1/apartments/{secondApartment}");
-        Assert.Contains(refreshedApartment!.Owners, x => x.ResidentId == existingOwner.Id);
-        Assert.Contains(refreshedApartment.Owners, x => x.ResidentId == resident.Id);
+        Assert.Equal(resident.Id, Assert.Single(refreshedApartment!.Owners).ResidentId);
         Assert.Empty(refreshedApartment.CurrentResidents);
 
         await using var verify = database.Factory.Services.CreateAsyncScope();

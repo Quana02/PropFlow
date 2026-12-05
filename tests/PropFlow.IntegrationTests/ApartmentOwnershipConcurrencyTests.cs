@@ -12,7 +12,7 @@ namespace PropFlow.IntegrationTests;
 public sealed class ApartmentOwnershipConcurrencyTests(PropFlowApiFactory factory) : IClassFixture<PropFlowApiFactory>
 {
     [Fact]
-    public async Task Concurrent_add_of_different_owners_commits_both_rows()
+    public async Task Concurrent_add_of_different_owners_commits_one_and_returns_conflict()
     {
         var (apartment, first, second) = await SeedAsync();
         using var gate = new Barrier(2);
@@ -21,12 +21,14 @@ public sealed class ApartmentOwnershipConcurrencyTests(PropFlowApiFactory factor
             Task.Run(() => AddInSeparateScope(apartment, first, gate)),
             Task.Run(() => AddInSeparateScope(apartment, second, gate)));
 
-        Assert.All(results, Assert.Null);
+        Assert.Single(results.Where(result => result is null));
+        var conflict = Assert.Single(results.Where(result => result is not null));
+        Assert.Equal(409, conflict!.StatusCode);
+        Assert.Equal("apartment_has_current_owner", conflict.Code);
         await using var verify = NewScope();
         var rows = await verify.Context.ApartmentOwnerships.Where(x => x.ApartmentUnitId == apartment && x.EndDate == null).ToListAsync();
-        Assert.Equal(2, rows.Count);
-        Assert.Contains(rows, x => x.OwnerResidentId == first);
-        Assert.Contains(rows, x => x.OwnerResidentId == second);
+        Assert.Single(rows);
+        Assert.Contains(rows[0].OwnerResidentId, new[] { first, second });
     }
 
     [Fact]

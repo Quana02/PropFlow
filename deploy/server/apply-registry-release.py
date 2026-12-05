@@ -67,8 +67,8 @@ def main():
     migration=bundle/'upgrade.sql';assert digest(migration)==(bundle/'upgrade.sql.sha256').read_text().split()[0]
     metadata=json.loads((bundle/'migrations.json').read_text());assert len(metadata)==6 and {m['schema'] for m in metadata}=={'auth','property_assets','billing','communication','remote_online_sign','ai_chatbot'}
     baselines={m['schema']:sql('SELECT max("MigrationId") FROM '+quote(m['schema'])+'."__EFMigrationsHistory";') for m in metadata}
-    for m in metadata:assert baselines[m['schema']] in (m['prior'],m['current']),'Unexpected migration baseline'
-    communication_pending=any(m['schema']=='communication' and baselines[m['schema']]!=m['current'] for m in metadata)
+    for m in metadata:assert baselines[m['schema']] in m.get('supportedBaselines',[m['prior'],m['current']]),'Unexpected migration baseline'
+    communication_pending=baselines['communication']<'20261201095603_AddEmergencyCallAnswer'
     assert sql('SELECT count(*) FROM communication.emergency_calls WHERE "Status"<>\'ENDED\';')=='0','Wait until active emergency calls finish before deployment'
     exclusions={'auth.privileged_action_challenges':['target_email','profile_email'],'property_assets.parking_areas':['archived_at'],'property_assets.parking_spaces':['is_for_sale'],'billing.invoices':['source_parking_purchase_id'],'remote_online_sign.contracts':['ParkingBuyerUserId'],'ai_chatbot.knowledge_revisions':['EditorState']}
     for table,fields in list(exclusions.items()):

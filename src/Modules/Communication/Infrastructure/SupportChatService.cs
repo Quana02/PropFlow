@@ -123,9 +123,16 @@ public sealed partial class SupportChatService(CommunicationDbContext db, ISuppo
         await Actor(user, "MANAGER", ct);
         var presence = await db.SupportManagerPresence.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == user, ct);
         var connected = await Online(user, ct);
-        var active = await db.SupportConversations.AsNoTracking().Where(x => x.ManagerUserId == user && x.Status == "ACTIVE")
-            .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
-        return new(presence?.Available == true && connected, connected, active);
+        var activeQuery = db.SupportConversations.AsNoTracking().Where(x => x.ManagerUserId == user && x.Status == "ACTIVE");
+        var count = await activeQuery.CountAsync(ct);
+        var active = await activeQuery.OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id)
+            .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
+        var unread = await (from message in db.SupportMessages.AsNoTracking()
+            join chat in db.SupportConversations.AsNoTracking() on message.ConversationId equals chat.Id
+            where chat.ManagerUserId == user && message.SenderUserId == chat.ResidentUserId
+                && message.Kind == "RESIDENT" && message.SeenAt == null && message.RecalledAt == null && !message.HiddenForManager
+            select message.Id).CountAsync(ct);
+        return new(presence?.Available == true && connected, connected, active, count, unread);
     }
     public async Task<SupportAvailabilityView> SetAvailabilityAsync(Guid user, bool available, CancellationToken ct)
     {
@@ -180,7 +187,6 @@ public sealed partial class SupportChatService(CommunicationDbContext db, ISuppo
             { System(chat, "Phiên hỗ trợ kết thúc do liên kết cư trú hoặc quyền tài khoản đã thay đổi."); chat.Close(Now); changed.Add(chat); await db.SaveChangesAsync(ct); continue; }
             var presence = await db.SupportManagerPresence.Where(p => p.Available &&
                 db.SupportManagerConnections.Any(c => c.ManagerUserId == p.UserId && c.ExpiresAt > Now) &&
-                !db.SupportConversations.Any(c => c.ManagerUserId == p.UserId && c.Status == "ACTIVE") &&
                 !db.EmergencyCalls.Any(c => c.ManagerUserId == p.UserId && c.Status != "ENDED"))
                 .OrderBy(p => p.LastAssignedAt != null).ThenBy(p => p.LastAssignedAt).ThenBy(p => p.UserId).FirstOrDefaultAsync(ct);
             if (presence is null) break;

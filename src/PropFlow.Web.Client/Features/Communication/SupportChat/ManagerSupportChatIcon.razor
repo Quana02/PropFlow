@@ -1,0 +1,27 @@
+@implements IDisposable
+@inject SupportChatUnreadState Unread
+@inject PropFlow.Web.Client.Services.Authentication.AuthSession Session
+
+<span class="support-chat-nav-icon">
+    <span class="material-symbols-outlined operations-icon" aria-hidden="true">forum</span>
+    @if (Count > 0)
+    {
+        <span class="support-chat-unread-dot" role="status" aria-label="@($"{Count} tin nhắn cư dân chưa đọc")" title="@($"{Count} tin nhắn chưa đọc")"></span>
+    }
+</span>
+
+@code {
+    private bool disposed;
+    private int Count => Session.User is { Role: "MANAGER" } user && user.Permissions.Contains("MANAGE_OPERATIONS") ? Unread.CountFor(user.Id) : 0;
+    protected override void OnInitialized()
+    {
+        Unread.Changed += Changed;
+        Session.AuthenticationStateChanged += AuthenticationChanged;
+    }
+    private void AuthenticationChanged(Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState> state) => Changed();
+    private void Changed() { if (!disposed) _ = InvokeAsync(StateHasChanged); }
+    public void Dispose()
+    {
+        disposed = true; Unread.Changed -= Changed; Session.AuthenticationStateChanged -= AuthenticationChanged;
+    }
+}

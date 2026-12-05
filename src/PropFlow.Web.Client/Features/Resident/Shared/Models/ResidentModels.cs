@@ -12,7 +12,7 @@ public sealed record ResidencyItem(Guid Id, Guid ApartmentUnitId, string UnitNum
 {
     public bool IsActiveAt(DateOnly date) => Status == "ACTIVE" && StartDate <= date && (EndDate is null || EndDate >= date);
 }
-public sealed record ActiveApartmentOption(Guid Id, string UnitNumber, int FloorNumber);
+public sealed record ActiveApartmentOption(Guid Id, string UnitNumber, int FloorNumber, bool HasCurrentOwner = false);
 public sealed record EligibleHouseholdHead(Guid ResidencyId, Guid ResidentId, string FullName, string ResidentCode);
 public sealed class CreateResidencyRequest { public Guid ApartmentUnitId { get; set; } public string HouseholdRole { get; set; } = "HOUSEHOLD_HEAD"; public string ResidencyType { get; set; } = "OWNER_OCCUPIED"; public Guid? HouseholdHeadResidencyId { get; set; } public string? RelationshipToHead { get; set; } public DateOnly StartDate { get; set; } = DateOnly.FromDateTime(DateTime.Today); public string? Note { get; set; } }
 public sealed record MoveResidencyRequest(Guid SourceResidencyId, CreateResidencyRequest Target);

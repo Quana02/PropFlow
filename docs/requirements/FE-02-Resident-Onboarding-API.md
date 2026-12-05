@@ -18,6 +18,15 @@ Với residency là `HOUSEHOLD_MEMBER`, request phải có household head hợp 
 
 `RESIDENT_ONLY` chỉ chấp nhận `TENANT` hoặc `AUTHORIZED_OCCUPANT`; `OWNER_OCCUPIED` chỉ hợp lệ khi chính Resident có current ownership của Apartment. `OWNER_AND_RESIDENT` lấy `OWNER_OCCUPIED` là giá trị authoritative, không suy ra ownership từ household head.
 
+## Ràng buộc chủ sở hữu và đồng bộ FE-02/FE-03 (05/12/2026)
+
+- Theo yêu cầu người dùng, chỉ thêm chủ mới khi căn hộ không còn ownership có `EndDate == null`. Nếu đã có chủ, cả thêm từ căn hộ và onboarding `OWNER_ONLY`/`OWNER_AND_RESIDENT` trả HTTP 409 `apartment_has_current_owner`. Trùng chính cư dân vẫn giữ mã `apartment_owner_already_current`.
+- Khóa row căn hộ trong transaction bảo đảm hai request đồng thời chỉ một request thành công. Onboarding bị từ chối rollback cả hồ sơ cư dân vừa tạo. `RESIDENT_ONLY` vẫn có thể tạo cư trú tại căn đã có chủ theo quy tắc household hiện hành.
+- Không tự kết thúc/xóa dữ liệu đồng sở hữu cũ. Lịch sử và thao tác kết thúc từng quan hệ cũ được giữ nguyên. Một cư dân vẫn có thể sở hữu nhiều căn hộ khác nhau.
+- `GET /api/v1/apartments/ownership-candidates` loại tất cả căn đã có chủ; owner-candidates rỗng khi căn đã có chủ. ActiveApartmentOption bổ sung `hasCurrentOwner` để form cư dân vô hiệu lựa chọn sở hữu không hợp lệ.
+- Hub `/hubs/directories` dùng quyền đọc căn hộ hiện hành. `DirectoryUpdated` chỉ gửi tín hiệu không chứa dữ liệu cá nhân sau mutation thành công; các tab tải lại qua API có kiểm tra quyền. Không phát sự kiện khi mutation thất bại hoặc chỉ preview Excel.
+- Form tạo/sửa và quan hệ ở hai trang không đóng bởi backdrop. X giữ bản nháp trong component của trang; Hủy bỏ xóa bản nháp, lưu thành công cũng xóa. Không lưu bản nháp vào browser storage; chuyển trang/reload không thuộc cam kết phục hồi nháp. Realtime refresh chỉ thay dữ liệu đọc, giữ form đang nhập.
+
 ## Resident identity và duplicate detection
 
 - Resident identity duy nhất theo cặp `(IdentityType, IdentityNumber)` đã chuẩn hóa. `IdentityType` trim + uppercase; `IdentityNumber` chỉ lưu chữ số, bỏ khoảng trắng và dấu phân cách. Cùng số khác loại giấy tờ không tự động bị xem là cùng Resident.
