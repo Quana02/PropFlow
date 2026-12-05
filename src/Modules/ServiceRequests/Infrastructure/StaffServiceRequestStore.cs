@@ -77,7 +77,11 @@ public sealed class StaffServiceRequestStore(ServiceRequestsDbContext db) : ISta
                     ? "Đã cập nhật vị trí và tài sản liên quan." : x.Detail,
                 x.WorkResult, x.PerformedBy, x.CreatedAt,
                 x.Assignment != null && x.Assignment.StaffUserId == staffUserId &&
-                (x.Assignment.Status == AssignmentStatus.IN_PROGRESS || x.Assignment.Status == AssignmentStatus.COMPLETED)))
+                x.AssignmentId == db.ServiceRequestAssignments.Where(a => a.ServiceRequestId == id &&
+                    (a.Status == AssignmentStatus.ASSIGNED || a.Status == AssignmentStatus.IN_PROGRESS || a.Status == AssignmentStatus.COMPLETED))
+                    .OrderByDescending(a => a.Status == AssignmentStatus.ASSIGNED || a.Status == AssignmentStatus.IN_PROGRESS)
+                    .ThenByDescending(a => a.AssignedAt).ThenByDescending(a => a.Id)
+                    .Select(a => (Guid?)a.Id).FirstOrDefault()))
             .ToArrayAsync(ct);
     }
 
