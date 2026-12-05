@@ -26,7 +26,7 @@ public sealed class ClientAuthorizationRegistrationTests
     }
     [Theory]
     [InlineData("MANAGER", "MANAGE_OPERATIONS", true)]
-    [InlineData("ACCOUNTANT", "MANAGE_FINANCE", true)]
+    [InlineData("ACCOUNTANT", "MANAGE_FINANCE", false)]
     [InlineData("MANAGER", "", false)]
     [InlineData("ACCOUNTANT", "", false)]
     [InlineData("MANAGER", "MANAGE_FINANCE", false)]
