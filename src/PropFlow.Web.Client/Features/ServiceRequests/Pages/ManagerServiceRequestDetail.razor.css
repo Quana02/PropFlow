@@ -61,3 +61,24 @@
 .assignment-body .note-field textarea { min-height: 4rem; max-height: 8rem; }
 .assignment-body > p { margin: 0 1.1rem .65rem; font-size: .7rem; }
 .assign-dialog .dialog-cancel, .assign-dialog .dialog-confirm { min-height: 2.5rem; }
+
+.timeline-card {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: var(--request-overview-height, 32rem);
+    min-height: 0;
+}
+.timeline-card > header { flex: 0 0 auto; }
+.timeline-card > .timeline {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-line) transparent;
+    overflow-anchor: none;
+    scroll-behavior: auto;
+}
+.timeline-card > .timeline:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -3px; }
+.timeline-entry p, .timeline-entry strong { overflow-wrap: anywhere; }

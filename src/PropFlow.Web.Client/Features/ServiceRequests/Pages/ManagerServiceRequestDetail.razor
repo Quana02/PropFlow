@@ -4,12 +4,14 @@
 @layout PropFlow.Web.Client.Layout.MainLayout
 @attribute [Authorize(Roles = "MANAGER")]
 @implements IDisposable
+@implements IAsyncDisposable
+@inject IJSRuntime JS
 @inject PropFlow.Web.Client.Features.ServiceRequests.Services.IManagerServiceRequestApiClient Api
 @inject PropFlow.Web.Client.Features.ServiceRequests.Services.ServiceRequestRealtimeClient Realtime
 
 <PageTitle>Chi tiết yêu cầu - PropFlow</PageTitle>
 
-<div class="manager-request-page">
+<div class="manager-request-page" @ref="pageElement" data-request-id="@Id">
     <nav class="request-breadcrumb" aria-label="Đường dẫn">
         <a href="/">Vận hành</a><span>/</span><a href="/manager/service-requests">Yêu cầu dịch vụ</a><span>/</span><strong>Chi tiết yêu cầu</strong>
     </nav>
@@ -129,10 +131,10 @@
                     <div><h2 id="timeline-title">Tiến độ xử lý</h2><p>Lịch sử được ghi trong database</p></div>
                     <span class="step-chip">@(detail?.Activities.Count ?? 0) cập nhật</span>
                 </header>
-                <ol class="timeline">
+                <ol class="timeline" tabindex="0" aria-label="Lịch sử xử lý, cập nhật mới nhất ở cuối">
                     @foreach (var activity in detail?.Activities ?? [])
                     {
-                        <li class="is-complete">
+                        <li class="is-complete" data-activity-id="@activity.Id" @key="activity.Id">
                             <span class="timeline-node"><span class="material-symbols-outlined">check</span></span>
                             <button type="button" class="timeline-entry" @onclick="() => OpenResultPanel(activity)" aria-label="Xem chi tiết cập nhật @ActivityLabel(activity.ActivityType)">
                                 <header><strong>@ActivityLabel(activity.ActivityType)</strong><time>@activity.CreatedAt.ToLocalTime().ToString("HH:mm")</time></header>
@@ -354,6 +356,19 @@
     private IReadOnlyList<PropFlow.Modules.ServiceRequests.Contracts.ManagerServiceRequestStaffOption> staffOptions = [];
     private string noticeMessage = "Chức năng tạo Maintenance Task được triển khai trong luồng bảo trì.";
     private bool disposed;
+    private ElementReference pageElement;
+    private IJSObjectReference? timelineModule, timelineHandle;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/service-request-timeline.js?v=20261205-1");
+        if (disposed) { await module.DisposeAsync(); return; }
+        timelineModule = module;
+        var handle = await module.InvokeAsync<IJSObjectReference>("attach", pageElement);
+        if (disposed) { await handle.InvokeVoidAsync("dispose"); await handle.DisposeAsync(); return; }
+        timelineHandle = handle;
+    }
     private PropFlow.Web.Client.Features.ServiceRequests.Services.RealtimeRefreshQueue? realtimeRefresh;
 
     protected override async Task OnInitializedAsync()
@@ -388,6 +403,18 @@
             : realtimeRefresh?.RequestAsync() ?? Task.CompletedTask;
 
     public void Dispose() { toastLifetime.Dispose();  disposed = true; Realtime.Changed -= HandleRealtimeChangedAsync; realtimeRefresh?.Dispose(); }
+
+    public async ValueTask DisposeAsync()
+    {
+        Dispose();
+        try
+        {
+            if (timelineHandle is not null) { await timelineHandle.InvokeVoidAsync("dispose"); await timelineHandle.DisposeAsync(); }
+            if (timelineModule is not null) await timelineModule.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+    }
 
     private bool CanAssign => detail?.Status is "UNDER_REVIEW" or "ASSIGNED" or "IN_PROGRESS";
     private IReadOnlyList<PropFlow.Modules.ServiceRequests.Contracts.ManagerServiceRequestEvidenceItem> SelectedEvidence =>
