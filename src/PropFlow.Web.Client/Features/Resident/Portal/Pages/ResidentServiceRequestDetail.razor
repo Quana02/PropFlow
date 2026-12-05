@@ -71,7 +71,7 @@ else if (_detail is not null)
         @if (_detail.Status is "RESOLVED" or "CLOSED")
         {
             <section class="detail-card request-overview">
-                @if (!HasCharge || _detail.Settlement?.OutstandingAmount == 0)
+                @if (_detail.Status == "RESOLVED" || !HasCharge || _detail.Settlement?.OutstandingAmount == 0)
                 {
                     <h2>Đánh giá dịch vụ</h2><button type="button" @onclick="OpenFeedbackAsync">@(_detail.Rating.HasValue ? "Cập nhật đánh giá" : "Xem ảnh và phản hồi kết quả")</button>
                 }

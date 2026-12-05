@@ -1,4 +1,5 @@
 @using PropFlow.Web.Client.Shared.Feedback
+@using PropFlow.Web.Client.Features.ServiceRequests.Services
 @inject PropFlow.Web.Client.Shared.Feedback.ToastService Toasts
 @page "/manager/service-requests/{Id:guid}"
 @layout PropFlow.Web.Client.Layout.MainLayout
@@ -136,8 +137,8 @@
                     {
                         <li class="is-complete" data-activity-id="@activity.Id" @key="activity.Id">
                             <span class="timeline-node"><span class="material-symbols-outlined">check</span></span>
-                            <button type="button" class="timeline-entry" @onclick="() => OpenResultPanel(activity)" aria-label="Xem chi tiết cập nhật @ActivityLabel(activity.ActivityType)">
-                                <header><strong>@ActivityLabel(activity.ActivityType)</strong><time>@activity.CreatedAt.ToLocalTime().ToString("HH:mm")</time></header>
+                            <button type="button" class="timeline-entry" @onclick="() => OpenResultPanel(activity)" aria-label="Xem chi tiết cập nhật @ServiceRequestActivityPresentation.Label(activity)">
+                                <header><strong>@ServiceRequestActivityPresentation.Label(activity)</strong><time>@activity.CreatedAt.ToLocalTime().ToString("HH:mm")</time></header>
                                 <p>@(activity.WorkResult ?? activity.Detail ?? StatusTransition(activity.FromStatus, activity.ToStatus))</p>
                                 <footer><small>@activity.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</small><span>Xem chi tiết <span class="material-symbols-outlined">chevron_right</span></span></footer>
                             </button>
@@ -173,18 +174,20 @@
 
 @if (selectedActivity is not null)
 {
-    <PropFlowConfirmationDialog Title="Kiểm tra kết quả xử lý" Tone="DialogTone.Decision" Wide
-        Message="@($"{ActivityLabel(selectedActivity.ActivityType)} · {selectedActivity.CreatedAt.ToLocalTime():HH:mm · dd/MM/yyyy}")"
+    <PropFlowConfirmationDialog Title="@(ServiceRequestActivityPresentation.IsWorkResult(selectedActivity) ? "Kiểm tra kết quả xử lý" : "Chi tiết cập nhật")" Tone="DialogTone.Decision" Wide
+        Message="@($"{ServiceRequestActivityPresentation.Label(selectedActivity)} · {selectedActivity.CreatedAt.ToLocalTime():HH:mm · dd/MM/yyyy}")"
         Busy="@savingResolution" CancelText="Đóng" CloseOnBackdrop="true" OnCancel="CancelReviewFeedbackCloseResultPanel">
         <ChildContent>
             <div class="result-review-body">
                 <section class="result-summary">
-                    <span><span class="material-symbols-outlined">description</span>Kết quả Staff gửi</span>
+                    <span><span class="material-symbols-outlined">description</span>@ServiceRequestActivityPresentation.ContentHeading(selectedActivity)</span>
                     <p>@ResultText(selectedActivity)</p>
                 </section>
 
+                @if (ServiceRequestActivityPresentation.IsWorkResult(selectedActivity) || SelectedEvidence.Count > 0)
+                {
                 <section class="result-evidence" aria-labelledby="result-evidence-title">
-                    <header><div><span class="material-symbols-outlined">photo_library</span><strong id="result-evidence-title">Ảnh minh chứng sau xử lý</strong></div><small>@SelectedEvidence.Count ảnh</small></header>
+                    <header><div><span class="material-symbols-outlined">photo_library</span><strong id="result-evidence-title">@(ServiceRequestActivityPresentation.IsWorkResult(selectedActivity) ? "Ảnh minh chứng sau xử lý" : "Ảnh đính kèm cập nhật")</strong></div><small>@SelectedEvidence.Count ảnh</small></header>
                     @if (SelectedEvidence.Count == 0)
                     {
                         <div class="result-evidence-empty"><span class="material-symbols-outlined">imagesmode</span><strong>Chưa có ảnh kết quả</strong><p>Staff cần hoàn thành bước tải ảnh bằng chứng trước khi Manager nghiệm thu.</p></div>
@@ -199,9 +202,13 @@
                         </div>
                     }
                 </section>
+                }
 
+                @if (ServiceRequestActivityPresentation.IsWorkResult(selectedActivity))
+                {
                 <label class="note-field result-note"><span>Ghi chú nghiệm thu</span><textarea rows="3" maxlength="2000" @bind="reviewDecisionNote" placeholder="Nhập nhận xét cho Staff hoặc ghi chú nghiệm thu…"></textarea></label>
                 <p class="note-field result-note">Phí phát sinh cư dân đã chấp thuận: <strong>@Money(detail?.ProposedAdditionalCost ?? 0)</strong>. Sau nghiệm thu, hệ thống phát hành hóa đơn theo chi phí được duyệt.</p>
+                }
                 @if (!string.IsNullOrWhiteSpace(resultActionNotice))
                 {
                     <p class="result-action-notice" role="status"><span class="material-symbols-outlined">info</span>@resultActionNotice</p>
@@ -210,9 +217,12 @@
 
         </ChildContent>
         <Actions>
+            @if (ServiceRequestActivityPresentation.IsWorkResult(selectedActivity))
+            {
             <button type="button" class="rework-action" disabled="@(savingResolution || !CanReviewStaffResult)" @onclick="RequestReworkAsync"><span class="material-symbols-outlined">replay</span>@(savingResolution ? "Đang lưu…" : "Yêu cầu xử lý lại")</button>
             <button type="button" class="pf-dialog__primary" disabled="@(savingResolution || !CanReviewStaffResult)" @onclick="ApproveResultAsync"><span class="material-symbols-outlined">task_alt</span>@(savingResolution ? "Đang lưu…" : "Xác nhận đã hoàn thành")</button>
             <button type="button" class="pf-dialog__danger" disabled="@(savingResolution || detail?.Status != "RESOLVED")" @onclick="OpenClosePanel"><span class="material-symbols-outlined">lock</span>Đóng yêu cầu</button>
+            }
         </Actions>
     </PropFlowConfirmationDialog>
 }
@@ -598,7 +608,6 @@
         return elapsed.TotalDays >= 1 ? $"{(int)elapsed.TotalDays} ngày {elapsed.Hours} giờ" : $"{Math.Max(0, elapsed.Hours)} giờ {Math.Max(0, elapsed.Minutes)} phút";
     }
     private PropFlow.Modules.ServiceRequests.Contracts.ManagerServiceRequestActivityItem? LatestActivity() => detail?.Activities.LastOrDefault(x => !string.IsNullOrWhiteSpace(x.Detail));
-    private static string ActivityLabel(string type) => type switch { "CREATED" => "Cư dân gửi yêu cầu", "MANAGER_REVIEWED" => "Ban Quản lý tiếp nhận", "PROPERTY_CONTEXT_ASSOCIATED" => "Đã gắn bối cảnh tài sản", "ASSIGNED" => "Đã phân công", "REASSIGNED" => "Đã điều phối lại", "PROGRESS_UPDATED" => "Cập nhật tiến độ", "WORK_RESULT_ADDED" => "Ghi nhận kết quả", "REWORK_REQUESTED" => "Manager yêu cầu xử lý lại", "RESOLVED" => "Đã xử lý", "CLOSED" => "Đã đóng", "ADDITIONAL_COST_PROPOSED" => "Staff gửi báo giá", "ADDITIONAL_COST_MANAGER_APPROVED" => "Manager duyệt và gửi cư dân", "ADDITIONAL_COST_ACCEPTED" => "Cư dân đồng ý phí", "ADDITIONAL_COST_REJECTED" => "Cư dân từ chối, hủy yêu cầu", _ => "Cập nhật trạng thái" };
     private static string FormatBytes(long bytes) => bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.##} MB" : $"{bytes / 1024d:0.##} KB";
     private static string StatusTransition(string? from, string? to) => to is null ? "Yêu cầu đã được cập nhật." : $"{StatusLabel(from)} → {StatusLabel(to)}";
     private static string Initials(string? name) => string.IsNullOrWhiteSpace(name) ? "?" : string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeLast(2).Select(x => char.ToUpperInvariant(x[0])));

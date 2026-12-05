@@ -21,11 +21,14 @@ public sealed class ResidentCompletionStore(ServiceRequestsDbContext db, IServic
         if (request.ResolvedAt != input.ExpectedResolvedAt) return ResidentCompletionOutcome.Conflict;
         if (input.Accepted && request.Status == ServiceRequestStatus.CLOSED && request.ClosedBy == userId) return ResidentCompletionOutcome.Success;
         if (request.Status != ServiceRequestStatus.RESOLVED) return ResidentCompletionOutcome.Conflict;
-        var settlement = await billing.FindForResidentAsync(requestId, residentId, ct);
-        if (settlement is { OutstandingAmount: > 0 } ||
-            request.BaseServiceCost + request.ApprovedAdditionalCost > 0 &&
-            (settlement is null || request.ServiceInvoiceId != settlement.InvoiceId || settlement.Status != "PAID"))
-            return ResidentCompletionOutcome.PaymentRequired;
+        if (input.Accepted)
+        {
+            var settlement = await billing.FindForResidentAsync(requestId, residentId, ct);
+            if (settlement is { OutstandingAmount: > 0 } ||
+                request.BaseServiceCost + request.ApprovedAdditionalCost > 0 &&
+                (settlement is null || request.ServiceInvoiceId != settlement.InvoiceId || settlement.Status != "PAID"))
+                return ResidentCompletionOutcome.PaymentRequired;
+        }
         if (input.Accepted) request.Close(userId, now);
         else request.RequestResidentRework(input.Reason!, now);
         db.ServiceRequestActivities.Add(new(requestId, input.Accepted ? ServiceActivityType.CLOSED : ServiceActivityType.REWORK_REQUESTED, now,
