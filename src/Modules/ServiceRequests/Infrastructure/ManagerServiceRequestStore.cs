@@ -15,8 +15,8 @@ public sealed class ManagerServiceRequestStore(ServiceRequestsDbContext db, Time
 {
     public async Task<(ManagerRequestFilterOption[] Categories,Guid[] StaffIds)> FilterOptionsAsync(CancellationToken ct) =>
         (await db.ServiceRequestCategories.AsNoTracking().OrderBy(x=>x.Name).Select(x=>new ManagerRequestFilterOption(x.Id,x.Name)).Take(1001).ToArrayAsync(ct),
-         await db.ServiceRequests.AsNoTracking().Where(x=>x.Assignments.Any(a=>a.Status==AssignmentStatus.ASSIGNED || a.Status==AssignmentStatus.IN_PROGRESS))
-            .Select(x=>x.Assignments.Where(a=>a.Status==AssignmentStatus.ASSIGNED || a.Status==AssignmentStatus.IN_PROGRESS).OrderByDescending(a=>a.AssignedAt).Select(a=>a.StaffUserId).First()).Distinct().OrderBy(id=>id).Take(1001).ToArrayAsync(ct));
+         await db.ServiceRequests.AsNoTracking().Where(x=>x.Assignments.Any(a=>a.Status==AssignmentStatus.ASSIGNED || a.Status==AssignmentStatus.IN_PROGRESS || ((x.Status==ServiceRequestStatus.RESOLVED || x.Status==ServiceRequestStatus.CLOSED) && a.Status==AssignmentStatus.COMPLETED)))
+            .Select(x=>x.Assignments.Where(a=>a.Status==AssignmentStatus.ASSIGNED || a.Status==AssignmentStatus.IN_PROGRESS || ((x.Status==ServiceRequestStatus.RESOLVED || x.Status==ServiceRequestStatus.CLOSED) && a.Status==AssignmentStatus.COMPLETED)).OrderByDescending(a=>a.AssignedAt).Select(a=>a.StaffUserId).First()).Distinct().OrderBy(id=>id).Take(1001).ToArrayAsync(ct));
     private readonly TimeProvider timeProvider = clock ?? TimeProvider.System;
 
     public Task<ManagerServiceRequestOutcome> AssignAsync(
@@ -44,14 +44,14 @@ public sealed class ManagerServiceRequestStore(ServiceRequestsDbContext db, Time
         if(statusSet.Length>0)requests=requests.Where(x=>statusSet.Contains(x.Status));
         if(priorities.Length>0)requests=requests.Where(x=>x.FinalPriorityCode!=null && priorities.Contains(x.FinalPriorityCode));
         if(query.CategoryIds is {Length:>0} categories)requests=requests.Where(x=>x.CategoryId.HasValue && categories.Contains(x.CategoryId.Value));
-        if(query.AssignedStaffUserIds is {Length:>0} staffIds)requests=requests.Where(x=>staffIds.Contains(x.Assignments.Where(a=>a.Status==AssignmentStatus.ASSIGNED || a.Status==AssignmentStatus.IN_PROGRESS).OrderByDescending(a=>a.AssignedAt).Select(a=>a.StaffUserId).FirstOrDefault()));
+        if(query.AssignedStaffUserIds is {Length:>0} staffIds)requests=requests.Where(x=>staffIds.Contains(x.Assignments.Where(a=>a.Status==AssignmentStatus.ASSIGNED || a.Status==AssignmentStatus.IN_PROGRESS || ((x.Status==ServiceRequestStatus.RESOLVED || x.Status==ServiceRequestStatus.CLOSED) && a.Status==AssignmentStatus.COMPLETED)).OrderByDescending(a=>a.AssignedAt).Select(a=>a.StaffUserId).FirstOrDefault()));
         if(query.From is {} from)requests=requests.Where(x=>x.SubmittedAt>=from);
         if(query.To is {} to)requests=requests.Where(x=>x.SubmittedAt<=to);
         if(query.View=="ACTIVE")requests=requests.Where(x=>x.Status==ServiceRequestStatus.UNDER_REVIEW || x.Status==ServiceRequestStatus.ASSIGNED || x.Status==ServiceRequestStatus.IN_PROGRESS);
         else if(query.View=="RESOLVED")requests=requests.Where(x=>x.Status==ServiceRequestStatus.RESOLVED || x.Status==ServiceRequestStatus.CLOSED);
         else if(query.View=="SUBMITTED")requests=requests.Where(x=>x.Status==ServiceRequestStatus.SUBMITTED);
         if (query.UnassignedOnly)
-            requests = requests.Where(x => !x.Assignments.Any(a => a.Status == AssignmentStatus.ASSIGNED || a.Status == AssignmentStatus.IN_PROGRESS));
+            requests = requests.Where(x => !x.Assignments.Any(a => a.Status == AssignmentStatus.ASSIGNED || a.Status == AssignmentStatus.IN_PROGRESS || ((x.Status == ServiceRequestStatus.RESOLVED || x.Status == ServiceRequestStatus.CLOSED) && a.Status == AssignmentStatus.COMPLETED)));
         if (query.SubmittedWithinDays is { } days)
         {
             var submittedFrom = timeProvider.GetUtcNow().AddDays(-days);
@@ -71,7 +71,7 @@ public sealed class ManagerServiceRequestStore(ServiceRequestsDbContext db, Time
                 x.ResidentId, x.ResidentApartmentId, x.ApartmentUnitId, x.FacilityId, x.EquipmentId,
                 x.Status.ToString(), x.FinalPriorityCode, x.ServiceAreaCode, x.PreferredDate,
                 x.PreferredTimeCode, x.SubmittedAt, x.UpdatedAt,
-                x.Assignments.Where(a => a.Status == AssignmentStatus.ASSIGNED || a.Status == AssignmentStatus.IN_PROGRESS)
+                x.Assignments.Where(a => a.Status == AssignmentStatus.ASSIGNED || a.Status == AssignmentStatus.IN_PROGRESS || ((x.Status == ServiceRequestStatus.RESOLVED || x.Status == ServiceRequestStatus.CLOSED) && a.Status == AssignmentStatus.COMPLETED))
                     .OrderByDescending(a => a.AssignedAt).Select(a => (Guid?)a.StaffUserId).FirstOrDefault(),
                 x.SubmittedByUserId, x.BaseServiceCost, x.ProposedAdditionalCost, x.AdditionalCostNote,
                 x.ApprovedAdditionalCost, x.ServiceInvoiceId, x.AdditionalCostProposalId.HasValue ? new AdditionalCostConsentView(x.AdditionalCostProposalId.Value, x.ProposedAdditionalCost, x.AdditionalCostNote, x.AdditionalCostConsentStatus, x.AdditionalCostProposedAt, x.AdditionalCostRespondedAt) : null, x.ReworkCount))
@@ -98,7 +98,7 @@ public sealed class ManagerServiceRequestStore(ServiceRequestsDbContext db, Time
             x.ResidentId, x.ResidentApartmentId, x.ApartmentUnitId, x.FacilityId, x.EquipmentId,
             x.Status.ToString(), x.FinalPriorityCode, x.ServiceAreaCode, x.PreferredDate,
             x.PreferredTimeCode, x.SubmittedAt, x.UpdatedAt,
-            x.Assignments.Where(a => a.Status == AssignmentStatus.ASSIGNED || a.Status == AssignmentStatus.IN_PROGRESS)
+            x.Assignments.Where(a => a.Status == AssignmentStatus.ASSIGNED || a.Status == AssignmentStatus.IN_PROGRESS || ((x.Status == ServiceRequestStatus.RESOLVED || x.Status == ServiceRequestStatus.CLOSED) && a.Status == AssignmentStatus.COMPLETED))
                 .OrderByDescending(a => a.AssignedAt).Select(a => (Guid?)a.StaffUserId).FirstOrDefault(),
             x.SubmittedByUserId, x.BaseServiceCost, x.ProposedAdditionalCost, x.AdditionalCostNote,
             x.ApprovedAdditionalCost, x.ServiceInvoiceId, x.AdditionalCostProposalId.HasValue ? new AdditionalCostConsentView(x.AdditionalCostProposalId.Value, x.ProposedAdditionalCost, x.AdditionalCostNote, x.AdditionalCostConsentStatus, x.AdditionalCostProposedAt, x.AdditionalCostRespondedAt) : null, x.ReworkCount))
@@ -114,7 +114,8 @@ public sealed class ManagerServiceRequestStore(ServiceRequestsDbContext db, Time
                 x.ActivityType == ServiceActivityType.PROPERTY_CONTEXT_ASSOCIATED && x.Detail != null && x.Detail.StartsWith("ApartmentUnitId=")
                     ? "Đã cập nhật vị trí và tài sản liên quan." : x.Detail,
                 x.WorkResult, x.PerformedBy, x.CreatedAt,
-                x.Assignment != null && x.Assignment.Status == AssignmentStatus.IN_PROGRESS))
+                x.Assignment != null && x.Assignment.Status == AssignmentStatus.IN_PROGRESS,
+                x.Assignment == null ? null : (Guid?)x.Assignment.StaffUserId, null, null))
             .ToArrayAsync(ct);
 
     public async Task<IReadOnlyList<ManagerServiceRequestEvidenceMetadata>> GetEvidenceAsync(Guid id, CancellationToken ct) =>

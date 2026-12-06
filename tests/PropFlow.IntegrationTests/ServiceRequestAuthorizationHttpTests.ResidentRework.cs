@@ -50,6 +50,10 @@ public sealed partial class ServiceRequestAuthorizationHttpTests
         using (var duplicate = await Send(residentA.Client, "resident", id, "completion", new ResidentCompletionDecision(resolved.ResolvedAt!.Value, false, "Ống vẫn còn rỉ nước")))
             Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         Assert.Equal(ServiceRequestStatus.SUBMITTED, (await Read(id)).Status);
+        var reopened = await manager.Client.GetFromJsonAsync<ManagerServiceRequestDetailResponse>($"/api/v1/manager/service-requests/{id}");
+        Assert.Null(reopened!.AssignedStaffUserId);
+        var unassigned = await manager.Client.GetFromJsonAsync<ManagerServiceRequestListResponse>("/api/v1/manager/service-requests?unassignedOnly=true");
+        Assert.Contains(unassigned!.Items, x => x.Id == id && x.AssignedStaffUserId is null);
         async Task VerifyPreviousInvoice()
         {
             if (!charged) return;

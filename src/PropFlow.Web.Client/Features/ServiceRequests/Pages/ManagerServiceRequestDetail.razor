@@ -139,7 +139,7 @@
                             <span class="timeline-node"><span class="material-symbols-outlined">check</span></span>
                             <button type="button" class="timeline-entry" @onclick="() => OpenResultPanel(activity)" aria-label="Xem chi tiết cập nhật @ServiceRequestActivityPresentation.Label(activity)">
                                 <header><strong>@ServiceRequestActivityPresentation.Label(activity)</strong><time>@activity.CreatedAt.ToLocalTime().ToString("HH:mm")</time></header>
-                                <p>@(activity.WorkResult ?? activity.Detail ?? StatusTransition(activity.FromStatus, activity.ToStatus))</p>
+                                <p>@ResultText(activity)</p>
                                 <footer><small>@activity.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</small><span>Xem chi tiết <span class="material-symbols-outlined">chevron_right</span></span></footer>
                             </button>
                         </li>
@@ -594,12 +594,19 @@
     private void ToggleNotePanel() => showNotePanel = !showNotePanel;
     private void ShowUiNotice() => Toasts.Info(noticeMessage);
     private void ConfirmUiNote() { showNotePanel = false; Toasts.Info(noticeMessage); }
-    private PropFlow.Modules.ServiceRequests.Contracts.ManagerServiceRequestStaffOption? AssignedStaff() =>
-        detail?.AssignedStaffUserId is { } id ? staffOptions.FirstOrDefault(x => x.UserId == id) : null;
+    private PropFlow.Modules.ServiceRequests.Contracts.ManagerServiceRequestStaffOption? AssignedStaff()
+    {
+        if (detail?.AssignedStaffUserId is not { } id) return null;
+        if (staffOptions.FirstOrDefault(x => x.UserId == id) is { } current) return current;
+        var historical = detail.Activities.LastOrDefault(x => x.AssignedStaffUserId == id && x.AssignedStaffDisplayName is not null);
+        return historical is null ? null : new(id, historical.AssignedStaffUsername ?? "Không còn khả dụng", historical.AssignedStaffDisplayName!);
+    }
     private string AssignedStaffName() => detail?.AssignedStaffUserId is null ? "Chưa phân công" : AssignedStaff()?.DisplayName ?? "Đã phân công nhân sự";
     private static string Money(decimal value) => $"{value:N0} ₫";
     private static string ResultText(PropFlow.Modules.ServiceRequests.Contracts.ManagerServiceRequestActivityItem activity) =>
-        activity.WorkResult ?? activity.Detail ?? StatusTransition(activity.FromStatus, activity.ToStatus);
+        activity.ActivityType is "ASSIGNED" or "REASSIGNED" && activity.AssignedStaffUserId is not null
+            ? $"Phân công cho {activity.AssignedStaffDisplayName ?? "nhân viên"} ({activity.AssignedStaffUsername ?? activity.AssignedStaffUserId.ToString()}). {activity.Detail ?? StatusTransition(activity.FromStatus, activity.ToStatus)}"
+            : activity.WorkResult ?? activity.Detail ?? StatusTransition(activity.FromStatus, activity.ToStatus);
     private string LocationLabel() => detail?.ApartmentUnitNumber is null ? "Chưa gắn căn hộ" : $"{detail.ApartmentUnitNumber} · Tầng {detail.FloorNumber}";
     private string ElapsedLabel()
     {
