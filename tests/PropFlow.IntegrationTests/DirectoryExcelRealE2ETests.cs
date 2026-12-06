@@ -241,6 +241,36 @@ public sealed class DirectoryExcelRealE2ETests
                         Assert.True(entry.Value == protectedAfter[entry.Key], $"Protected fixture table changed: {entry.Key}");
                     checkpoints.Add(new {action,phase=command.GetProperty("phase").GetString(),rows=rows.Length,audits=audits.Length,accountOrRelationshipSideEffects=0,protectedTablesPreserved=protectedAfter.Count,verifiedParkingSaleNotifications=expectedNoticeIds.Length,verified=true});
                 }
+                else if(action=="chat-unread-verified")
+                {
+                    var ids=command.GetProperty("conversationIds").EnumerateArray().Select(x=>x.GetGuid()).ToArray();
+                    await using var chat=Context<CommunicationDbContext>(target.ConnectionString,"communication");
+                    var sessions=await chat.SupportConversations.AsNoTracking().Where(x=>ids.Contains(x.Id)).ToArrayAsync();
+                    Assert.Equal(2,sessions.Length);
+                    Assert.All(sessions,row=>{Assert.Equal(users["MANAGER"],row.ManagerUserId);Assert.Equal(users["RESIDENT"],row.ResidentUserId);});
+                    var incoming=await chat.SupportMessages.AsNoTracking().Where(x=>ids.Contains(x.ConversationId)&&x.Kind=="RESIDENT").ToArrayAsync();
+                    Assert.Equal(3,incoming.Length);Assert.All(incoming,row=>Assert.NotNull(row.SeenAt));
+                    var after=await ProtectedFacts(target.ConnectionString,timeout.Token);
+                    // Resident login/notification polling can materialize notices for seeded published announcements.
+                    // Chat tables and seen receipts intentionally change; unrelated business data must stay intact.
+                    foreach(var entry in protectedBaseline.Where(x=>x.Key!="communication.notifications"))
+                        Assert.True(entry.Value==after[entry.Key],$"Unrelated table changed: {entry.Key}");
+                    var added=await chat.Notifications.AsNoTracking().Where(x=>!baselineNotificationIds.Contains(x.Id)).ToArrayAsync();
+                    Assert.All(added,row=>Assert.Contains(row.RecipientUserId,users.Values));
+                    checkpoints.Add(new{action,verified=true,realSeenReceipts=incoming.Length,unrelatedDataUnchanged=true});
+                }
+                else if(action=="directory-verified")
+                {
+                    var apartmentId=command.GetProperty("apartmentId").GetGuid();
+                    var residentId=command.GetProperty("residentId").GetGuid();
+                    await using var apartments=Context<ApartmentsDbContext>(target.ConnectionString,"apartments");
+                    var history=await apartments.ApartmentOwnerships.Where(x=>x.ApartmentUnitId==apartmentId).ToArrayAsync();
+                    Assert.Equal(2,history.Length);Assert.All(history,row=>{Assert.Equal(residentId,row.OwnerResidentId);Assert.NotNull(row.EndDate);});
+                    var after=await ProtectedFacts(target.ConnectionString,timeout.Token);
+                    foreach(var entry in protectedBaseline.Where(x=>x.Key!="apartments.apartment_ownerships"))
+                        Assert.True(entry.Value==after[entry.Key],$"Unrelated table changed: {entry.Key}");
+                    checkpoints.Add(new{action,verified=true,historyPreserved=true,unrelatedDataUnchanged=true});
+                }
                 else if(action=="api-offline")
                 {
                     await Stop(api);checkpoints.Add(new{action,ownedFixtureOnly=true,verified=true});
@@ -367,6 +397,19 @@ public sealed class DirectoryExcelRealE2ETests
         ended.EndResidency(today.AddDays(-30),null,now);residents.ResidentApartments.Add(ended);await residents.SaveChangesAsync();
         var activeHead = new PropFlow.Modules.Residents.Domain.ResidentApartments.ResidentApartment(existingPerson.Id,existingUnit.Id,PropFlow.Modules.Residents.Domain.ResidentApartments.HouseholdRole.HOUSEHOLD_HEAD,PropFlow.Modules.Residents.Domain.ResidentApartments.ResidencyType.OWNER_OCCUPIED,today.AddDays(-10),now);
         residents.ResidentApartments.Add(activeHead);await residents.SaveChangesAsync();
+        if(qaFeatures.Contains("chat-badge"))
+        {
+            // Separate household: signing into the portal must not lazily bind existing invoice snapshots.
+            var chatUnit=new PropFlow.Modules.Apartments.Domain.ApartmentUnits.ApartmentUnit("CHAT-E2E",1,now,excelType.Id);
+            apartments.ApartmentUnits.Add(chatUnit);await apartments.SaveChangesAsync();
+            var chatResident=new PropFlow.Modules.Residents.Domain.Residents.Resident("CHAT-LINKED","Cư dân chat fixture",now,userId:users["RESIDENT"]);
+            residents.Residents.Add(chatResident);await residents.SaveChangesAsync();
+            residents.ResidentApartments.Add(new(chatResident.Id,chatUnit.Id,
+                PropFlow.Modules.Residents.Domain.ResidentApartments.HouseholdRole.HOUSEHOLD_HEAD,
+                PropFlow.Modules.Residents.Domain.ResidentApartments.ResidencyType.TENANT,today.AddDays(-10),now));
+            await residents.SaveChangesAsync();
+        }
+
         if (qaFeatures.Contains("parking"))
         {
             // A separate household member can buy parking without onboarding the

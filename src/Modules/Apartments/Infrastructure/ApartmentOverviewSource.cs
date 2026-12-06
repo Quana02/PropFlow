@@ -18,6 +18,7 @@ public sealed class ApartmentOverviewSource(ApartmentsDbContext db) : IApartment
     public async Task<IReadOnlyList<ActiveApartmentOption>> GetActiveApartmentsAsync(CancellationToken ct)
     {
         return await db.ApartmentUnits.AsNoTracking().Where(unit => unit.Status == MasterDataStatus.ACTIVE)
-            .OrderBy(unit => unit.UnitNumber).Select(unit => new ActiveApartmentOption(unit.Id, unit.UnitNumber, unit.FloorNumber)).ToArrayAsync(ct);
+            .OrderBy(unit => unit.UnitNumber).Select(unit => new ActiveApartmentOption(unit.Id, unit.UnitNumber, unit.FloorNumber,
+                db.ApartmentOwnerships.Any(owner => owner.ApartmentUnitId == unit.Id && owner.EndDate == null))).ToArrayAsync(ct);
     }
 }

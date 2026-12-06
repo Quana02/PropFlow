@@ -105,6 +105,7 @@ public sealed partial class ApartmentsController(ApartmentsDbContext db, IReside
     {
         var current = await db.ApartmentOwnerships.Where(x => x.ApartmentUnitId == apartmentId && x.EndDate == null)
             .Select(x => x.OwnerResidentId).ToArrayAsync(ct);
+        if (current.Length > 0) return [];
         return (await residents.SearchResidentsAsync(search, 25, ct)).Where(x => !current.Contains(x.ResidentId)).ToList();
     }
 
@@ -116,7 +117,7 @@ public sealed partial class ApartmentsController(ApartmentsDbContext db, IReside
             return BadRequest(Problem("owner_resident_invalid", "Không tìm thấy hồ sơ cư dân được chọn."));
 
         var currentlyOwnedIds = db.ApartmentOwnerships.AsNoTracking()
-            .Where(x => x.OwnerResidentId == ownerResidentId && x.EndDate == null)
+            .Where(x => x.EndDate == null)
             .Select(x => x.ApartmentUnitId);
         var query = db.ApartmentUnits.AsNoTracking().Include(x => x.ApartmentUnitType)
             .Where(x => x.Status == MasterDataStatus.ACTIVE && !currentlyOwnedIds.Contains(x.Id));

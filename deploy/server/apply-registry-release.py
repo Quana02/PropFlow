@@ -19,6 +19,25 @@ def image(service):return json.loads(run(['docker','inspect','propflow-hosted-'+
 def quote(value):return '"'+value.replace('"','""')+'"'
 def sql(value):return run(['docker','exec','-i','propflow-hosted-db-1','psql','-XAt','-v','ON_ERROR_STOP=1','-U','propflow_owner','-d','propflow'],value)
 
+def row_facts(select_sql, command):
+    # Sort fixed-size row hashes in PostgreSQL, stream them into a multiset hash.
+    # Never aggregate a whole table (including PDF/binary audit payloads) as JSON.
+    query="COPY (SELECT encode(sha256(convert_to(v::text,'UTF8')),'hex') FROM ("+select_sql+") s ORDER BY 1) TO STDOUT;"
+    process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+    count=0;checksum=hashlib.sha256()
+    try:
+        process.stdin.write(query.encode('utf-8'));process.stdin.close()
+        while True:
+            row=process.stdout.readline(66)
+            if not row:break
+            assert re.fullmatch(b'[0-9a-f]{64}\r?\n',row),'Invalid row checksum stream; raw output withheld'
+            checksum.update(row[:64]+b'\n');count+=1
+        assert process.wait()==0,'Row checksum query failed; raw output withheld'
+        return str(count)+':'+checksum.hexdigest()
+    finally:
+        if process.poll() is None:process.kill();process.wait()
+        process.stdout.close()
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--commit',required=True);parser.add_argument('--api',required=True);parser.add_argument('--web',required=True);args=parser.parse_args()
     assert os.geteuid()==0,'Run with sudo';os.umask(0o077)
@@ -48,8 +67,8 @@ def main():
     migration=bundle/'upgrade.sql';assert digest(migration)==(bundle/'upgrade.sql.sha256').read_text().split()[0]
     metadata=json.loads((bundle/'migrations.json').read_text());assert len(metadata)==6 and {m['schema'] for m in metadata}=={'auth','property_assets','billing','communication','remote_online_sign','ai_chatbot'}
     baselines={m['schema']:sql('SELECT max("MigrationId") FROM '+quote(m['schema'])+'."__EFMigrationsHistory";') for m in metadata}
-    for m in metadata:assert baselines[m['schema']] in (m['prior'],m['current']),'Unexpected migration baseline'
-    communication_pending=any(m['schema']=='communication' and baselines[m['schema']]!=m['current'] for m in metadata)
+    for m in metadata:assert baselines[m['schema']] in m.get('supportedBaselines',[m['prior'],m['current']]),'Unexpected migration baseline'
+    communication_pending=baselines['communication']<'20261201095603_AddEmergencyCallAnswer'
     assert sql('SELECT count(*) FROM communication.emergency_calls WHERE "Status"<>\'ENDED\';')=='0','Wait until active emergency calls finish before deployment'
     exclusions={'auth.privileged_action_challenges':['target_email','profile_email'],'property_assets.parking_areas':['archived_at'],'property_assets.parking_spaces':['is_for_sale'],'billing.invoices':['source_parking_purchase_id'],'remote_online_sign.contracts':['ParkingBuyerUserId'],'ai_chatbot.knowledge_revisions':['EditorState']}
     for table,fields in list(exclusions.items()):
@@ -64,7 +83,9 @@ def main():
                 value='CASE WHEN t."Status"=\'CONNECTING\' AND t."ConnectedAt" IS NULL THEN to_jsonb(t)||jsonb_build_object(\'Status\',\'RINGING\',\'Revision\',t."Revision"+1,\'ResidentMediaConnected\',false,\'ManagerMediaConnected\',false) ELSE to_jsonb(t) END'
             for m in metadata:
                 if schema==m['schema'] and name=='__EFMigrationsHistory':where=' WHERE t."MigrationId"<=\''+m['prior']+"'"
-            result[table]=sql("SELECT count(*)::text||':'||md5(coalesce(jsonb_agg(v ORDER BY v::text)::text,'[]')) FROM (SELECT "+value+' v FROM '+quote(schema)+'.'+quote(name)+' t'+where+') s;')
+            command=['docker','exec','-i','-e','PGOPTIONS=-c default_transaction_read_only=on -c work_mem=4MB -c statement_timeout=120000 -c lock_timeout=5000',
+                'propflow-hosted-db-1','psql','-XAtq','-v','ON_ERROR_STOP=1','-U','propflow_owner','-d','propflow']
+            result[table]=row_facts('SELECT '+value+' v FROM '+quote(schema)+'.'+quote(name)+' t'+where,command)
         return result
     def healthy():
         for _ in range(90):

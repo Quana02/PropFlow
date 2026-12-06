@@ -104,6 +104,12 @@ public sealed class ManagerServiceRequestReviewHandler(
         var equipment = item.EquipmentId is { } equipmentId ? await assets.GetEquipmentAsync(equipmentId, ct) : null;
         var insight = await insights.GetAsync(id, ct);
         var activities = await store.GetActivitiesAsync(id, ct);
+        var historicalStaff = (await staffDirectory.GetHistoricalStaffAsync(activities
+            .Where(x => x.AssignedStaffUserId.HasValue)
+            .Select(x => x.AssignedStaffUserId!.Value).Distinct().ToArray(), ct)).ToDictionary(x => x.UserId);
+        activities = activities.Select(activity => activity.AssignedStaffUserId is { } staffId && historicalStaff.TryGetValue(staffId, out var person)
+            ? activity with { AssignedStaffDisplayName = person.DisplayName, AssignedStaffUsername = person.Username }
+            : activity).ToArray();
         var evidence = (await store.GetEvidenceAsync(id, ct)).Select(x => new ManagerServiceRequestEvidenceItem(
             x.Id, x.ActivityId, x.FileName, x.ContentType, x.SizeBytes, x.UploadedAt,
             $"/api/v1/manager/service-requests/{id}/evidence/{x.Id}")).ToArray();

@@ -96,6 +96,7 @@ public sealed class ResidentEmailEditorUiTests
         session.Accept(new("test-token", DateTimeOffset.UtcNow.AddMinutes(10), new(Guid.NewGuid(), "manager", "Quản lý", "manager@example.invalid", null, "ACTIVE", true, "MANAGER", [])));
         var capture = new Capture();
         await using var services = new ServiceCollection().AddLogging().AddSingleton(api).AddSingleton(session)
+            .AddSingleton<PropFlow.Web.Client.Shared.Services.IDirectoryRealtimeClient, TestDirectoryRealtime>()
             .AddSingleton(new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance))
             .AddSingleton<AuthenticationService>().AddSingleton<ToastService>()
             .AddSingleton<IResidentApiClient, ResidentApiClient>()

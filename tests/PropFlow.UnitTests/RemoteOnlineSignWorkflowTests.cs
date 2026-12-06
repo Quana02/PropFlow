@@ -17,6 +17,26 @@ namespace PropFlow.UnitTests;
 // covered by the dedicated integration tests.
 public sealed class RemoteOnlineSignWorkflowTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_party_setup_and_unconfirmed_otp_remain_draft_for_both_creation_sources(bool parking)
+    {
+        await using var fixture = new Fixture();
+        var contract = await fixture.AddModeAContractAsync();
+        if (parking)
+        {
+            contract.ParkingBuyerUserId = fixture.Resident;
+            contract.ResidentId = fixture.Resident;
+            await fixture.Db.SaveChangesAsync();
+        }
+        Assert.Equal("DRAFT", (await fixture.Service.GetAsync(fixture.Owner, true, contract.Id, default)).Status);
+        await fixture.Service.BeginSigningAsync(fixture.Owner, true, contract.Id,
+            new BeginSignature(SignatureMethod.TYPE, null, "Investor", "Arial"), default);
+        Assert.Equal("DRAFT", (await fixture.Service.GetAsync(fixture.Owner, true, contract.Id, default)).Status);
+        Assert.Null((await fixture.Db.SigningSessions.SingleAsync()).FinalizedAt);
+    }
+
     [Fact]
     public async Task Signature_fields_cannot_change_while_an_otp_signing_session_is_active()
     {

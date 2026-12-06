@@ -16,12 +16,14 @@ using PropFlow.Web.Client.Services.Authentication;
 namespace PropFlow.UnitTests;
 
 [Trait("Feature", "Emergency call transport recovery")]
+[Collection(EmergencyCallTransportCollection.Name)]
 public sealed class EmergencyCallTransportTests
 {
     [Fact]
     public async Task Failed_transport_fallback_does_not_crash_activation_and_polling_recovers()
     {
         var rejectTransports = 1;
+        var rejectedRequests = 0;
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSignalR();
@@ -29,14 +31,17 @@ public sealed class EmergencyCallTransportTests
         app.Use(async (context, next) =>
         {
             if (context.Request.Path == "/hubs/emergency-calls" && Volatile.Read(ref rejectTransports) == 1)
+            {
+                Interlocked.Increment(ref rejectedRequests);
                 context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            }
             else await next(context);
         });
         app.MapHub<FixtureHub>("/hubs/emergency-calls");
         await app.StartAsync();
         using var handler = new ReadOnlyApi();
         using var http = new HttpClient(handler) { BaseAddress = new Uri(app.Urls.Single()) };
-        var session = new AuthSession(new ApiClient(http, NullLogger<ApiClient>.Instance));
+        await using var session = new AuthSession(new ApiClient(http, NullLogger<ApiClient>.Instance));
         session.Accept(new("fixture-token", DateTimeOffset.UtcNow.AddMinutes(5),
             new(Guid.NewGuid(), "fixture", "Cư dân fixture", null, null, "ACTIVE", true, "RESIDENT", [])));
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
@@ -45,12 +50,26 @@ public sealed class EmergencyCallTransportTests
             new EmergencyCallApi(new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance)),
             session, configuration, new FixtureNavigation(), new BrowserStub(), NullLogger<EmergencyCallClient>.Instance);
 
-        await client.ActivateAsync(default).WaitAsync(TimeSpan.FromSeconds(10));
+        // This fixture uses real sockets and the client's five-second connection deadline.
+        // Allow runner scheduling overhead without competing with CPU-heavy unit tests.
+        await client.ActivateAsync(default).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(Volatile.Read(ref rejectedRequests) > 0, "The fixture must reject a real transport before recovery.");
         Assert.False(client.Connected);
         Assert.Null(client.Current);
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void ObserveConnection()
+        {
+            if (client.Connected) connected.TrySetResult();
+        }
+        client.Changed += ObserveConnection;
         Interlocked.Exchange(ref rejectTransports, 0);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!client.Connected) await Task.Delay(50, deadline.Token);
+        try
+        {
+            // No second Activate/Start call: only the production polling loop can reconnect.
+            await connected.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally { client.Changed -= ObserveConnection; }
+        Assert.True(client.Connected);
         Assert.Equal(0, handler.WriteRequests);
         Assert.Null(client.Current);
     }
@@ -76,4 +95,11 @@ public sealed class EmergencyCallTransportTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { call = (object?)null }) });
         }
     }
+}
+
+// Real-time transport deadlines should not race unrelated CPU-heavy fixtures on CI.
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class EmergencyCallTransportCollection
+{
+    public const string Name = "Emergency call live transport";
 }
