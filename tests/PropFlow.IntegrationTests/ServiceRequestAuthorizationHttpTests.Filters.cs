@@ -8,6 +8,42 @@ namespace PropFlow.IntegrationTests;
 
 public sealed partial class ServiceRequestAuthorizationHttpTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Completed_request_keeps_the_responsible_staff_in_list_detail_and_filters(bool closed)
+    {
+        var id = await Start();
+        await Call(staffB, id, "complete", Work);
+        await Call(staffB, id, "evidence");
+        await Call(manager, id, "resolution/approve", Resolution);
+        if (closed) await Call(manager, id, "close", Closure);
+
+        var detail = await manager.Client.GetFromJsonAsync<JsonElement>($"/api/v1/manager/service-requests/{id}");
+        Assert.Equal(staffB.Id, detail.GetProperty("assignedStaffUserId").GetGuid());
+        var history = detail.GetProperty("activities").EnumerateArray().ToArray();
+        foreach (var (kind, person) in new[] { ("ASSIGNED", staffA.Id), ("REASSIGNED", staffB.Id) })
+        {
+            var entry = Assert.Single(history, x => x.GetProperty("activityType").GetString() == kind);
+            Assert.Equal(person, entry.GetProperty("assignedStaffUserId").GetGuid());
+            Assert.False(string.IsNullOrWhiteSpace(entry.GetProperty("assignedStaffDisplayName").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(entry.GetProperty("assignedStaffUsername").GetString()));
+        }
+
+        async Task<JsonElement> List(string query = "") =>
+            await manager.Client.GetFromJsonAsync<JsonElement>("/api/v1/manager/service-requests?" + query);
+        var all = await List();
+        Assert.Equal(staffB.Id, Assert.Single(all.GetProperty("items").EnumerateArray()).GetProperty("assignedStaffUserId").GetGuid());
+        var selected = await List($"assignedStaffUserIds={staffB.Id}");
+        Assert.Equal(1, selected.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, selected.GetProperty("summary").GetProperty("total").GetInt32());
+        Assert.Equal(0, (await List($"assignedStaffUserIds={staffA.Id}")).GetProperty("totalCount").GetInt32());
+        Assert.Equal(0, (await List("unassignedOnly=true")).GetProperty("totalCount").GetInt32());
+        var options = await manager.Client.GetFromJsonAsync<JsonElement>("/api/v1/manager/service-requests/filter-options");
+        Assert.Contains(options.GetProperty("staff").EnumerateArray(), x => x.GetProperty("id").GetGuid() == staffB.Id);
+        Assert.DoesNotContain(options.GetProperty("staff").EnumerateArray(), x => x.GetProperty("id").GetGuid() == staffA.Id);
+    }
+
     [Fact]
     public async Task Manager_request_multi_filters_share_list_count_summary_and_validate_values()
     {

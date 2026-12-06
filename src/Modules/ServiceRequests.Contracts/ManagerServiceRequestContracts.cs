@@ -62,7 +62,10 @@ public sealed record ManagerServiceRequestActivityItem(
     string? WorkResult,
     Guid? PerformedBy,
     DateTimeOffset CreatedAt,
-    bool IsFromCurrentAssignment = false);
+    bool IsFromCurrentAssignment = false,
+    Guid? AssignedStaffUserId = null,
+    string? AssignedStaffDisplayName = null,
+    string? AssignedStaffUsername = null);
 
 public sealed record ManagerServiceRequestAiInsight(
     string? ClassificationStatus,
