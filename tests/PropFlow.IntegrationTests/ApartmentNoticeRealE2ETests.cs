@@ -53,7 +53,10 @@ public sealed class ApartmentNoticeRealE2ETests
         var artifacts = Path.Combine(evidenceRoot, "run-"+DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssZ")+"-"+Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(artifacts);
         await File.WriteAllTextAsync(Path.Combine(evidenceRoot,"latest-run.json"),JsonSerializer.Serialize(new {artifacts}));
-        var publishedWeb = Path.Combine(repo, "artifacts", "apartment-notice-real-web");
+        var publishedWeb = Path.GetFullPath(Environment.GetEnvironmentVariable("PROPFLOW_NOTICE_PUBLISHED_WEB")
+            ?? Path.Combine(repo, "artifacts", "apartment-notice-real-web"));
+        var publishedApi = Path.GetFullPath(Environment.GetEnvironmentVariable("PROPFLOW_NOTICE_PUBLISHED_API")
+            ?? Path.Combine(repo, "artifacts", "apartment-notice-real-api"));
         Assert.True(File.Exists(Path.Combine(publishedWeb, "PropFlow.Web.dll")), "Publish Web into artifacts/apartment-notice-real-web first.");
         var owned = Path.Combine(Path.GetTempPath(), "propflow-notice-e2e-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(owned);
@@ -145,7 +148,6 @@ public sealed class ApartmentNoticeRealE2ETests
         }
         async Task StartServers(string suffix)
         {
-            var publishedApi=Path.Combine(repo,"artifacts","apartment-notice-real-api");
             api=Start("dotnet",[Path.Combine(publishedApi,"PropFlow.Api.dll"),"--urls",apiUrl],publishedApi,apiEnvironment,"api-"+suffix);
             await Ready(apiUrl+"/api/v1/public/support-contacts",api);
             web=Start("dotnet",[Path.Combine(publishedWeb,"PropFlow.Web.dll"),"--urls",webUrl],publishedWeb,webEnvironment,"web-"+suffix);
