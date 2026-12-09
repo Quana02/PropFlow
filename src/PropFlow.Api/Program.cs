@@ -490,6 +490,13 @@ builder.Services.Configure<PropFlow.Modules.Communication.Infrastructure.Finance
 builder.Services.Configure<PropFlow.Modules.Communication.Infrastructure.FinanceMailOptions>(builder.Configuration.GetSection("FinanceEmail"));
 builder.Services.AddHostedService<BillingCycleWorker>();
 builder.Services.AddHostedService<PropFlow.Modules.Communication.Infrastructure.FinanceEmailWorker>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Application.ApartmentNotices.IApartmentNoticeStore, PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeStore>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Application.ApartmentNotices.ApartmentNoticeUseCases>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Application.ApartmentNotices.IApartmentNoticeEmailTransport, PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeSmtpTransport>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeEmailDispatcher>();
+builder.Services.AddHostedService<PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeEmailWorker>();
+builder.Services.AddScoped<PropFlow.Modules.Apartments.Contracts.IApartmentNoticeSource, PropFlow.Modules.Apartments.Infrastructure.ApartmentNoticeSource>();
+builder.Services.AddScoped<PropFlow.Modules.Residents.Contracts.IResidentApartmentNoticeSource, PropFlow.Modules.Residents.Infrastructure.ResidentApartmentNoticeSource>();
 builder.Services.AddPropFlowAuthentication(builder.Configuration);
 builder.Services.AddScoped<IResidentOnboarding, ResidentOnboarding>();
 builder.Services.AddScoped<IResidentAccountScope, ResidentAccountScope>();

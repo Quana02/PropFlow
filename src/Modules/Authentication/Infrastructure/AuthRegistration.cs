@@ -45,6 +45,7 @@ public static class AuthRegistration
         services.AddScoped<AuthUseCases>();
         services.AddScoped<AccountAvatarUseCases>();
         services.AddScoped<IInternalAccountProfiles>(sp => sp.GetRequiredService<AuthUseCases>());
+        services.AddScoped<IAccountNotificationDirectory, AccountNotificationDirectory>();
         services.AddScoped<IResidentProfileEmailChange>(sp => sp.GetRequiredService<AuthUseCases>());
         services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
         services.Configure<ApiBehaviorOptions>(options => options.InvalidModelStateResponseFactory = context =>
