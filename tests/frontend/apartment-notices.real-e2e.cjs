@@ -129,7 +129,7 @@ const apartment=process.env.PROPFLOW_E2E_APARTMENT;assert.match(apartment||'',/^
   fs.writeFileSync(path.join(out,'network-evidence.json'),JSON.stringify(network,null,2));
   fs.writeFileSync(path.join(out,'javascript-evidence.json'),JSON.stringify({jsErrors,consoleErrors},null,2));
   if(socket?.readyState===WebSocket.OPEN){try{await send('Browser.close')}catch{}socket.close();}
-  if(browser&&browser.exitCode===null){await new Promise(resolve=>execFile('taskkill',['/PID',String(browser.pid),'/T','/F'],{windowsHide:true},resolve));if(browser.exitCode===null)await Promise.race([once(browser,'exit'),wait(5000)]);}
+  if(browser&&browser.exitCode===null){if(process.platform==='win32')await new Promise(resolve=>execFile('taskkill',['/PID',String(browser.pid),'/T','/F'],{windowsHide:true},resolve));else browser.kill('SIGKILL');if(browser.exitCode===null)await Promise.race([once(browser,'exit'),wait(5000)]);}
   if(browser)fs.writeFileSync(path.join(out,'browser-cleanup.json'),JSON.stringify({pid:browser.pid,stopped:browser.exitCode!==null,debugPort}));
   if(path.resolve(profile).startsWith(path.resolve(os.tmpdir())+path.sep)&&path.basename(profile).startsWith('propflow-real-browser-'))fs.rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
   process.stdin.destroy();

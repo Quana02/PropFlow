@@ -63,3 +63,19 @@ Remove-Item Env:PROPFLOW_RUN_APARTMENT_NOTICE_E2E
 ## Giới hạn
 
 Không xác nhận thư vào inbox/Gmail thực tế hoặc kết nối SMTP production. Kiểm tra này dùng bộ nhận local không có chức năng chuyển tiếp. Các testhost đã kết thúc; cổng loopback do test mở đã giải phóng (TIME_WAIT là kết nối đã đóng).
+
+## Kiểm tra phát hành sau merge
+
+Main `93132f2e86ac51cc8aa949b4c272497ecba27e40` có cùng tree với commit chức năng `69c093aa`. Preflight phát hiện script deploy chưa cho phép/cấp quyền cho hai bảng mới; đã bổ sung `communication.apartment_notices` và `communication.apartment_notice_recipients` vào danh sách bảng nâng cấp và GRANT runtime. Giữ kiểm tra từ chối bảng ngoài danh sách và đối soát dữ liệu cũ.
+
+Workflow đã thêm 25 test integration liên quan và một gate E2E thông báo căn hộ trước bước publish. Gate E2E dùng đúng bản API/Web trích từ release images qua `PROPFLOW_NOTICE_PUBLISHED_API`/`PROPFLOW_NOTICE_PUBLISHED_WEB`; có bằng chứng và ảnh màn hình trong artifact CI. Bổ sung cleanup Chrome cho Linux.
+
+Kiểm chứng phần phát hành:
+
+- Actionlint và cú pháp Node đạt.
+- 10/10 test deploy đạt trên fixture PostgreSQL, gồm thực thi GRANT rồi INSERT/SELECT/UPDATE/DELETE trên hai bảng bằng role tạm. Role và quyền tạm được rollback; DB fixture được dọn.
+- ReleaseVerification nâng cấp sáu schema hai lần đạt, dữ liệu cũ giữ nguyên, không phát sinh notice/email job; fixture được dọn.
+- E2E thật chạy lại với biến đường dẫn publish dùng trong CI đạt; receipt xác nhận DB fixture, PID và cổng đã được dọn.
+- IntegrationTests build không lỗi/cảnh báo. Build ReleaseVerification không lỗi; restore có cảnh báo NU1900 do không truy cập được vulnerability index của NuGet trong môi trường local, không thay dependency.
+
+Các thay đổi phát hành phải được merge trước khi lấy SHA mới chạy Actions. Chưa deploy AWS trong lượt kiểm tra này.
