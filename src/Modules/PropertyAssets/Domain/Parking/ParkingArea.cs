@@ -109,6 +109,9 @@ public sealed class ParkingSpace
     public string ListingStatus { get; private set; } = ParkingListingStatus.Available;
     public bool Archived {get;private set;}
     public bool IsForSale { get; private set; }
+    public int? UsageMonths { get; private set; }
+    public string Terms { get; private set; } = ParkingOfferTerms.Default;
+    public decimal? DepositVnd { get; private set; }
     internal bool ProtectedByPurchase => ListingStatus is ParkingListingStatus.Reserved or ParkingListingStatus.Sold;
     internal void Archive(bool archived) {Archived=archived;}
     internal void Change(string status)
@@ -131,16 +134,36 @@ public sealed class ParkingSpace
     {
         if (IsForSale && (priceVnd is null or <= 0))
             throw new ParkingFailure(400, "parking_sale_price_required", "Ô đang mở bán phải có giá lớn hơn 0.");
+        ValidateDeposit(DepositVnd, priceVnd);
         PriceVnd = priceVnd;
     }
 
-    internal void SetSale(bool open)
+    internal void SetOffer(string terms, decimal? deposit)
+    {
+        var text = terms?.Trim();
+        if (string.IsNullOrWhiteSpace(text) || text.Length > ParkingOfferTerms.MaxLength)
+            throw new ParkingFailure(400, "parking_terms_invalid", "Nhập điều khoản ô đỗ, tối đa 600 ký tự.");
+        ValidateDeposit(deposit, PriceVnd);
+        Terms = text;
+        DepositVnd = deposit;
+    }
+
+    private static void ValidateDeposit(decimal? deposit, decimal? price)
+    {
+        if (deposit is { } value && (price is null || value <= 0 || value >= price || decimal.Truncate(value) != value))
+            throw new ParkingFailure(400, "parking_deposit_invalid", "Tiền cọc phải là số nguyên VND lớn hơn 0 và nhỏ hơn phí hoặc giá niêm yết.");
+    }
+
+    internal void SetSale(bool open, int? usageMonths = null)
     {
         if (ProtectedByPurchase || !open && ListingStatus != ParkingListingStatus.Available)
             throw new ParkingFailure(409, "parking_sale_unavailable", "Chỉ cấu hình mở bán cho ô có trạng thái Trống.");
         if (open && (PriceVnd is null or <= 0))
             throw new ParkingFailure(400, "parking_sale_price_required", "Đặt giá lớn hơn 0 trước khi mở bán.");
+        if (usageMonths is not (null or 1 or 12))
+            throw new ParkingFailure(400, "parking_usage_period_invalid", "Chọn kỳ sử dụng 1 tháng hoặc 12 tháng.");
         IsForSale = open;
+        UsageMonths = open ? usageMonths : null;
         if (open) ListingStatus = ParkingListingStatus.Available;
     }
 

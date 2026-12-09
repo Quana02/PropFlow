@@ -30,6 +30,9 @@ public partial class ParkingWorkspace
     private string spacingAxis="x",spacingUnit="m",spacingSummary="";private double spacingGap=.3,knownWidthMetres=2.5,groupRotationDegrees=180;
     private ParkingCanvas? canvas;private IBrowserFile? pendingFile;private IJSObjectReference? sourceModule;
     private string? sourceUrl,error,message;private string newName="",editName="",tool="select",selectedState="AVAILABLE",stateNote="";
+    private string offerTerms = ParkingOfferTerms.Default;
+    private string offerDeposit = "";
+    private ElementReference offerDepositInput;
     private string shapeLabel="",shapeKind="SPACE";private double shapeX,shapeY,shapeWidth,shapeHeight,shapeRotation;
     private bool editing,busy,loading,dirty,disposed,confirmPublish,compareOriginal,confirmCandidates,shapeReviewed,confirmClear;private string busyLabel="Đang tải…";
     private bool recognitionBusy,recognitionSucceeded;
@@ -192,6 +195,8 @@ public partial class ParkingWorkspace
         var space = SelectedSpace;
         selectedState=space?.Status??"AVAILABLE";stateNote="";
         listingPrice = space?.PriceVnd is { } price ? PropFlowMoneyText.Format(price) : "";
+        offerTerms = space?.Terms ?? ParkingOfferTerms.Default;
+        offerDeposit = space?.DepositVnd is { } deposit ? PropFlowMoneyText.Format(deposit) : "";
     }
     private double MetresPerPoint=>working.Scale is {Confirmed:true,Length:>0} s?s.Length*(s.Unit switch{"mm"=>.001,"cm"=>.01,_=>1})/Math.Sqrt(Math.Pow(s.End.X-s.Start.X,2)+Math.Pow(s.End.Y-s.Start.Y,2)):double.NaN;
     private bool HasPhysicalScale=>double.IsFinite(MetresPerPoint)&&MetresPerPoint>0;
@@ -330,7 +335,7 @@ public partial class ParkingWorkspace
         decimal.TryParse(PropFlowMoneyText.Normalize(value), NumberStyles.None, CultureInfo.InvariantCulture, out amount) &&
         amount <= 999_999_999_999_999_999m;
     private static bool CanChangePrice(ParkingSpaceView space) =>
-        space.ListingStatus is not (ParkingListingStatus.Reserved or ParkingListingStatus.Sold);
+        space.ListingStatus is not (ParkingListingStatus.Reserved or ParkingListingStatus.Sold or ParkingListingStatus.AssignedUsage);
     private Task SaveState()=>Run(async()=>
     {
         if(area is null||selectedShape is null)return;var id=selectedShape.Id;
@@ -362,17 +367,39 @@ public partial class ParkingWorkspace
         await LoadHistory();
     }, "Đang lưu thông tin ô đỗ…");
 
-    private Task SetSpaceSale(ParkingSpaceView space, bool open) => Run(async () =>
+    private Task SaveOffer() => Run(async () =>
     {
-        if (area is not { } current) return;
-        var result = await Api.ConfigureSaleAsync(current.Id, space.Id, new(current.Version, open), lifetime.Token);
+        if (area is not { } current || SelectedSpace is not { } space) return;
+        decimal? deposit = null;
+        if (!string.IsNullOrWhiteSpace(offerDeposit))
+        {
+            if (!TryReadPrice(offerDeposit, out var amount) || amount <= 0 || space.PriceVnd is not { } price || amount >= price)
+            {
+                error = "Tiền cọc phải lớn hơn 0 và nhỏ hơn giá niêm yết của ô.";
+                return;
+            }
+            deposit = amount;
+        }
+        var result = await Api.UpdateOfferAsync(current.Id, space.Id, new(current.Version, offerTerms.Trim(), deposit), lifetime.Token);
         if (!Accept(result)) return;
         var refreshed = await Api.GetAsync(current.Id, lifetime.Token);
         if (!Accept(refreshed)) return;
         area = refreshed.Data!;
         SelectShape(space.Id);
-        message = open ? "Đã mở bán ô đỗ." : "Đã ngừng mở bán ô đỗ.";
-    }, "Đang cập nhật mở bán…");
+        message = "Đã lưu điều khoản và mức cọc của ô đỗ.";
+    }, "Đang lưu điều khoản…");
+
+    private Task SetSpaceSale(ParkingSpaceView space, bool open, int? usageMonths = null) => Run(async () =>
+    {
+        if (area is not { } current) return;
+        var result = await Api.ConfigureSaleAsync(current.Id, space.Id, new(current.Version, open, usageMonths), lifetime.Token);
+        if (!Accept(result)) return;
+        var refreshed = await Api.GetAsync(current.Id, lifetime.Token);
+        if (!Accept(refreshed)) return;
+        area = refreshed.Data!;
+        SelectShape(space.Id);
+        message = open ? "Đã mở đăng ký sử dụng ô đỗ." : "Đã ngừng nhận đăng ký ô đỗ.";
+    }, "Đang cập nhật đăng ký…");
     private void ChooseFile(InputFileChangeEventArgs args){pendingFile=args.File;pdfPage=1;message=null;}
     private Task Import()=>Guard(()=>Run(async()=>
     {

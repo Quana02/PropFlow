@@ -23,7 +23,7 @@
             </span>
             <div>
                 <h1>Bãi đỗ xe</h1>
-                <p>Xem sơ đồ, giá niêm yết và gửi yêu cầu mua ô đỗ.</p>
+                <p>Xem sơ đồ, phí niêm yết và đăng ký sử dụng ô đỗ.</p>
             </div>
         </div>
         <div class="parking-actions">
@@ -32,7 +32,7 @@
             </button>
             <a class="parking-button is-primary" href="/resident/parking/purchases">
                 <svg class="parking-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21V3Zm4 5h6m-6 4h6" /></svg>
-                Yêu cầu mua và ô đỗ của tôi
+                Yêu cầu và ô đỗ của tôi
             </a>
         </div>
     </header>
@@ -123,20 +123,47 @@
                             <div><dt>Trạng thái</dt><dd><span class="parking-state" data-state="@status">@ParkingListingPresentation.Label(status)</span></dd></div>
                             @if (space.Purchase is { } purchase)
                             {
-                                <div><dt>Người mua</dt><dd>@purchase.BuyerName</dd></div>
+                                <div><dt>@(purchase.UsageEndsAt.HasValue ? "Người sử dụng" : "Người mua")</dt><dd>@purchase.BuyerName</dd></div>
                                 <div><dt>Căn hộ</dt><dd>@(purchase.ApartmentNumber ?? "Chưa xác định")</dd></div>
-                                <div class="parking-price"><dt>Giá đã mua</dt><dd>@ParkingListingPresentation.Price(purchase.AgreedPriceVnd)</dd></div>
+                                <div><dt>Biển số</dt><dd>@(purchase.VehiclePlate ?? "Chưa đăng ký")</dd></div>
+                                @if (purchase.SoldAt.HasValue)
+                                {
+                                    <div><dt>Bàn giao</dt><dd>@(purchase.HandedOver ? "Đã bàn giao" : "Chưa bàn giao")</dd></div>
+                                }
+                                <div class="parking-price"><dt>@(purchase.UsageEndsAt.HasValue ? "Phí mỗi kỳ" : "Giá đã mua")</dt><dd>@ParkingListingPresentation.Price(purchase.AgreedPriceVnd)</dd></div>
+                                @if (purchase.UsageEndsAt is { } end)
+                                {
+                                    <div><dt>Hạn sử dụng</dt><dd>@end.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</dd></div>
+                                }
                             }
                             else
                             {
                                 <div class="parking-price"><dt>Giá niêm yết</dt><dd>@ParkingListingPresentation.Price(space.PriceVnd)</dd></div>
+                                @if (space.UsageMonths is { } months)
+                                {
+                                    <div><dt>Kỳ sử dụng</dt><dd>@months tháng</dd></div>
+                                }
+                                @if (canBuy)
+                                {
+                                    <div class="parking-offer-terms"><dt>Điều khoản</dt><dd>@space.Terms</dd></div>
+                                    @if (space.DepositVnd is { } deposit)
+                                    {
+                                        <div><dt>Tiền cọc</dt><dd>@ParkingListingPresentation.Price(deposit)</dd></div>
+                                    }
+                                }
                             }
                         </dl>
                         @if (canBuy)
                         {
-                            <button class="parking-button is-primary parking-buy" type="button" disabled="@(loading || buying)" @onclick="() => confirmPurchase = space">
-                                Gửi yêu cầu mua
+                            <button class="parking-button is-primary parking-buy" type="button" disabled="@(loading || buying)" @onclick="() => SelectOffer(space)">
+                                @(space.UsageMonths.HasValue ? "Đăng ký sử dụng" : "Gửi yêu cầu mua")
                             </button>
+                            @if (space.DepositVnd is { } deposit)
+                            {
+                                <button class="parking-button parking-buy" type="button" disabled="@(loading || buying)" @onclick="() => SelectOffer(space, deposit)">
+                                    Đặt cọc giữ chỗ
+                                </button>
+                            }
                         }
                     }
                     else
@@ -146,9 +173,9 @@
                             else
                             {
                                 <strong>Chọn ô trên sơ đồ</strong>
-                                @if (spacesForSale > 0) { <p>Chọn ô xanh lá để gửi yêu cầu mua.</p> }
-                                @if (area.Spaces.Any(space => space.Purchase is not null)) { <p>Bạn có thể mở ô đỏ mình đã mua để xem thông tin.</p> }
-                                else if (spacesForSale == 0) { <p>Bãi này hiện chưa có ô có thể mua.</p> }
+                                @if (spacesForSale > 0) { <p>Chọn ô xanh lá để gửi yêu cầu.</p> }
+                                @if (area.Spaces.Any(space => space.Purchase is not null)) { <p>Mở ô được cấp cho bạn để xem thông tin.</p> }
+                                else if (spacesForSale == 0) { <p>Bãi này hiện chưa có ô đang nhận đăng ký.</p> }
                             }
                         </div>
                     }
@@ -160,10 +187,12 @@
 
 @if (confirmPurchase is { } offer && current is { } offerArea)
 {
-    <PropFlowConfirmationDialog Title="Gửi yêu cầu mua ô đỗ?"
-        Message="@($"Giá niêm yết {ParkingListingPresentation.Price(offer.PriceVnd)}. Hạn giữ chỗ ban đầu là 48 giờ để chủ đầu tư và bạn hoàn tất ký hợp đồng.")"
+    <PropFlowConfirmationDialog Title="@(selectedDeposit.HasValue ? "Đặt cọc giữ ô đỗ?" : offer.UsageMonths.HasValue ? "Đăng ký sử dụng ô đỗ?" : "Gửi yêu cầu mua ô đỗ?")"
+        Message="@OfferMessage(offer)" Detail="@offer.Terms"
         Tone="DialogTone.Confirm" ConfirmText="Gửi yêu cầu" Busy="buying"
-        OnConfirm="() => BuyAsync(offerArea.Id, offer)" OnCancel="() => confirmPurchase = null" />
+        OnConfirm="() => BuyAsync(offerArea.Id, offer)" OnCancel="() => confirmPurchase = null">
+        @if (selectedDeposit.HasValue) { <p>@ParkingOfferTerms.DepositPolicy</p> }
+    </PropFlowConfirmationDialog>
 }
 
 @code {
@@ -180,6 +209,7 @@
     private string? error;
     private string? notice;
     private PublishedParkingSpace? confirmPurchase;
+    private decimal? selectedDeposit;
     private bool buying;
 
     private Guid? loadedAreaQuery;
@@ -232,7 +262,7 @@
             spacesForSale = current.Spaces.Count(ParkingListingPresentation.CanBuy);
             mapSpaces = current.Spaces.Select(space =>
                 new ParkingSpaceView(space.Id, "", space.Number, space.PriceVnd, space.ListingStatus,
-                    ParkingListingPresentation.CanBuy(space), space.Purchase)).ToArray();
+                    ParkingListingPresentation.CanBuy(space), space.Purchase, space.UsageMonths)).ToArray();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         finally { loading = false; }
@@ -242,22 +272,40 @@
     {
         if (loading || current is null) return;
         selected = current.Spaces.SingleOrDefault(space => space.Id == id
-            && (space.ListingStatus != ParkingListingStatus.Sold || space.Purchase is not null));
+            && (space.ListingStatus is not (ParkingListingStatus.Sold or ParkingListingStatus.AssignedUsage) || space.Purchase is not null));
+    }
+
+    private void SelectOffer(PublishedParkingSpace space, decimal? deposit = null)
+    {
+        selectedDeposit = deposit;
+        confirmPurchase = space;
+    }
+
+    private string OfferMessage(PublishedParkingSpace offer)
+    {
+        var price = ParkingListingPresentation.Price(offer.PriceVnd);
+        var amount = offer.UsageMonths is { } months ? $"Phí {price} cho kỳ {months} tháng." : $"Giá niêm yết {price}.";
+        return selectedDeposit is { } deposit
+            ? $"{amount} Thanh toán {ParkingListingPresentation.Price(deposit)} tiền cọc trong 48 giờ để Chủ đầu tư xử lý."
+            : $"{amount} Ô được giữ trong 48 giờ kể từ lúc gửi yêu cầu tới Chủ đầu tư.";
     }
 
     private async Task BuyAsync(Guid areaId, PublishedParkingSpace offer)
     {
         if (buying || offer.PriceVnd is not { } price) return;
         buying = true;
-        var result = await Api.BuyAsync(areaId, new(offer.Id, price), lifetime.Token);
+        var deposit = selectedDeposit;
+        var result = await Api.BuyAsync(areaId, new(offer.Id, price, offer.UsageMonths, deposit, offer.Terms), lifetime.Token);
         confirmPurchase = null;
         if (!result.IsSuccess)
         {
-            error = result.Message ?? "Chưa gửi được yêu cầu mua.";
+            error = result.Message ?? "Chưa gửi được yêu cầu ô đỗ.";
             buying = false;
             return;
         }
-        notice = "Đã gửi yêu cầu mua tới chủ đầu tư. Theo dõi tiến độ trong mục Yêu cầu mua và ô đỗ của tôi.";
+        notice = deposit.HasValue
+            ? "Đã giữ ô đỗ. Mở Yêu cầu và ô đỗ của tôi để thanh toán tiền cọc."
+            : "Đã giữ ô đỗ và gửi yêu cầu tới Chủ đầu tư.";
         buying = false;
         await LoadAsync(areaId);
         SelectSpace(offer.Id);

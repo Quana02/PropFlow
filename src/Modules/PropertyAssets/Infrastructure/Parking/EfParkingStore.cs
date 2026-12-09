@@ -24,9 +24,12 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResiden
             .Select(x=>new ParkingSourceView(x.Id,x.FileName,x.ContentType,x.Page)).ToArrayAsync(ct);
         var published = area.Published;
         var purchases = published is null ? null : await ReadPurchasesAsync(id, ct);
-        var spaces = area.Spaces.Where(x => !x.Archived)
-            .Select(x => new ParkingSpaceView(x.Id, x.Status, 0, x.PriceVnd, x.ListingStatus, x.IsForSale,
-                purchases?.GetValueOrDefault(x.Id)));
+        var spaces = area.Spaces.Where(x => !x.Archived).Select(x =>
+        {
+            var assignment = purchases?.GetValueOrDefault(x.Id);
+            var status = assignment?.UsageEndsAt is not null ? ParkingListingStatus.AssignedUsage : x.ListingStatus;
+            return new ParkingSpaceView(x.Id, x.Status, 0, x.PriceVnd, status, x.IsForSale, assignment, x.UsageMonths, x.Terms, x.DepositVnd);
+        });
         return new(area.Id,area.Name,area.Version,area.Draft,published,sources.SingleOrDefault(x=>x.Id==area.DraftSourceId),
             sources.SingleOrDefault(x=>x.Id==area.PublishedSourceId),NumberSpaces(published, spaces),area.PublishedAt);
     }
@@ -46,18 +49,25 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResiden
                 area.Name,
                 area.PublishedJson,
                 Spaces = area.Spaces.Where(space => !space.Archived)
-                    .Select(space => new ParkingSpaceView(space.Id, space.Status, 0, space.PriceVnd, space.ListingStatus, space.IsForSale, null)).ToArray()
+                    .Select(space => new ParkingSpaceView(space.Id, space.Status, 0, space.PriceVnd, space.ListingStatus,
+                        space.IsForSale, null, space.UsageMonths, space.Terms, space.DepositVnd)).ToArray()
             }).SingleOrDefaultAsync(ct);
         if (area is null) return null;
 
         var drawing = JsonSerializer.Deserialize<ParkingDrawing>(area.PublishedJson!)!;
-        var owned = viewerUserId.HasValue && area.Spaces.Any(space => space.ListingStatus == ParkingListingStatus.Sold)
-            ? await ReadPurchasesAsync(id, ct, viewerUserId) : null;
+        var owned = viewerUserId.HasValue ? await ReadPurchasesAsync(id, ct, viewerUserId) : null;
+        var occupied = await db.Set<ParkingPurchase>().AsNoTracking().Where(p => p.AreaId == id && p.ReleasedAt == null && p.UsageEndsAt != null)
+            .Select(p => p.SpaceId).ToListAsync(ct);
+        var occupiedIds = occupied.ToHashSet();
         var spaces = NumberSpaces(drawing, area.Spaces)
-            .Select(space => new PublishedParkingSpace(space.Id, space.Number,
-                space.ListingStatus == ParkingListingStatus.Sold ? null : space.PriceVnd, space.ListingStatus,
-                space.IsForSale && space.Status == "AVAILABLE" && space.ListingStatus == ParkingListingStatus.Available,
-                space.ListingStatus == ParkingListingStatus.Sold ? owned?.GetValueOrDefault(space.Id) : null)).ToArray();
+            .Select(space =>
+            {
+                var status = occupiedIds.Contains(space.Id) ? ParkingListingStatus.AssignedUsage : space.ListingStatus;
+                var assigned = status is ParkingListingStatus.Sold or ParkingListingStatus.AssignedUsage;
+                var canApply = space.IsForSale && space.Status == "AVAILABLE" && status == ParkingListingStatus.Available;
+                return new PublishedParkingSpace(space.Id, space.Number, assigned ? null : space.PriceVnd, status, canApply,
+                    assigned ? owned?.GetValueOrDefault(space.Id) : null, space.UsageMonths, space.Terms, canApply ? space.DepositVnd : null);
+            }).ToArray();
         var residentDrawing = new ParkingDrawing(drawing.Width, drawing.Height,
             drawing.Shapes.Where(shape => shape.Kind != "TRACE").ToArray(), InfiniteCanvas: drawing.InfiniteCanvas);
         return new(area.Id, area.Name, residentDrawing, spaces);
@@ -68,18 +78,21 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResiden
     {
         var purchases = db.Set<ParkingPurchase>().AsNoTracking().Where(purchase => purchase.AreaId == areaId && purchase.ReleasedAt == null);
         if (buyerUserId is { } buyer)
-            purchases = purchases.Where(purchase => purchase.BuyerUserId == buyer && purchase.Status == ParkingPurchaseStatus.Sold);
+            purchases = purchases.Where(purchase => purchase.BuyerUserId == buyer &&
+                (purchase.Status == ParkingPurchaseStatus.Sold || purchase.Status == ParkingPurchaseStatus.ActiveUsage
+                    || purchase.Status == ParkingPurchaseStatus.UsageEnded));
         var records = await purchases.Select(purchase => new
         {
             purchase.SpaceId, purchase.ResidentName, purchase.ApartmentId, purchase.PriceVnd,
-            purchase.VehiclePlate, purchase.SoldAt, purchase.HandedOver
+            purchase.VehiclePlate, purchase.SoldAt, purchase.HandedOver, purchase.UsageEndsAt
         }).ToArrayAsync(ct);
         var units = apartments is null || records.Length == 0
             ? new Dictionary<Guid, string>()
             : (await apartments.GetApartmentsAsync(records.Select(item => item.ApartmentId).Distinct().ToArray(), ct))
                 .ToDictionary(unit => unit.Id, unit => unit.UnitNumber);
         return records.ToDictionary(item => item.SpaceId, item => new ParkingSpacePurchaseInfo(
-            item.ResidentName, units.GetValueOrDefault(item.ApartmentId), item.PriceVnd, item.VehiclePlate, item.SoldAt, item.HandedOver));
+            item.ResidentName, units.GetValueOrDefault(item.ApartmentId), item.PriceVnd, item.VehiclePlate,
+            item.SoldAt, item.HandedOver, item.UsageEndsAt));
     }
 
     private static ParkingSpaceView[] NumberSpaces(ParkingDrawing? drawing, IEnumerable<ParkingSpaceView> spaces)

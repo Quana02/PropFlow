@@ -2,7 +2,8 @@ namespace PropFlow.Modules.Billing.Contracts;
 
 public sealed record InvoiceFinancialSnapshot(Guid Id, string InvoiceNumber, Guid ApartmentUnitId,
     DateOnly BillingPeriodStart, DateOnly BillingPeriodEnd, DateOnly? IssueDate, DateOnly? DueDate,
-    decimal TotalAmount, string Status, string? InvoiceType = null, string? ApartmentNumber = null, string? ResidentName = null, Guid? SourceServiceRequestId = null);
+    decimal TotalAmount, string Status, string? InvoiceType = null, string? ApartmentNumber = null, string? ResidentName = null,
+    Guid? SourceServiceRequestId = null, DateTimeOffset? CollectionClosesAt = null);
 
 public interface IInvoiceFinancialSource
 {

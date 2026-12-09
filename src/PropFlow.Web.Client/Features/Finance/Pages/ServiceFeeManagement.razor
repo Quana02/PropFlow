@@ -100,7 +100,7 @@
     }
     private void ChangePageSize(string value) { if (int.TryParse(value, out var size) && size is 10 or 20 or 50) pageSize = size; page = 1; }
     private IReadOnlyList<PropFlowSelectOption> PeriodOptions => [new("", "Tất cả kỳ thu"), .. invoices.Select(i => new DateOnly(i.Period.Year, i.Period.Month, 1)).Distinct().OrderDescending().Select(p => new PropFlowSelectOption(p.ToString("yyyy-MM"), p.ToString("MM/yyyy")))];
-    private static readonly PropFlowSelectOption[] TypeOptions = [new("", "Tất cả loại hóa đơn"), new("SERVICE_FEE", "Phí dịch vụ"), new("MONTHLY_RENTAL", "Tiền thuê tháng"), new("SERVICE_REQUEST", "Dịch vụ theo yêu cầu"), new("PARKING_PURCHASE", "Mua ô đỗ xe")];
+    private static readonly PropFlowSelectOption[] TypeOptions = [new("", "Tất cả loại hóa đơn"), new("SERVICE_FEE", "Phí dịch vụ"), new("MONTHLY_RENTAL", "Tiền thuê tháng"), new("SERVICE_REQUEST", "Dịch vụ theo yêu cầu"), new("PARKING_PURCHASE", "Mua ô đỗ xe"), new("PARKING_USAGE", "Phí sử dụng ô đỗ"), new("PARKING_DEPOSIT", "Tiền cọc ô đỗ")];
     private static string InvoiceTypeName(string? type) => TypeOptions.FirstOrDefault(option => option.Value == type)?.Label ?? "Phí dịch vụ";
     private static readonly PropFlowSelectOption[] SettlementOptions = [new("", "Tất cả thanh toán"), new("UNPAID", "Chưa thanh toán"), new("PARTIAL", "Thanh toán một phần"), new("PAID", "Đã thanh toán"), new("OVERDUE", "Quá hạn")];
     private static readonly PropFlowSelectOption[] PageSizeOptions = [new("10", "10 dòng"), new("20", "20 dòng"), new("50", "50 dòng")];

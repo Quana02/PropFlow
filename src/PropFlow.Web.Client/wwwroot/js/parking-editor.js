@@ -10,7 +10,7 @@ export function sourceUrl(bytes, mime) { return URL.createObjectURL(new Blob([by
 export function releaseUrl(url) { if (url?.startsWith('blob:')) URL.revokeObjectURL(url); }
 
 const operationalStatusLabels = { AVAILABLE: 'Trống', IN_USE: 'Đang sử dụng', MAINTENANCE: 'Bảo trì' };
-const listingStatusLabels = { AVAILABLE: 'Chưa đăng bán', ON_SALE: 'Đang đăng bán', PROCESSING: 'Đang giữ chỗ', RESERVED: 'Đang giữ chỗ', SOLD: 'Đã mua' };
+const listingStatusLabels = { AVAILABLE: 'Chưa mở đăng ký', ON_SALE: 'Đang mở đăng ký', PROCESSING: 'Đang giữ chỗ', RESERVED: 'Đang giữ chỗ', SOLD: 'Đã mua', ASSIGNED_USAGE: 'Đã cấp quyền sử dụng' };
 
 export function create(root, dotnet, initial, initialSpaces, editing, showListings = false, blockSoldSpaces = false) {
   const indexSpaces = (spaces) => new Map((spaces || []).map(space => [space.id, space]));
@@ -107,7 +107,7 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
     if (editable) return shape.kind !== 'TRACE';
     if (shape.kind !== 'SPACE') return false;
     const details = spaceDetails.get(shape.id);
-    return !blockSoldSpaces || (!!details && (details.listingStatus !== 'SOLD' || !!details.purchase));
+    return !blockSoldSpaces || (!!details && (!['SOLD', 'ASSIGNED_USAGE'].includes(details.listingStatus) || !!details.purchase));
   }
   function selectMany(ids) { const visible = new Set(drawing.shapes.filter(selectable).map(s => s.id)); selection = new Set(ids.filter(id => visible.has(id))); selected = selection.size === 1 ? [...selection][0] : null; render(); notifySelection(); }
   function commit(previous) { if(drawing.recognitionReview)drawing.recognitionReview.stale=true;undo.push(previous); while (undo.length > 1 && (undo.length > 30 || undo.reduce((sum, x) => sum + JSON.stringify(x).length, 0) > 8000000)) undo.shift(); redo.length = 0; tool = 'select'; if (selected) selection = new Set([selected]); render(); notify('OnParkingChanged', drawing, selected); notifySelection(); }

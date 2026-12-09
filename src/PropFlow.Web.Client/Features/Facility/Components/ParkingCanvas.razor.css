@@ -30,7 +30,7 @@
 .parking-canvas ::deep .listing-available { --listing-fill: #dbeafe; --listing-edge: #2563eb; --listing-text: #1e3a8a; }
 .parking-canvas ::deep .listing-on-sale { --listing-fill: #dcfce7; --listing-edge: #16a34a; --listing-text: #14532d; }
 .parking-canvas ::deep :is(.listing-processing,.listing-reserved) { --listing-fill: #fef3c7; --listing-edge: #ca8a04; --listing-text: #713f12; }
-.parking-canvas ::deep .listing-sold { --listing-fill: #fee2e2; --listing-edge: #dc2626; --listing-text: #7f1d1d; }
+.parking-canvas ::deep :is(.listing-sold, .listing-assigned-usage) { --listing-fill: #fee2e2; --listing-edge: #dc2626; --listing-text: #7f1d1d; }
 :root:is(.dark, [data-theme="dark"]) .parking-canvas ::deep .listing-available {
     --listing-fill: #1e3a5c; --listing-edge: #93c5fd; --listing-text: #dbeafe;
 }
@@ -40,16 +40,16 @@
 :root:is(.dark, [data-theme="dark"]) .parking-canvas ::deep :is(.listing-processing, .listing-reserved) {
     --listing-fill: #49371f; --listing-edge: #edb659; --listing-text: #ffebbf;
 }
-:root:is(.dark, [data-theme="dark"]) .parking-canvas ::deep .listing-sold {
+:root:is(.dark, [data-theme="dark"]) .parking-canvas ::deep :is(.listing-sold, .listing-assigned-usage) {
     --listing-fill: #432830; --listing-edge: #e98595; --listing-text: #ffdce3;
 }
-.parking-canvas ::deep :is(.listing-available, .listing-on-sale, .listing-processing, .listing-reserved, .listing-sold) .parking-body {
+.parking-canvas ::deep :is(.listing-available, .listing-on-sale, .listing-processing, .listing-reserved, .listing-sold, .listing-assigned-usage) .parking-body {
     fill: var(--listing-fill);
     stroke: var(--listing-edge);
     stroke-dasharray: none;
 }
-.parking-canvas ::deep :is(.listing-available, .listing-on-sale, .listing-processing, .listing-reserved, .listing-sold) text { fill: var(--listing-text); }
-.parking-canvas ::deep :is(.listing-available, .listing-on-sale, .listing-processing, .listing-reserved, .listing-sold).is-selected .parking-body { stroke-width: 3; stroke-dasharray: 5 3; }
+.parking-canvas ::deep :is(.listing-available, .listing-on-sale, .listing-processing, .listing-reserved, .listing-sold, .listing-assigned-usage) text { fill: var(--listing-text); }
+.parking-canvas ::deep :is(.listing-available, .listing-on-sale, .listing-processing, .listing-reserved, .listing-sold, .listing-assigned-usage).is-selected .parking-body { stroke-width: 3; stroke-dasharray: 5 3; }
 .parking-canvas ::deep .kind-space[aria-disabled="true"] { cursor: not-allowed; }
 .parking-canvas.published-map { position: relative; height: auto; aspect-ratio: var(--parking-aspect, 1.6); min-height: 190px; max-height: min(64vh, 640px); touch-action: pan-y; }
 .parking-canvas.published-map ::deep svg { position: absolute; inset: 0; }

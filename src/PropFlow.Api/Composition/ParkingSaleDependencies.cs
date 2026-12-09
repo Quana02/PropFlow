@@ -17,7 +17,8 @@ namespace PropFlow.Api.Composition;
 
 public sealed class ParkingSaleDependencies(IResidentResidenceSource residences, IResidentAccountScope residents,
     ICurrentBuildingTimeZone timezone, IMaintenanceStaffDirectory staff, RemoteContractService signing,
-    ParkingPurchaseBilling billing, IBillingCycle billingCycle, IConfirmedPaymentSource payments, TimeProvider clock) : IParkingSaleDependencies
+    ParkingPurchaseBilling billing, IBillingCycle billingCycle, IConfirmedPaymentSource payments, TimeProvider clock)
+    : IParkingSaleDependencies, IParkingUsageDependencies
 {
     private async Task<DateOnly> DateAsync(DateTimeOffset now, CancellationToken ct) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(await timezone.GetAsync(ct))).DateTime);
@@ -45,17 +46,61 @@ public sealed class ParkingSaleDependencies(IResidentResidenceSource residences,
         catch (RemoteContractException failure) { throw new ParkingFailure(failure.Status, failure.Code, failure.Message); }
     }
 
+    public async Task OpenUsageSigningAsync(Guid id, Guid admin, Guid buyer, string label, DateTimeOffset deadline, byte[] pdf, CancellationToken ct)
+    {
+        try { await signing.OpenParkingDraftAsync(id, admin, buyer, label, deadline, pdf, ct, forUsage: true); }
+        catch (RemoteContractException failure) { throw new ParkingFailure(failure.Status, failure.Code, failure.Message); }
+    }
+
+    public async Task<DateTimeOffset> EndOfTermAsync(DateTimeOffset start, int months, CancellationToken ct)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(await timezone.GetAsync(ct));
+        var localEnd = TimeZoneInfo.ConvertTime(start, zone).DateTime.AddMonths(months);
+        return new DateTimeOffset(localEnd, zone.GetUtcOffset(localEnd)).ToUniversalTime();
+    }
+
+    public async Task<ParkingUsageInvoice> IssueUsageInvoiceAsync(Guid chargeId, ParkingBuyer buyer, Guid userId, string label,
+        Guid actor, decimal price, DateTimeOffset? renewalDeadline, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var due = renewalDeadline ?? now.AddDays(7);
+        var issueDate = await DateAsync(now, ct);
+        var (id, issuedAt) = await billing.IssueUsageAsync(chargeId, userId, buyer.ResidentId, buyer.ApartmentId, buyer.Name, label,
+            price, actor, issueDate, await DateAsync(due, ct), now, due, renewalDeadline is not null, ct);
+        return new(id, renewalDeadline ?? issuedAt.AddDays(7));
+    }
+
+    public Task<bool> CloseUsageInvoiceIfUnpaidAsync(Guid invoiceId, Guid actor, CancellationToken ct, bool purchaseBalance = false) =>
+        billing.CloseUsageIfUnpaidAsync(invoiceId, actor, clock.GetUtcNow(), payments, ct, purchaseBalance);
+
+    public Task<Guid?> FindUsageInvoiceAsync(Guid chargeId, CancellationToken ct) => billing.FindUsageAsync(chargeId, ct);
+
+    public async Task<Guid> IssueDepositInvoiceAsync(Guid chargeId, ParkingBuyer buyer, Guid userId, string label, decimal deposit,
+        DateTimeOffset deadline, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var (id, _) = await billing.IssueUsageAsync(chargeId, userId, buyer.ResidentId, buyer.ApartmentId, buyer.Name, label,
+            deposit, userId, await DateAsync(now, ct), await DateAsync(deadline, ct), now, deadline, false, ct, deposit: true);
+        return id;
+    }
+
+    public Task<Guid?> FindDepositInvoiceAsync(Guid chargeId, CancellationToken ct) => billing.FindUsageAsync(chargeId, ct, deposit: true);
+
+    public Task<decimal> CloseDepositInvoiceAsync(Guid invoiceId, Guid actor, CancellationToken ct) =>
+        billing.CloseDepositAsync(invoiceId, actor, clock.GetUtcNow(), payments, ct);
+
     public async Task<ParkingSigningState?> ReadSigningAsync(Guid purchaseId, Guid buyer, DateTimeOffset now, CancellationToken ct)
     {
         var state = await signing.ParkingStateAsync(purchaseId, buyer, now, ct);
         return state is null ? null : new(state.Status, state.ReadyForResident, state.FullySigned, state.Deadline);
     }
 
-    public async Task<Guid> IssueInvoiceAsync(Guid purchaseId, ParkingBuyer buyer, Guid userId, string label, Guid manager, decimal price, CancellationToken ct)
+    public async Task<(Guid Id, DateTimeOffset? Deadline)> IssueInvoiceAsync(Guid purchaseId, ParkingBuyer buyer, Guid userId, string label,
+        Guid admin, decimal price, CancellationToken ct, bool enforceDeadline = false)
     {
         var now = clock.GetUtcNow();
-        return await billing.IssueAsync(purchaseId, userId, buyer.ResidentId, buyer.ApartmentId, buyer.Name, label, price, manager,
-            await DateAsync(now, ct), now, ct);
+        return await billing.IssueAsync(purchaseId, userId, buyer.ResidentId, buyer.ApartmentId, buyer.Name, label, price, admin,
+            await DateAsync(now, ct), now, ct, enforceDeadline);
     }
 
     public Task<decimal> ConfirmedPaymentAsync(Guid invoiceId, CancellationToken ct) => payments.TotalAsync(invoiceId, ct);
