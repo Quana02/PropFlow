@@ -67,6 +67,8 @@ try{
  if(!Equals(oldSpaces,await Query("SELECT md5(jsonb_agg(to_jsonb(t)-'is_for_sale' ORDER BY id)::text) FROM property_assets.parking_spaces t;")))throw new Exception("Old parking rows changed");
  if(!Equals(oldAuth,await Query("SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM auth.users t;")) || !Equals(oldChallenges,await Query("SELECT md5(coalesce(jsonb_agg(to_jsonb(t)-'target_email'-'profile_email' ORDER BY id)::text,'[]')) FROM auth.privileged_action_challenges t;")))throw new Exception("Old authentication rows changed");
  if((long)(await Query("SELECT count(*) FROM auth.email_change_notice_outbox;"))! !=0)throw new Exception("Migration queued unexpected mail");
+ if((long)(await Query("SELECT count(*) FROM communication.apartment_notices;"))! !=0 ||
+    (long)(await Query("SELECT count(*) FROM communication.apartment_notice_recipients;"))! !=0)throw new Exception("Migration created unexpected apartment notices or email jobs");
  if((long)(await Query("SELECT count(*) FROM communication.emergency_calls WHERE \"Status\"='RINGING' AND \"Revision\"=5 AND NOT \"ResidentMediaConnected\" AND NOT \"ManagerMediaConnected\";"))! !=1)throw new Exception("Emergency state conversion invalid");
  if((string?)await Query("SELECT value FROM public.release_protected_probe WHERE id=1")!="Synthetic preserved row")throw new Exception("Protected row changed");
  if(!Equals(oldSupport,await Query("SELECT md5(jsonb_agg(to_jsonb(t) ORDER BY \"Id\")::text) FROM communication.support_conversations t;")))throw new Exception("Existing support conversation changed");

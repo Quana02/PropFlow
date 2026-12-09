@@ -83,7 +83,7 @@ jobs:
           dotnet build tests/PropFlow.BillingCycleTests/PropFlow.BillingCycleTests.csproj --artifacts-path artifacts/ci -m:1 /nr:false -p:UseSharedCompilation=false
           dotnet test artifacts/ci/bin/PropFlow.UnitTests/debug/PropFlow.UnitTests.dll --logger 'trx;LogFileName=unit.trx' --results-directory artifacts/ci-results
           dotnet test artifacts/ci/bin/PropFlow.ArchitectureTests/debug/PropFlow.ArchitectureTests.dll --logger 'trx;LogFileName=architecture.trx' --results-directory artifacts/ci-results
-          dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter 'FullyQualifiedName~Knowledge|FullyQualifiedName~Parking|FullyQualifiedName~RemoteOnlineSign|FullyQualifiedName~EmergencyCall|FullyQualifiedName~UtilityConsumption|FullyQualifiedName~AuthenticationFlowTests|FullyQualifiedName~OwnEmailChangeHttpTests|FullyQualifiedName~AuthEmailNoticeOutboxTests|FullyQualifiedName~SystemActivityHttpTests|FullyQualifiedName~PaymentAuthorizationHttpTests|FullyQualifiedName~ComplaintAnnouncementUiTests' --logger 'trx;LogFileName=integration.trx' --results-directory artifacts/ci-results
+          dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter 'FullyQualifiedName~Knowledge|FullyQualifiedName~Parking|FullyQualifiedName~RemoteOnlineSign|FullyQualifiedName~EmergencyCall|FullyQualifiedName~UtilityConsumption|FullyQualifiedName~AuthenticationFlowTests|FullyQualifiedName~OwnEmailChangeHttpTests|FullyQualifiedName~AuthEmailNoticeOutboxTests|FullyQualifiedName~SystemActivityHttpTests|FullyQualifiedName~PaymentAuthorizationHttpTests|FullyQualifiedName~ComplaintAnnouncementUiTests|FullyQualifiedName~ApartmentNoticeTests|FullyQualifiedName~ApartmentNoticePostgresTests|FullyQualifiedName~ApartmentNoticeSmtpTransportTests' --logger 'trx;LogFileName=integration.trx' --results-directory artifacts/ci-results
           dotnet test artifacts/ci/bin/PropFlow.BillingCycleTests/debug/PropFlow.BillingCycleTests.dll --filter 'FullyQualifiedName~Reserved_demo_recipient|FullyQualifiedName~Disabled_finance_delivery|FullyQualifiedName~Finance_delivery_config|FullyQualifiedName~Email_failure_keeps_receipt|FullyQualifiedName~Durable_email_worker' --logger 'trx;LogFileName=mail.trx' --results-directory artifacts/ci-results
           PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=propflow_test PGUSER=fixture_owner PGPASSWORD=fixture-ci-only PROPFLOW_RELEASE_POSTGRES_TEST=1 python3 -m unittest discover -s tests/deployment -v
           dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter 'FullyQualifiedName~SupportChatDatabaseTests|FullyQualifiedName~SupportChatRealtimeTests|FullyQualifiedName~ApartmentManagementHttpTests|FullyQualifiedName~ApartmentOwnershipConcurrencyTests|FullyQualifiedName~ResidentOnboardingAtomicTests|FullyQualifiedName~ResidentOnboardingHttpTests|FullyQualifiedName~ResidentManagementHttpTests' --logger 'trx;LogFileName=directories-and-support-chat.trx' --results-directory artifacts/ci-results
@@ -128,6 +128,14 @@ jobs:
           RESIDENT_TEST_BROWSER: /usr/bin/google-chrome
           PROPFLOW_EXCEL_PYTHON: /usr/bin/python3
         run: dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter FullyQualifiedName~Real_excel_download_upload_preview_commit_postgresql_export_and_independent_read --logger 'trx;LogFileName=browser.trx' --results-directory artifacts/ci-results
+      - name: Apartment notices E2E against the exact release images
+        shell: bash
+        env:
+          PROPFLOW_RUN_APARTMENT_NOTICE_E2E: '1'
+          PROPFLOW_NOTICE_PUBLISHED_API: ${{ github.workspace }}/artifacts/excel-real-api
+          PROPFLOW_NOTICE_PUBLISHED_WEB: ${{ github.workspace }}/artifacts/excel-real-web
+          RESIDENT_TEST_BROWSER: /usr/bin/google-chrome
+        run: dotnet test artifacts/ci/bin/PropFlow.IntegrationTests/debug/PropFlow.IntegrationTests.dll --filter FullyQualifiedName~ApartmentNoticeRealE2ETests --logger 'trx;LogFileName=apartment-notices-browser.trx' --results-directory artifacts/ci-results
       - name: Publish exact verified images
         if: ${{ inputs.publish_images }}
         shell: bash
@@ -175,3 +183,11 @@ jobs:
             artifacts/excel-real-e2e/**/network-evidence.json
             artifacts/excel-real-e2e/**/asset-loading-evidence.json
             artifacts/excel-real-e2e/**/failure-*.png
+            artifacts/apartment-notice-real-e2e/**/receipt.json
+            artifacts/apartment-notice-real-e2e/**/browser-result.json
+            artifacts/apartment-notice-real-e2e/**/javascript-evidence.json
+            artifacts/apartment-notice-real-e2e/**/browser-failure.txt
+            artifacts/apartment-notice-real-e2e/**/browser.stderr.log
+            artifacts/apartment-notice-real-e2e/**/progress.log
+            artifacts/apartment-notice-real-e2e/**/network-evidence.json
+            artifacts/apartment-notice-real-e2e/**/*.png
