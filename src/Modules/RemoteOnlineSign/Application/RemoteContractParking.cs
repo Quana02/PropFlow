@@ -23,7 +23,7 @@ public sealed partial class RemoteContractService
     public static void ValidateParkingPdf(byte[] pdf) => ValidateOriginalPdf(pdf, pdf.LongLength);
 
     public async Task OpenParkingDraftAsync(Guid id, Guid admin, Guid buyer, string spaceLabel, DateTimeOffset deadline,
-        byte[] pdf, CancellationToken ct)
+        byte[] pdf, CancellationToken ct, bool forUsage = false)
     {
         await EnsureEligibleResidentAsync(buyer, true, ct);
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
@@ -41,7 +41,8 @@ public sealed partial class RemoteContractService
                 {
                     Id = id, CreatorId = admin, ResidentId = buyer, ParkingBuyerUserId = buyer,
                     SigningMode = RemoteSigningMode.UNSELECTED, Deadline = deadline.ToUniversalTime(),
-                    ContractCode = await codes.NextAsync(now, ct), ContractName = NormalizeContractName($"Mua ô đỗ {spaceLabel}"),
+                    ContractCode = await codes.NextAsync(now, ct),
+                    ContractName = NormalizeContractName(forUsage ? $"Sử dụng ô đỗ {spaceLabel}" : $"Mua ô đỗ {spaceLabel}"),
                     CreatedAt = now, MetadataUpdatedAt = now
                 });
                 await AuditAsync(id, admin, "CONTRACT_CREATED");

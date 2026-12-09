@@ -580,6 +580,40 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTimeOffset?>("DepositClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deposit_closed_at");
+
+                    b.Property<Guid?>("DepositInvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deposit_invoice_id");
+
+                    b.Property<decimal>("DepositPaidVnd")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("deposit_paid_vnd");
+
+                    b.Property<string>("DepositRefundReference")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("deposit_refund_reference");
+
+                    b.Property<decimal?>("DepositRefundVnd")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasColumnName("deposit_refund_vnd");
+
+                    b.Property<DateTimeOffset?>("DepositRemindedFor")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deposit_reminded_for");
+
+                    b.Property<decimal?>("DepositVnd")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasColumnName("deposit_vnd");
+
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
@@ -591,6 +625,10 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("InvoiceId")
                         .HasColumnType("uuid")
                         .HasColumnName("invoice_id");
+
+                    b.Property<DateTimeOffset?>("PaymentDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("payment_due_at");
 
                     b.Property<decimal>("PriceVnd")
                         .HasPrecision(18)
@@ -605,6 +643,10 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ReleasedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("released_at");
+
+                    b.Property<DateTimeOffset?>("RenewalRemindedFor")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("renewal_reminded_for");
 
                     b.Property<Guid>("ResidentId")
                         .HasColumnType("uuid")
@@ -644,9 +686,29 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("status");
 
+                    b.Property<string>("Terms")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)")
+                        .HasDefaultValue("Ô được giữ trong 48 giờ kể từ khi đăng ký. Chủ đầu tư xử lý yêu cầu và gửi hợp đồng.")
+                        .HasColumnName("terms");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<DateTimeOffset?>("UsageEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("usage_ends_at");
+
+                    b.Property<int?>("UsageMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("usage_months");
+
+                    b.Property<DateTimeOffset?>("UsageStartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("usage_starts_at");
 
                     b.Property<bool>("VehicleInside")
                         .HasColumnType("boolean")
@@ -665,6 +727,9 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AreaId");
 
+                    b.HasIndex("DepositInvoiceId")
+                        .IsUnique();
+
                     b.HasIndex("SpaceId")
                         .IsUnique()
                         .HasFilter("released_at IS NULL");
@@ -675,15 +740,21 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "ExpiresAt");
 
+                    b.HasIndex("Status", "UsageEndsAt");
+
                     b.ToTable("parking_purchases", "property_assets", t =>
                         {
+                            t.HasCheckConstraint("ck_parking_purchase_deposit", "deposit_paid_vnd >= 0 AND ((deposit_vnd IS NULL AND deposit_paid_vnd = 0) OR (deposit_vnd > 0 AND deposit_vnd < price_vnd AND deposit_paid_vnd <= deposit_vnd)) AND (deposit_refund_vnd IS NULL OR (deposit_closed_at IS NOT NULL AND deposit_refund_vnd >= 0 AND deposit_refund_vnd <= deposit_paid_vnd))");
+
                             t.HasCheckConstraint("ck_parking_purchase_price", "price_vnd > 0");
 
-                            t.HasCheckConstraint("ck_parking_purchase_release", "(released_at IS NOT NULL) = (status IN ('REJECTED','CANCELLED','EXPIRED'))");
+                            t.HasCheckConstraint("ck_parking_purchase_release", "(released_at IS NOT NULL) = (status IN ('REJECTED','CANCELLED','EXPIRED','USAGE_ENDED'))");
 
                             t.HasCheckConstraint("ck_parking_purchase_sold", "(sold_at IS NOT NULL) = (status = 'SOLD') AND (status <> 'SOLD' OR invoice_id IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_parking_purchase_state", "status IN ('REQUESTED','APPROVED','SIGNING','AWAITING_PAYMENT','SOLD','REJECTED','CANCELLED','EXPIRED')");
+                            t.HasCheckConstraint("ck_parking_purchase_state", "status IN ('REQUESTED','APPROVED','SIGNING','AWAITING_PAYMENT','SOLD','ACTIVE_USAGE','USAGE_ENDED','REJECTED','CANCELLED','EXPIRED')");
+
+                            t.HasCheckConstraint("ck_parking_purchase_usage", "(usage_months IS NULL OR usage_months IN (1,12)) AND ((usage_starts_at IS NULL AND usage_ends_at IS NULL AND status NOT IN ('ACTIVE_USAGE','USAGE_ENDED')) OR (usage_months IS NOT NULL AND usage_starts_at IS NOT NULL AND usage_ends_at IS NOT NULL AND usage_ends_at > usage_starts_at AND status IN ('ACTIVE_USAGE','USAGE_ENDED') AND invoice_id IS NOT NULL))");
                         });
                 });
 
@@ -801,6 +872,11 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("area_id");
 
+                    b.Property<decimal?>("DepositVnd")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasColumnName("deposit_vnd");
+
                     b.Property<bool>("IsForSale")
                         .HasColumnType("boolean")
                         .HasColumnName("is_for_sale");
@@ -824,12 +900,26 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
+                    b.Property<string>("Terms")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)")
+                        .HasDefaultValue("Ô được giữ trong 48 giờ kể từ khi đăng ký. Chủ đầu tư xử lý yêu cầu và gửi hợp đồng.")
+                        .HasColumnName("terms");
+
+                    b.Property<int?>("UsageMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("usage_months");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AreaId", "Archived");
 
                     b.ToTable("parking_spaces", "property_assets", t =>
                         {
+                            t.HasCheckConstraint("ck_parking_space_deposit", "deposit_vnd IS NULL OR (price_vnd IS NOT NULL AND deposit_vnd > 0 AND deposit_vnd < price_vnd)");
+
                             t.HasCheckConstraint("ck_parking_space_for_sale", "NOT is_for_sale OR (price_vnd IS NOT NULL AND price_vnd > 0)");
 
                             t.HasCheckConstraint("ck_parking_space_listing_status", "listing_status IN ('AVAILABLE','PROCESSING','RESERVED','SOLD')");
@@ -837,6 +927,53 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_parking_space_price", "price_vnd IS NULL OR price_vnd >= 0");
 
                             t.HasCheckConstraint("ck_parking_space_status", "status IN ('AVAILABLE','IN_USE','MAINTENANCE')");
+
+                            t.HasCheckConstraint("ck_parking_space_usage_months", "usage_months IS NULL OR (is_for_sale AND usage_months IN (1,12))");
+                        });
+                });
+
+            modelBuilder.Entity("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingUsageRenewal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<Guid>("PurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_id");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("starts_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvoiceId")
+                        .IsUnique();
+
+                    b.HasIndex("PurchaseId", "StartsAt")
+                        .IsUnique();
+
+                    b.ToTable("parking_usage_renewals", "property_assets", t =>
+                        {
+                            t.HasCheckConstraint("ck_parking_usage_renewal_period", "ends_at > starts_at");
+
+                            t.HasCheckConstraint("ck_parking_usage_renewal_status", "status IN ('PENDING','PAID','EXPIRED') AND (status <> 'PAID' OR invoice_id IS NOT NULL)");
                         });
                 });
 
@@ -996,6 +1133,15 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
                     b.HasOne("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingArea", null)
                         .WithMany("Spaces")
                         .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingUsageRenewal", b =>
+                {
+                    b.HasOne("PropFlow.Modules.PropertyAssets.Domain.Parking.ParkingPurchase", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -9,7 +9,8 @@ using PropFlow.Shared.Messaging;
 
 namespace PropFlow.Modules.PropertyAssets.Infrastructure.Parking;
 
-public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDependencies services, TimeProvider clock, ILogger<ParkingSales>? logger = null)
+public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDependencies services, TimeProvider clock,
+    ILogger<ParkingSales>? logger = null, IParkingUsageDependencies? usage = null)
 {
     public const string SaleOpenedEvent = "ParkingSaleOpened";
     private DbSet<ParkingPurchase> Purchases => db.Set<ParkingPurchase>();
@@ -22,18 +23,21 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
         if (area.Version != input.ExpectedVersion) throw ParkingWorkspace.Changed();
         var space = area.PublishedSpace(spaceId);
         var wasForSale = space.IsForSale;
-        space.SetSale(input.Open);
+        var previousTerm = space.UsageMonths;
+        space.SetSale(input.Open, input.UsageMonths);
         var now = Now;
         area.Touch(actor, now);
         db.Add(new ParkingAction(areaId, input.Open ? "SPACE_SALE_OPENED" : "SPACE_SALE_CLOSED", actor, now, spaceId));
-        if (input.Open && !wasForSale && space.Status == "AVAILABLE")
+        if (input.Open && (!wasForSale || previousTerm != space.UsageMonths) && space.Status == "AVAILABLE")
         {
             var label = area.Published!.Shapes.Single(shape => shape.Id == spaceId).Label;
             var payload = JsonSerializer.Serialize(new
             {
                 AreaId = areaId,
-                Title = "Mở bán ô đỗ xe",
-                Message = $"Ban quản lý vừa mở bán ô {label} tại bãi {area.Name}. Mở sơ đồ để xem giá và gửi yêu cầu mua."
+                Title = space.UsageMonths is null ? "Mở bán ô đỗ xe" : "Mở đăng ký sử dụng ô đỗ",
+                Message = space.UsageMonths is null
+                    ? $"Ban quản lý vừa mở bán ô {label} tại bãi {area.Name}. Mở sơ đồ để xem giá và gửi yêu cầu mua."
+                    : $"Ban quản lý vừa mở đăng ký ô {label} tại bãi {area.Name}. Mở sơ đồ để xem phí và kỳ sử dụng."
             });
             db.ResidentEvents.Add(new OutboxEvent(SaleOpenedEvent, spaceId, payload, now));
         }
@@ -48,13 +52,16 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var area = await BasicAreaLockedAsync(areaId, ct);
         var space = area.PublishedSpace(input.SpaceId);
-        var prior = await Purchases.SingleOrDefaultAsync(x => x.SpaceId == space.Id && x.ReleasedAt == null, ct);
-        if (prior?.BuyerUserId == actor) return View(prior);
+        var prior = await Purchases.SingleOrDefaultAsync(x => x.SpaceId == space.Id && x.ReleasedAt == null && x.BuyerUserId == actor, ct);
+        if (prior is not null) return View(prior);
+        if (space.UsageMonths != input.ExpectedUsageMonths || space.Terms != (input.ExpectedTerms ?? ParkingOfferTerms.Default)
+            || input.ExpectedDepositVnd is not null && input.ExpectedDepositVnd != space.DepositVnd)
+            throw new ParkingFailure(409, "parking_terms_changed", "Điều khoản, kỳ sử dụng hoặc mức cọc đã thay đổi. Vui lòng tải lại sơ đồ.");
         var now = Now;
         space.Reserve(input.ExpectedPriceVnd);
         var label = area.Published!.Shapes.Single(shape => shape.Id == space.Id).Label;
         var purchase = new ParkingPurchase(area.Id, space, label, actor, buyer.ResidentId, buyer.ApartmentId,
-            buyer.Name, now, now.AddDays(2));
+            buyer.Name, now, now.AddDays(2), input.ExpectedDepositVnd);
         Purchases.Add(purchase);
         await SaveAsync(area, purchase, actor, "PURCHASE_REQUESTED", ct);
         await transaction.CommitAsync(ct);
@@ -67,18 +74,31 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
         query = scope switch
         {
             "RESIDENT" => query.Where(p => p.BuyerUserId == actor),
-            "ADMIN" => query.Where(p => p.Status == ParkingPurchaseStatus.Requested || p.Status == ParkingPurchaseStatus.Approved || p.SigningAdminId == actor),
+            "ADMIN" => query.Where(p => p.Status == ParkingPurchaseStatus.Requested || p.Status == ParkingPurchaseStatus.Approved ||
+                p.SigningAdminId == actor || p.DepositVnd != null && p.SigningAdminId == null && p.ReleasedAt != null),
             "STAFF" => query.Where(p => p.Status == ParkingPurchaseStatus.Sold && p.StaffUserId == actor),
             "MANAGER" => query,
             _ => throw NotFound()
         };
         var recent = await query.OrderByDescending(p => p.CreatedAt)
             .Select(p => new { Purchase = p, HasDraft = db.Set<ParkingPurchaseDocument>().Any(d => d.PurchaseId == p.Id) }).ToArrayAsync(ct);
+        var usageIds = recent.Where(row => row.Purchase.UsageMonths != null).Select(row => row.Purchase.Id).ToArray();
+        ParkingUsageRenewal[] renewals = scope == "STAFF" || usageIds.Length == 0 ? [] : await Renewals.AsNoTracking()
+            .Where(renewal => usageIds.Contains(renewal.PurchaseId)).OrderByDescending(renewal => renewal.StartsAt).ToArrayAsync(ct);
+        var history = renewals.ToLookup(renewal => renewal.PurchaseId);
         return recent.Select(row => scope switch
         {
-            "STAFF" => View(row.Purchase) with { ContractId = null, InvoiceId = null, PriceVnd = 0 },
-            "MANAGER" => View(row.Purchase) with { ContractId = null },
-            _ => View(row.Purchase, row.HasDraft)
+            "STAFF" => View(row.Purchase) with
+            {
+                ContractId = null, InvoiceId = null, PriceVnd = 0, DepositVnd = null, DepositInvoiceId = null,
+                DepositPaidVnd = 0, DepositRefundVnd = null, DepositRefundReference = null
+            },
+            "MANAGER" => View(row.Purchase, renewals: history[row.Purchase.Id]) with
+            {
+                ContractId = null, DepositInvoiceId = null, DepositRefundReference = null
+            },
+            "RESIDENT" => View(row.Purchase, renewals: history[row.Purchase.Id]) with { DepositRefundReference = null },
+            _ => View(row.Purchase, row.HasDraft, history[row.Purchase.Id])
         }).ToArray();
     }
 
@@ -124,7 +144,10 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
         }, ct, hasDraft: true);
         var source = await db.Set<ParkingPurchaseDocument>().AsNoTracking().SingleAsync(document => document.PurchaseId == id, ct);
         var buyer = await Purchases.Where(p => p.Id == id).Select(p => p.BuyerUserId).SingleAsync(ct);
-        await services.OpenSigningAsync(id, admin, buyer, claim.SpaceLabel, claim.ExpiresAt, source.Pdf, ct);
+        if (claim.UsageMonths is not null)
+            await Usage.OpenUsageSigningAsync(id, admin, buyer, claim.SpaceLabel, claim.ExpiresAt, source.Pdf, ct);
+        else
+            await services.OpenSigningAsync(id, admin, buyer, claim.SpaceLabel, claim.ExpiresAt, source.Pdf, ct);
         return claim with { ContractId = id };
     }
 
@@ -155,6 +178,8 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
         var space = area.PublishedSpace(purchase.SpaceId);
         if (purchase.ApartmentId != apartment)
             throw new ParkingFailure(409, "parking_buyer_residence_changed", "Cư dân không còn ở căn hộ đã đăng ký mua ô đỗ.");
+        if (purchase.Status == ParkingPurchaseStatus.Expired && purchase.UsageMonths != space.UsageMonths)
+            throw new ParkingFailure(409, "parking_terms_changed", "Kỳ sử dụng của ô đỗ đã thay đổi.");
         if (purchase.Status == ParkingPurchaseStatus.Expired)
             space.Reserve(purchase.PriceVnd);
         else if (space.ListingStatus != ParkingListingStatus.Reserved)
@@ -240,9 +265,13 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
     public async Task ReconcileAsync(CancellationToken ct)
     {
         var now = Now;
+        var reminderWindow = now + UsageRenewalWindow;
         var candidates = await Purchases.AsNoTracking().Where(p => p.Status == ParkingPurchaseStatus.Signing
                 || p.Status == ParkingPurchaseStatus.AwaitingPayment
-                || (p.Status == ParkingPurchaseStatus.Requested || p.Status == ParkingPurchaseStatus.Approved) && p.ExpiresAt <= now)
+                || p.Status == ParkingPurchaseStatus.ActiveUsage && p.UsageEndsAt <= reminderWindow
+                || (p.Status == ParkingPurchaseStatus.Requested || p.Status == ParkingPurchaseStatus.Approved)
+                    && (p.ExpiresAt <= now || p.DepositVnd != null)
+                || p.DepositVnd != null && p.ReleasedAt != null && p.UsageStartsAt == null && p.DepositClosedAt == null)
             .OrderBy(p => p.UpdatedAt).ToArrayAsync(ct);
         foreach (var purchase in candidates)
         {
@@ -260,9 +289,31 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
     private async Task ReconcilePurchaseAsync(ParkingPurchase purchase, CancellationToken ct)
     {
         var actor = purchase.SigningAdminId ?? purchase.ApprovedBy ?? purchase.BuyerUserId;
+        if (purchase.ReleasedAt is not null)
+        {
+            await CloseReleasedDepositAsync(purchase.Id, actor, ct);
+            return;
+        }
+        if (purchase.Status == ParkingPurchaseStatus.ActiveUsage)
+        {
+            await ReconcileUsageAsync(purchase, actor, ct);
+            return;
+        }
+        if (purchase.PaymentDueAt is not null && purchase.Status == ParkingPurchaseStatus.AwaitingPayment)
+        {
+            await QueueDepositReminderAsync(purchase, actor, ct);
+            await ReconcileTimedBalanceAsync(purchase, actor, ct);
+            return;
+        }
         if (purchase.CanCancel)
         {
-            await ReleaseFromWorkerAsync(purchase, actor, ParkingPurchaseStatus.Expired, ct);
+            if (purchase.ExpiresAt <= Now)
+                await ReleaseFromWorkerAsync(purchase, actor, ParkingPurchaseStatus.Expired, ct);
+            else
+            {
+                await ReconcilePendingDepositAsync(purchase, actor, ct);
+                await QueueDepositReminderAsync(purchase, actor, ct);
+            }
             return;
         }
         var signing = await services.ReadSigningAsync(purchase.Id, purchase.BuyerUserId, Now, ct);
@@ -291,14 +342,18 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
                     return Task.CompletedTask;
                 }, ct);
         }
-        if (signing?.FullySigned != true) return;
+        if (signing?.FullySigned != true)
+        {
+            await QueueDepositReminderAsync(purchase, actor, ct);
+            return;
+        }
 
         if (purchase.Status == ParkingPurchaseStatus.Signing)
         {
             await IssueSignedPurchaseAsync(purchase, actor, ct);
             return;
         }
-        if (purchase.InvoiceId is not { } invoiceId || await services.ConfirmedPaymentAsync(invoiceId, ct) != purchase.PriceVnd) return;
+        if (purchase.InvoiceId is not { } invoiceId || await services.ConfirmedPaymentAsync(invoiceId, ct) != purchase.BalanceDue) return;
         await ChangeAsync(purchase.Id, actor, "PURCHASE_SOLD", (current, space, now) =>
         {
             current.Complete(now);
@@ -310,12 +365,15 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
     private async Task<Guid> IssueSignedPurchaseAsync(ParkingPurchase purchase, Guid actor, CancellationToken ct)
     {
         var buyer = new ParkingBuyer(purchase.ResidentId, purchase.ApartmentId, purchase.ResidentName);
-        var invoice = await services.IssueInvoiceAsync(purchase.Id, buyer, purchase.BuyerUserId, purchase.SpaceLabel, actor, purchase.PriceVnd, ct);
+        var (invoice, deadline) = purchase.UsageMonths is null
+            ? await services.IssueInvoiceAsync(purchase.Id, buyer, purchase.BuyerUserId, purchase.SpaceLabel, actor, purchase.BalanceDue,
+                ct, enforceDeadline: purchase.DepositVnd is not null)
+            : await IssueInitialUsageInvoiceAsync(purchase, buyer, actor, ct);
         try
         {
             await ChangeAsync(purchase.Id, actor, "PURCHASE_INVOICE_ISSUED", (current, _, now) =>
             {
-                current.AwaitPayment(invoice, now);
+                current.AwaitPayment(invoice, now, deadline);
                 return Task.CompletedTask;
             }, ct);
         }
@@ -392,10 +450,14 @@ public sealed class ParkingSales(PropertyAssetsDbContext db, IParkingSaleDepende
     private static string RequiredNote(string? value) => value?.Trim() is { Length: > 0 and <= 400 } note
         ? note : throw new ParkingFailure(400, "parking_note_invalid", "Nhập lý do hoặc nội dung tối đa 400 ký tự.");
 
-    private static ParkingPurchaseView View(ParkingPurchase purchase, bool hasDraft = false) => new(purchase.Id, purchase.AreaId,
+    private static ParkingPurchaseView View(ParkingPurchase purchase, bool hasDraft = false, IEnumerable<ParkingUsageRenewal>? renewals = null) => new(purchase.Id, purchase.AreaId,
         purchase.SpaceId, purchase.SpaceLabel, purchase.ApartmentId, purchase.ResidentName, purchase.PriceVnd, purchase.Status,
         purchase.ExpiresAt, purchase.ContractReady ? purchase.Id : null, purchase.InvoiceId, purchase.Reason,
-        purchase.VehiclePlate, purchase.StaffUserId, purchase.VehicleVerified, purchase.HandedOver, purchase.VehicleInside, purchase.CanCancel, hasDraft);
+        purchase.VehiclePlate, purchase.StaffUserId, purchase.VehicleVerified, purchase.HandedOver, purchase.VehicleInside, purchase.CanCancel, hasDraft,
+        purchase.UsageMonths, purchase.UsageStartsAt, purchase.UsageEndsAt, purchase.PaymentDueAt,
+        renewals?.Select(r => new ParkingUsageRenewalView(r.StartsAt, r.EndsAt, r.InvoiceId, r.Status)).ToArray(),
+        purchase.Terms, purchase.DepositVnd, purchase.DepositInvoiceId, purchase.DepositPaidVnd, purchase.DepositClosedAt is not null,
+        purchase.DepositRefundVnd, purchase.DepositRefundReference);
 
     private static ParkingFailure NotFound() => new(404, "parking_purchase_not_found", "Không tìm thấy yêu cầu trong phạm vi của bạn.");
 }

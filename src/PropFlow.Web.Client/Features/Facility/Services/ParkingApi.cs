@@ -16,6 +16,8 @@ public sealed class ParkingApi(AuthenticatedApiClient api)
         api.SendAsync<ParkingPurchaseView>(HttpMethod.Post, $"api/v1/resident/parking-areas/{area}/purchases", input, ct: ct);
     public Task<ApiResult<EmptyResponse>> ConfigureSaleAsync(Guid area, Guid space, ConfigureParkingSale input, CancellationToken ct) =>
         api.SendAsync<EmptyResponse>(HttpMethod.Put, $"{Root}/{area}/spaces/{space}/sale", input, ct: ct);
+    public Task<ApiResult<EmptyResponse>> UpdateOfferAsync(Guid area, Guid space, UpdateParkingOffer input, CancellationToken ct) =>
+        api.SendAsync<EmptyResponse>(HttpMethod.Put, $"{Root}/{area}/spaces/{space}/offer", input, ct: ct);
     public Task<ApiResult<ParkingPurchaseView>> ChangePurchaseAsync(string scope, Guid id, string action,
         HttpMethod method, object? input, CancellationToken ct) =>
         api.SendAsync<ParkingPurchaseView>(method, $"{PurchaseRoot(scope)}/{id}/{action}", input, ct: ct);

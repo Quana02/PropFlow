@@ -135,6 +135,8 @@ public sealed partial class BillingCycle(BillingDbContext db, IBillingHouseholdD
                     InvoiceType.MONTHLY_RENTAL => ("Hóa đơn tiền thuê tháng mới", $"Tiền thuê: {FinanceDocuments.Money(rental)}."),
                     InvoiceType.SERVICE_REQUEST => ("Hóa đơn yêu cầu dịch vụ mới", $"Chi phí yêu cầu: {FinanceDocuments.Money(service)}."),
                     InvoiceType.PARKING_PURCHASE => ("Hóa đơn mua ô đỗ xe", $"Tiền mua ô đỗ: {FinanceDocuments.Money(service)}."),
+                    InvoiceType.PARKING_USAGE => ("Hóa đơn phí sử dụng ô đỗ", $"Phí sử dụng ô đỗ: {FinanceDocuments.Money(service)}."),
+                    InvoiceType.PARKING_DEPOSIT => ("Hóa đơn đặt cọc ô đỗ", $"Tiền cọc ô đỗ: {FinanceDocuments.Money(service)}."),
                     _ when rentalDetails.Length > 0 => ("Hóa đơn phí dịch vụ mới",
                         $"Phí dịch vụ: {FinanceDocuments.Money(service)}.{rentalDetails} Tổng cộng: {FinanceDocuments.Money(service + rental)}."),
                     _ => ("Hóa đơn phí dịch vụ mới", $"Tổng phí dịch vụ: {FinanceDocuments.Money(service)}.")
@@ -167,7 +169,8 @@ public sealed partial class BillingCycle(BillingDbContext db, IBillingHouseholdD
         // Existing issued demo invoices also need documents. Resolve the household at issue date,
         // never guess a recipient from the apartment's current owner or all residents.
         var existing = await db.Invoices.AsNoTracking().Where(x => x.Status == InvoiceStatus.ISSUED
-            && x.Type != InvoiceType.SERVICE_REQUEST && x.Type != InvoiceType.PARKING_PURCHASE && x.SourceServiceRequestId == null
+            && x.Type != InvoiceType.SERVICE_REQUEST && x.Type != InvoiceType.PARKING_PURCHASE && x.Type != InvoiceType.PARKING_USAGE
+            && x.Type != InvoiceType.PARKING_DEPOSIT && x.SourceServiceRequestId == null
             && (onlyInvoiceId == null || x.Id == onlyInvoiceId) && !db.InvoiceRecipients.Any(r => r.InvoiceId == x.Id)).ToArrayAsync(ct);
         foreach (var group in existing.GroupBy(x => x.IssueDate ?? x.BillingPeriodStart)) {
             var heads = await directory.ListAsync(group.Key, ct);

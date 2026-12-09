@@ -23,6 +23,9 @@ public sealed class ParkingSalesController(ParkingSales sales) : ControllerBase
     [Authorize(Roles = "RESIDENT"), HttpPost("resident/parking-purchases/{id:guid}/cancel")]
     public Task<IActionResult> Cancel(Guid id, CancellationToken ct) => Run(() => sales.CancelAsync(id, Actor, ct));
 
+    [Authorize(Roles = "RESIDENT"), HttpPost("resident/parking-purchases/{id:guid}/renew")]
+    public Task<IActionResult> RenewUsage(Guid id, CancellationToken ct) => Run(() => sales.RequestRenewalAsync(id, Actor, ct));
+
     [Authorize(Roles = "RESIDENT"), HttpPut("resident/parking-purchases/{id:guid}/vehicle")]
     public Task<IActionResult> Vehicle(Guid id, ParkingVehicleInput input, CancellationToken ct) =>
         Run(() => sales.RegisterVehicleAsync(id, Actor, input.Plate, ct));
@@ -37,6 +40,13 @@ public sealed class ParkingSalesController(ParkingSales sales) : ControllerBase
     [Authorize(Policy = PropertyAssetsAuthorizationPolicies.Manage), HttpGet("parking-purchases")]
     public Task<IActionResult> ManagerList(CancellationToken ct) => Run(() => sales.ListAsync("MANAGER", Actor, ct));
 
+    [Authorize(Policy = PropertyAssetsAuthorizationPolicies.Manage), HttpPut("parking-areas/{area:guid}/spaces/{id:guid}/offer")]
+    public async Task<IActionResult> UpdateOffer(Guid area, Guid id, UpdateParkingOffer input, CancellationToken ct)
+    {
+        try { await sales.ConfigureOfferAsync(area, id, input, Actor, ct); return NoContent(); }
+        catch (ParkingFailure failure) { return Failure(failure); }
+    }
+
     [Authorize(Policy = PropertyAssetsAuthorizationPolicies.Manage), HttpGet("parking-purchases/staff-options")]
     public Task<IActionResult> StaffOptions(CancellationToken ct) => Run(() => sales.StaffAsync(ct));
 
@@ -46,6 +56,13 @@ public sealed class ParkingSalesController(ParkingSales sales) : ControllerBase
 
     [Authorize(Roles = "ADMIN"), HttpGet("admin/parking-purchases")]
     public Task<IActionResult> AdminList(CancellationToken ct) => Run(() => sales.ListAsync("ADMIN", Actor, ct));
+
+    [Authorize(Roles = "ADMIN"), HttpPost("admin/parking-purchases/{id:guid}/approve")]
+    public Task<IActionResult> ApproveUsage(Guid id, CancellationToken ct) => Run(() => sales.ApproveUsageAsync(id, Actor, ct));
+
+    [Authorize(Roles = "ADMIN"), HttpPost("admin/parking-purchases/{id:guid}/deposit-resolution")]
+    public Task<IActionResult> RecordDepositResolution(Guid id, ResolveParkingDeposit input, CancellationToken ct) =>
+        Run(() => sales.ResolveDepositAsync(id, Actor, input, ct));
 
     [Authorize(Roles = "ADMIN"), HttpPost("admin/parking-purchases/{id:guid}/invoice")]
     public Task<IActionResult> SendInvoice(Guid id, CancellationToken ct) => Run(() => sales.IssueAndSendInvoiceAsync(id, Actor, ct));

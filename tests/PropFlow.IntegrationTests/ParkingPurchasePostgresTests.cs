@@ -286,15 +286,200 @@ public sealed class ParkingPurchasePostgresTests
         finally { await TestDatabaseSafety.DropAsync(admin, name); }
     }
 
+    [ParkingPostgresFact]
+    public async Task Usage_reserves_for_one_resident_requires_approval_and_renews_without_staff_assignment()
+    {
+        var target = new NpgsqlConnectionStringBuilder(TestDatabaseConfiguration.GetConnectionString()) { Pooling = false, Database = "postgres" };
+        await using var admin = new NpgsqlConnection(target.ConnectionString);
+        await admin.OpenAsync();
+        var name = "propflow_parking_test_" + Guid.NewGuid().ToString("N");
+        await TestDatabaseSafety.CreateAsync(admin, name);
+        try
+        {
+            target.Database = name;
+            var assetsOptions = new DbContextOptionsBuilder<PropertyAssetsDbContext>()
+                .UseNpgsql(target.ConnectionString, o => o.MigrationsHistoryTable("__EFMigrationsHistory", "property_assets")).Options;
+            var billingOptions = new DbContextOptionsBuilder<BillingDbContext>()
+                .UseNpgsql(target.ConnectionString, o => o.MigrationsHistoryTable("__EFMigrationsHistory", "billing")).Options;
+            var paymentOptions = new DbContextOptionsBuilder<PaymentsDbContext>()
+                .UseNpgsql(target.ConnectionString, o => o.MigrationsHistoryTable("__EFMigrationsHistory", "payments")).Options;
+            await using (var billing = new BillingDbContext(billingOptions)) await billing.Database.MigrateAsync();
+            await using (var payments = new PaymentsDbContext(paymentOptions)) await payments.Database.MigrateAsync();
+            var clock = new TestClock();
+            var gateway = new SaleDependencies(billingOptions, paymentOptions) { Clock = clock };
+            var user = Guid.NewGuid();
+            var other = Guid.NewGuid();
+            var manager = Guid.NewGuid();
+            var investor = Guid.NewGuid();
+            var slot = new ParkingShape(Guid.NewGuid(), "SPACE", "A01", 20, 20, 100, 150);
+            const decimal price = 100_000m;
+            Guid areaId;
+            await using (var setup = new PropertyAssetsDbContext(assetsOptions))
+            {
+                await setup.Database.MigrateAsync();
+                var workspace = new ParkingWorkspace(new EfParkingStore(setup), new UnusedRecognition(), clock);
+                var area = await workspace.CreateAsync(new("Bãi xe theo kỳ"), manager, default);
+                area = await workspace.SaveAsync(area.Id, new(area.Version, area.Name, ParkingDrawing.Empty with { Shapes = [slot] }), manager, default);
+                area = await workspace.PublishAsync(area.Id, new(area.Version), manager, default);
+                area = await workspace.UpdatePricesAsync(area.Id, new(area.Version, price), manager, default);
+                areaId = area.Id;
+            }
+            async Task<T> Call<T>(Func<ParkingSales, Task<T>> action)
+            {
+                await using var db = new PropertyAssetsDbContext(assetsOptions);
+                return await action(new ParkingSales(db, gateway, clock, usage: gateway));
+            }
+            async Task<ParkingAreaView> Read()
+            {
+                await using var db = new PropertyAssetsDbContext(assetsOptions);
+                return (await new EfParkingStore(db).ReadAsync(areaId, default))!;
+            }
+            async Task Tick() => await Call(async flow => { await flow.ReconcileAsync(default); return true; });
+            async Task<ParkingPurchaseView> Mine() => Assert.Single(await Call(flow => flow.ListAsync("RESIDENT", user, default)));
+            async Task Pay(Guid invoice, decimal amount = price)
+            {
+                await using var db = new PaymentsDbContext(paymentOptions);
+                var payment = new Payment(Guid.NewGuid().ToString("N"), invoice, amount, "BANK_TRANSFER", clock.UtcNow, clock.UtcNow, user);
+                payment.Confirm(investor, amount, clock.UtcNow);
+                db.Payments.Add(payment);
+                await db.SaveChangesAsync();
+            }
+
+            var version = (await Read()).Version;
+            await Call(async flow => { await flow.ConfigureAsync(areaId, slot.Id, new(version, true, 1), manager, default); return true; });
+            const decimal deposit = 20_000m;
+            const string terms = "Giữ ô theo thời hạn đã xác nhận.";
+            await Call(async flow =>
+            {
+                await flow.ConfigureOfferAsync(areaId, slot.Id, new((await Read()).Version, terms, deposit), manager, default);
+                return true;
+            });
+            Assert.Equal("parking_terms_changed", (await Assert.ThrowsAsync<ParkingFailure>(() =>
+                Call(flow => flow.RequestAsync(areaId, new(slot.Id, price, 1, deposit, ParkingOfferTerms.Default), user, default)))).Code);
+            async Task<(Guid Resident, ParkingPurchaseView? Request)> TryRequest(Guid resident)
+            {
+                try { return (resident, await Call(flow => flow.RequestAsync(areaId, new(slot.Id, price, 1, deposit, terms), resident, default))); }
+                catch (ParkingFailure failure) when (failure.Code == "parking_sale_unavailable") { return (resident, null); }
+            }
+            var applicants = await Task.WhenAll(TryRequest(user), TryRequest(other));
+            var winner = Assert.Single(applicants, applicant => applicant.Request is not null);
+            user = winner.Resident;
+            other = Assert.Single(applicants, applicant => applicant.Request is null).Resident;
+            var requested = winner.Request!;
+            Assert.Equal(requested.Id, Assert.Single(await Call(flow => flow.ListAsync("ADMIN", investor, default))).Id);
+            Assert.Equal(terms, requested.Terms);
+            Assert.Equal(ParkingListingStatus.Reserved, Assert.Single((await Read()).Spaces).ListingStatus);
+            Assert.Equal(requested.Id, (await Call(flow => flow.RequestAsync(areaId, new(slot.Id, price, 1), user, default))).Id);
+            using var pdf = new MemoryStream("%PDF-1.4"u8.ToArray());
+            await Assert.ThrowsAsync<ParkingFailure>(() => Call(flow => flow.SignAsync(requested.Id, investor, default, pdf)));
+            Assert.Equal("parking_deposit_pending", (await Assert.ThrowsAsync<ParkingFailure>(() =>
+                Call(flow => flow.ApproveUsageAsync(requested.Id, investor, default)))).Code);
+            await Tick();
+            var depositInvoice = (await Mine()).DepositInvoiceId!.Value;
+            await Pay(depositInvoice, deposit);
+            await Tick();
+            Assert.Equal(deposit, (await Mine()).DepositPaidVnd);
+            await Call(flow => flow.ApproveUsageAsync(requested.Id, investor, default));
+            Assert.Equal(ParkingListingStatus.Reserved, Assert.Single((await Read()).Spaces).ListingStatus);
+            pdf.Position = 0;
+            await Call(flow => flow.SignAsync(requested.Id, investor, default, pdf));
+            gateway.Signing = new("COMPLETED", true, true);
+            await Tick();
+            var awaitingFee = await Mine();
+            Assert.Equal(ParkingPurchaseStatus.AwaitingPayment, awaitingFee.Status);
+            await using (var billing = new BillingDbContext(billingOptions))
+                Assert.Equal(price - deposit, (await new InvoiceFinancialSource(billing).FindAsync(awaitingFee.InvoiceId!.Value, default))!.TotalAmount);
+            await Pay(awaitingFee.InvoiceId!.Value, price - deposit);
+            await Tick();
+            var active = await Mine();
+            Assert.Equal(ParkingPurchaseStatus.ActiveUsage, active.Status);
+            Assert.Equal(ParkingListingStatus.AssignedUsage, Assert.Single((await Read()).Spaces).ListingStatus);
+            Assert.Null(active.Renewals?.SingleOrDefault());
+
+            var oldEnd = active.UsageEndsAt!.Value;
+            clock.UtcNow = oldEnd.AddDays(-2);
+            await Tick();
+            await Tick();
+            await using (var db = new PropertyAssetsDbContext(assetsOptions))
+                Assert.Single(await db.ResidentEvents.Where(x => x.Name == ParkingSales.UsageRenewalReminderEvent).ToListAsync());
+            await Call(flow => flow.RequestRenewalAsync(requested.Id, user, default));
+            await Call(flow => flow.RequestRenewalAsync(requested.Id, user, default));
+            await Tick();
+            var pending = Assert.Single((await Mine()).Renewals!);
+            Assert.Equal(oldEnd, pending.StartsAt);
+            await Pay(pending.InvoiceId!.Value);
+            await Tick();
+            var renewed = await Mine();
+            Assert.Equal(oldEnd.AddMonths(1), renewed.UsageEndsAt);
+            Assert.Equal(ParkingUsageRenewal.Paid, Assert.Single(renewed.Renewals!).Status);
+
+            await Assert.ThrowsAsync<ParkingFailure>(() => Call(flow => flow.AssignAsync(requested.Id, manager, gateway.StaffId, default)));
+            Assert.Empty(await Call(flow => flow.ListAsync("STAFF", gateway.StaffId, default)));
+            await Call(flow => flow.RegisterVehicleAsync(requested.Id, user, "43A12345", default));
+            await Assert.ThrowsAsync<ParkingFailure>(() => Call(flow => flow.OperateAsync(requested.Id, gateway.StaffId, new("HANDOVER", null), default)));
+            clock.UtcNow = renewed.UsageEndsAt!.Value.AddDays(-1);
+            await Call(flow => flow.RequestRenewalAsync(requested.Id, user, default));
+            await Tick();
+            var unpaid = Assert.Single((await Mine()).Renewals!, item => item.Status == ParkingUsageRenewal.Pending);
+            clock.UtcNow = renewed.UsageEndsAt!.Value.AddMinutes(1);
+            await Tick();
+            Assert.Equal(ParkingPurchaseStatus.UsageEnded, (await Mine()).Status);
+            Assert.Contains((await Mine()).Renewals!, item => item.InvoiceId == unpaid.InvoiceId && item.Status == ParkingUsageRenewal.Expired);
+            await using (var billing = new BillingDbContext(billingOptions))
+                Assert.Equal("CANCELLED", (await new InvoiceFinancialSource(billing).FindAsync(unpaid.InvoiceId!.Value, default))?.Status);
+            Assert.Equal(ParkingListingStatus.Available, Assert.Single((await Read()).Spaces).ListingStatus);
+            var next = await Call(flow => flow.RequestAsync(areaId, new(slot.Id, price, 1, ExpectedTerms: terms), other, default));
+            Assert.Equal(ParkingPurchaseStatus.Requested, next.Status);
+            Assert.NotEqual(requested.Id, next.Id);
+            await Call(flow => flow.RejectAsync(next.Id, investor, "Đăng ký chưa đủ điều kiện", default));
+            Assert.Equal(ParkingListingStatus.Available, Assert.Single((await Read()).Spaces).ListingStatus);
+            var abandoned = await Call(flow => flow.RequestAsync(areaId, new(slot.Id, price, 1, deposit, terms), other, default));
+            await Tick();
+            async Task<ParkingPurchaseView> OtherRequest(Guid id) =>
+                Assert.Single(await Call(flow => flow.ListAsync("RESIDENT", other, default)), request => request.Id == id);
+            await Pay((await OtherRequest(abandoned.Id)).DepositInvoiceId!.Value, deposit);
+            clock.UtcNow = abandoned.ExpiresAt.AddHours(-12);
+            await Tick();
+            await Tick();
+            await using (var assets = new PropertyAssetsDbContext(assetsOptions))
+                Assert.Single(await assets.ResidentEvents.Where(item =>
+                    item.Name == ParkingSales.DepositDeadlineReminderEvent && item.SourceId == abandoned.Id).ToListAsync());
+            clock.UtcNow = abandoned.ExpiresAt.AddSeconds(1);
+            await Tick();
+            await Tick();
+            Assert.Equal(ParkingListingStatus.Available, Assert.Single((await Read()).Spaces).ListingStatus);
+            var expired = await OtherRequest(abandoned.Id);
+            Assert.Equal(ParkingPurchaseStatus.Expired, expired.Status);
+            Assert.True(expired.DepositClosed);
+            Assert.Equal(0m, expired.DepositRefundVnd);
+            Assert.Contains(await Call(flow => flow.ListAsync("ADMIN", investor, default)), request => request.Id == expired.Id);
+
+            var withdrawn = await Call(flow => flow.RequestAsync(areaId, new(slot.Id, price, 1, deposit, terms), other, default));
+            await Tick();
+            await Pay((await OtherRequest(withdrawn.Id)).DepositInvoiceId!.Value, deposit / 2);
+            await Call(flow => flow.CancelAsync(withdrawn.Id, other, default));
+            await Tick();
+            var closed = await OtherRequest(withdrawn.Id);
+            Assert.True(closed.DepositClosed);
+            Assert.Equal(deposit / 2, closed.DepositPaidVnd);
+            Assert.Null(closed.DepositRefundVnd);
+            var refunded = await Call(flow => flow.ResolveDepositAsync(withdrawn.Id, investor, new(deposit / 2, "Đã đối soát hoàn cọc"), default));
+            Assert.Equal(deposit / 2, refunded.DepositRefundVnd);
+        }
+        finally { await TestDatabaseSafety.DropAsync(admin, name); }
+    }
+
     private sealed class TestClock : TimeProvider
     {
         public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
         public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
-    private sealed class SaleDependencies(DbContextOptions<BillingDbContext> billingOptions, DbContextOptions<PaymentsDbContext> paymentOptions) : IParkingSaleDependencies
+    private sealed class SaleDependencies(DbContextOptions<BillingDbContext> billingOptions, DbContextOptions<PaymentsDbContext> paymentOptions)
+        : IParkingSaleDependencies, IParkingUsageDependencies
     {
         public ParkingBuyer Buyer { get; } = new(Guid.NewGuid(), Guid.NewGuid(), "Cư dân thử");
+        public TimeProvider Clock { get; init; } = TimeProvider.System;
         public Guid StaffId { get; } = Guid.NewGuid();
         public ParkingSigningState? Signing { get; set; }
         public bool FailOpeningDraft { get; set; }
@@ -319,18 +504,76 @@ public sealed class ParkingPurchasePostgresTests
             return Task.CompletedTask;
         }
         public Task<ParkingSigningState?> ReadSigningAsync(Guid id, Guid buyer, DateTimeOffset now, CancellationToken ct) => Task.FromResult(Signing);
-        public async Task<Guid> IssueInvoiceAsync(Guid id, ParkingBuyer buyer, Guid user, string label, Guid manager, decimal price, CancellationToken ct)
+        public async Task<(Guid Id, DateTimeOffset? Deadline)> IssueInvoiceAsync(Guid id, ParkingBuyer buyer, Guid user, string label,
+            Guid admin, decimal price, CancellationToken ct, bool enforceDeadline = false)
         {
             await using var db = new BillingDbContext(billingOptions);
             var invoicing = new ParkingPurchaseBilling(db, new Household());
-            var now = DateTimeOffset.UtcNow;
+            var now = Clock.GetUtcNow();
             return await invoicing.IssueAsync(id, user, buyer.ResidentId, buyer.ApartmentId, buyer.Name, label, price,
-                manager, DateOnly.FromDateTime(now.UtcDateTime), now, ct);
+                admin, DateOnly.FromDateTime(now.UtcDateTime), now, ct, enforceDeadline);
         }
         public async Task<decimal> ConfirmedPaymentAsync(Guid invoice, CancellationToken ct)
         {
             await using var payments = new PaymentsDbContext(paymentOptions);
             return await new ConfirmedPaymentSource(payments).TotalAsync(invoice, ct);
+        }
+
+        public Task<DateTimeOffset> EndOfTermAsync(DateTimeOffset start, int months, CancellationToken ct) =>
+            Task.FromResult(start.AddMonths(months));
+
+        public Task OpenUsageSigningAsync(Guid id, Guid admin, Guid buyer, string label, DateTimeOffset deadline, byte[] pdf, CancellationToken ct) =>
+            OpenSigningAsync(id, admin, buyer, label, deadline, pdf, ct);
+
+        public async Task<ParkingUsageInvoice> IssueUsageInvoiceAsync(Guid id, ParkingBuyer buyer, Guid user, string label,
+            Guid actor, decimal price, DateTimeOffset? deadline, CancellationToken ct)
+        {
+            await using var billing = new BillingDbContext(billingOptions);
+            var now = Clock.GetUtcNow();
+            var due = deadline ?? now.AddDays(7);
+            var (invoice, issued) = await new ParkingPurchaseBilling(billing, new Household()).IssueUsageAsync(id, user, buyer.ResidentId,
+                buyer.ApartmentId, buyer.Name, label, price, actor, DateOnly.FromDateTime(now.UtcDateTime), DateOnly.FromDateTime(due.UtcDateTime),
+                now, due, deadline is not null, ct);
+            return new(invoice, deadline ?? issued.AddDays(7));
+        }
+
+        public async Task<Guid?> FindUsageInvoiceAsync(Guid id, CancellationToken ct)
+        {
+            await using var billing = new BillingDbContext(billingOptions);
+            return await new ParkingPurchaseBilling(billing, new Household()).FindUsageAsync(id, ct);
+        }
+
+        public async Task<bool> CloseUsageInvoiceIfUnpaidAsync(Guid id, Guid actor, CancellationToken ct, bool purchaseBalance = false)
+        {
+            await using var billing = new BillingDbContext(billingOptions);
+            await using var payments = new PaymentsDbContext(paymentOptions);
+            return await new ParkingPurchaseBilling(billing, new Household())
+                .CloseUsageIfUnpaidAsync(id, actor, Clock.GetUtcNow(), new ConfirmedPaymentSource(payments), ct, purchaseBalance);
+        }
+
+        public async Task<Guid> IssueDepositInvoiceAsync(Guid id, ParkingBuyer buyer, Guid user, string label, decimal deposit,
+            DateTimeOffset deadline, CancellationToken ct)
+        {
+            await using var billing = new BillingDbContext(billingOptions);
+            var now = Clock.GetUtcNow();
+            var (invoice, _) = await new ParkingPurchaseBilling(billing, new Household()).IssueUsageAsync(id, user, buyer.ResidentId,
+                buyer.ApartmentId, buyer.Name, label, deposit, user, DateOnly.FromDateTime(now.UtcDateTime),
+                DateOnly.FromDateTime(deadline.UtcDateTime), now, deadline, false, ct, deposit: true);
+            return invoice;
+        }
+
+        public async Task<Guid?> FindDepositInvoiceAsync(Guid id, CancellationToken ct)
+        {
+            await using var billing = new BillingDbContext(billingOptions);
+            return await new ParkingPurchaseBilling(billing, new Household()).FindUsageAsync(id, ct, deposit: true);
+        }
+
+        public async Task<decimal> CloseDepositInvoiceAsync(Guid id, Guid actor, CancellationToken ct)
+        {
+            await using var billing = new BillingDbContext(billingOptions);
+            await using var payments = new PaymentsDbContext(paymentOptions);
+            return await new ParkingPurchaseBilling(billing, new Household())
+                .CloseDepositAsync(id, actor, Clock.GetUtcNow(), new ConfirmedPaymentSource(payments), ct);
         }
     }
 

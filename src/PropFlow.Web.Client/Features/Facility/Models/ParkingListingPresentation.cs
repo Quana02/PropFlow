@@ -15,10 +15,11 @@ internal static class ParkingListingPresentation
 
     public static string Label(string status) => status switch
     {
-        ParkingListingStatus.Available => "Chưa đăng bán",
-        OnSale => "Đang đăng bán",
+        ParkingListingStatus.Available => "Chưa mở đăng ký",
+        OnSale => "Đang mở đăng ký",
         ParkingListingStatus.Processing or ParkingListingStatus.Reserved => "Đang giữ chỗ",
         ParkingListingStatus.Sold => "Đã mua",
+        ParkingListingStatus.AssignedUsage => "Đã cấp quyền sử dụng",
         _ => "Chưa xác định"
     };
 
