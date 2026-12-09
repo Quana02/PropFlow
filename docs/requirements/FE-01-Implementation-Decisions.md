@@ -13,7 +13,7 @@ ADMIN, MANAGER, STAFF và ACCOUNTANT tiếp tục tự đổi email. RESIDENT li
 
 Authentication lưu nhật ký nghiệp vụ tại `auth.privileged_action_challenges` với purpose `MANAGED_RESIDENT_EMAIL_CHANGE`. Các trường `requested_by`, `user_id`, `resident_id`, `reason`, `created_at`, `used_at`, `expires_at` và `outcome` cho phép tra cứu người khởi tạo, đích, lý do, thời điểm và kết quả. Bản ghi chỉ được tạo sau khi MANAGER xác nhận đối chiếu trực tiếp. `PENDING` qua thời hạn được đọc là hết hạn. Các kết quả đã đóng gồm `VERIFIED`, `SUPERSEDED`, `ATTEMPTS_EXHAUSTED`, `INELIGIBLE`, `EMAIL_CONFLICT` và `DELIVERY_FAILED` khi hàng đợi từ chối gửi. Lỗi SMTP sau khi đã xếp hàng chỉ xuất hiện trong log giao nhận đã lược bỏ nội dung. Tra cứu phục vụ vận hành chỉ chọn các trường nhật ký nêu trên, theo quyền truy cập dữ liệu và thời hạn lưu hiện hành. Hash thử thách và hash OTP phục vụ xác minh, không đưa vào báo cáo.
 
-Email tài khoản và email liên hệ FE-02 có thể khác nhau. Quy trình giữ nguyên liên kết và dữ liệu căn hộ. [API và triển khai](FE-01-API-and-Deployment.md#đổi-email-cư-dân-theo-yêu-cầu-ban-quản-lý)
+Quyết định thay thế ngày 04/12/2026: Manager đổi email ngay trong form chỉnh sửa hồ sơ; cư dân chỉ nhập mật khẩu và mã xác minh email đã điền sẵn. Cùng giao dịch đồng bộ email tài khoản và email hồ sơ, giữ nguyên liên kết và dữ liệu căn hộ. Sau commit, thông báo tài khoản không còn liên kết được gửi đến email cũ qua outbox có retry. [API và triển khai](FE-01-API-and-Deployment.md#đổi-email-cư-dân-theo-yêu-cầu-ban-quản-lý)
 
 ## Thu hồi phiên đăng nhập
 

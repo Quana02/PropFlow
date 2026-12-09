@@ -190,6 +190,25 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
         await assets.SaveChangesAsync(ct);
     }
 
+    public static async Task CancelDraftReservationAsync(PropertyAssetsDbContext assets, Guid id, Guid admin, Guid buyer,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var purchases = assets.Set<ParkingPurchase>();
+        var areaId = await purchases.Where(p => p.Id == id && p.SigningAdminId == admin && p.BuyerUserId == buyer)
+            .Select(p => (Guid?)p.AreaId).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        var area = await AreaLockedAsync(assets, areaId, ct);
+        var purchase = await purchases.SingleAsync(p => p.Id == id, ct);
+        if (purchase.Status != ParkingPurchaseStatus.Signing || purchase.InvoiceId is not null || purchase.ReleasedAt is not null)
+            throw ParkingPurchase.StateChanged();
+        var space = area.PublishedSpace(purchase.SpaceId);
+        Release(purchase, space, ParkingPurchaseStatus.Cancelled, null, now);
+        if (await assets.Set<ParkingPurchaseDocument>().FindAsync([id], ct) is { } draft)
+            assets.Remove(draft);
+        area.Touch(admin, now);
+        assets.Add(new ParkingAction(area.Id, "PURCHASE_CONTRACT_DRAFT_DELETED", admin, now, purchase.SpaceId));
+        await assets.SaveChangesAsync(ct);
+    }
+
     public static async Task CancelExpiredReservationAsync(PropertyAssetsDbContext assets, Guid id, Guid admin, Guid buyer,
         string reason, DateTimeOffset now, CancellationToken ct)
     {

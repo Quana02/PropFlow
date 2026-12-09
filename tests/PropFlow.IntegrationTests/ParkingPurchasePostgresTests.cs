@@ -191,6 +191,22 @@ public sealed class ParkingPurchasePostgresTests
             var toDelete = await Call(x => x.RequestAsync(areaId, new(slots[1].Id, Price), winner.user, default));
             using var draftPdf = new MemoryStream(pdf);
             await Call(x => x.SignAsync(toDelete.Id, signingAdmin, default, draftPdf));
+            async Task DeleteDraftReservation(bool commit, Guid? actor = null, Guid? buyer = null)
+            {
+                await using var connection = new NpgsqlConnection(target.ConnectionString);
+                await using var contracts = new RemoteOnlineSignDbContext(new DbContextOptionsBuilder<RemoteOnlineSignDbContext>().UseNpgsql(connection).Options);
+                await using var assets = new PropertyAssetsDbContext(new DbContextOptionsBuilder<PropertyAssetsDbContext>().UseNpgsql(connection).Options);
+                await using var transaction = await contracts.Database.BeginTransactionAsync();
+                await new ParkingReservationCancellation(contracts, assets, clock).CancelDraftAsync(toDelete.Id, actor ?? signingAdmin, buyer ?? winner.user, default);
+                if (commit) await transaction.CommitAsync();
+            }
+            Assert.Equal(404, (await Assert.ThrowsAsync<RemoteContractException>(() => DeleteDraftReservation(true, actor: Guid.NewGuid()))).Status);
+            Assert.Equal(404, (await Assert.ThrowsAsync<RemoteContractException>(() => DeleteDraftReservation(true, buyer: Guid.NewGuid()))).Status);
+            await DeleteDraftReservation(false);
+            Assert.Equal(ParkingPurchaseStatus.Signing, Assert.Single(await Call(x => x.ListAsync("ADMIN", signingAdmin, default)), x => x.Id == toDelete.Id).Status);
+            Assert.Equal("RESERVED", (await Read()).Spaces[1].ListingStatus);
+            await DeleteDraftReservation(true);
+            Assert.Equal(ParkingPurchaseStatus.Cancelled, Assert.Single(await Call(x => x.ListAsync("ADMIN", signingAdmin, default)), x => x.Id == toDelete.Id).Status);
             gateway.Signing = new("CANCELLED", false, false);
             await Reconcile();
             var deleted = Assert.Single(await Call(x => x.ListAsync("RESIDENT", winner.user, default)), x => x.Id == toDelete.Id);

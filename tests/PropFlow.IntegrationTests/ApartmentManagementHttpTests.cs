@@ -21,7 +21,7 @@ using PropFlow.Modules.Residents.Infrastructure.Persistence;
 namespace PropFlow.IntegrationTests;
 
 [Trait("Feature", "FE-03-Management")]
-public sealed class ApartmentManagementHttpTests(AuthDatabaseFixture database) : IClassFixture<AuthDatabaseFixture>
+public sealed partial class ApartmentManagementHttpTests(AuthDatabaseFixture database) : IClassFixture<AuthDatabaseFixture>
 {
     private static readonly DateOnly Today = new(2026, 10, 1);
 
@@ -455,7 +455,7 @@ public sealed class ApartmentManagementHttpTests(AuthDatabaseFixture database) :
 
         Assert.NotNull(candidates);
         Assert.DoesNotContain(candidates, x => x.Id == alreadyOwned);
-        Assert.Contains(candidates, x => x.Id == coOwnerCandidate);
+        Assert.DoesNotContain(candidates, x => x.Id == coOwnerCandidate);
         Assert.Contains(candidates, x => x.Id == emptyCandidate);
         Assert.DoesNotContain(candidates, x => x.Id == inactive);
         Assert.All(candidates, x => Assert.Equal("ACTIVE", x.Status));
@@ -525,7 +525,7 @@ public sealed class ApartmentManagementHttpTests(AuthDatabaseFixture database) :
         var first = await SeedResidentAsync("First current owner");
         var second = await SeedResidentAsync("Second current owner");
         var firstOwnership = await AddOwnerAsync(apartment, first.Id, Today.AddDays(-10));
-        var secondOwnership = await AddOwnerAsync(apartment, second.Id, Today.AddDays(-5));
+        var secondOwnership = await SeedLegacyOwnerAsync(apartment, second.Id, Today.AddDays(-5));
         var manager = await ClientAsync("MANAGER");
 
         Assert.Equal(HttpStatusCode.NoContent, (await manager.PatchAsJsonAsync(
@@ -641,7 +641,7 @@ public sealed class ApartmentManagementHttpTests(AuthDatabaseFixture database) :
         var a = await SeedResidentAsync("Owner A"); var b = await SeedResidentAsync("Owner B");
         var residency = await SeedResidencyAsync(b.Id, apartment, Today.AddDays(-4));
         await AddOwnerAsync(apartment, a.Id, Today.AddDays(-5));
-        var bOwnership = await AddOwnerAsync(apartment, b.Id, Today.AddDays(-3));
+        var bOwnership = await SeedLegacyOwnerAsync(apartment, b.Id, Today.AddDays(-3));
         using var ended = await (await ClientAsync("MANAGER")).PatchAsJsonAsync($"api/v1/apartments/{apartment}/owners/{bOwnership}/end", new EndApartmentOwnershipRequest(Today));
         Assert.Equal(HttpStatusCode.NoContent, ended.StatusCode);
         await using var scope = database.Factory.Services.CreateAsyncScope();
@@ -754,6 +754,15 @@ public sealed class ApartmentManagementHttpTests(AuthDatabaseFixture database) :
     {
         await using var scope = database.Factory.Services.CreateAsyncScope(); var row = new ResidentApartment(residentId, apartmentId, HouseholdRole.HOUSEHOLD_HEAD, ResidencyType.TENANT, start, database.Factory.Clock.GetUtcNow(), endDate: end);
         var db = scope.ServiceProvider.GetRequiredService<ResidentsDbContext>(); db.ResidentApartments.Add(row); await db.SaveChangesAsync(); return row.Id;
+    }
+
+    // Legacy data remains readable/endable; new commands must not create co-owners.
+    private async Task<Guid> SeedLegacyOwnerAsync(Guid apartmentId, Guid residentId, DateOnly start)
+    {
+        await using var scope = database.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApartmentsDbContext>();
+        var row = new ApartmentOwnership(apartmentId, residentId, start, database.Factory.Clock.GetUtcNow(), null);
+        db.ApartmentOwnerships.Add(row); await db.SaveChangesAsync(); return row.Id;
     }
 
     private async Task<Guid> AddOwnerAsync(Guid apartmentId, Guid residentId, DateOnly start)

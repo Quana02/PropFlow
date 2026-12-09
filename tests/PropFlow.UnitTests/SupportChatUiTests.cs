@@ -17,6 +17,19 @@ namespace PropFlow.UnitTests;
 [Trait("Feature", "FE-13-ScopeExtension-SupportChat")]
 public sealed class SupportChatUiTests
 {
+    [Theory]
+    [InlineData(true, "Sẵn sàng nhận thêm")]
+    [InlineData(false, "Tạm dừng nhận mới")]
+    public async Task ManagerPresenceShowsMultipleActiveSessions(bool available, string state)
+    {
+        await using var fixture = new RenderFixture(true, true);
+        fixture.Http.Available = available;
+        var html = await fixture.RenderPresence();
+        Assert.Contains("Đang hỗ trợ 2 hội thoại", html);
+        Assert.Contains(state, html);
+        Assert.Contains("href=\"/manager/support-chat\"", html);
+    }
+
     [Fact]
     public async Task ResidentSeesGreetingWithoutLiveDraftDisclosure()
     {
@@ -163,7 +176,7 @@ public sealed class SupportChatUiTests
                 .AddSingleton<NavigationManager, TestNavigation>()
                 .AddSingleton<ISupportChatConnection>(Transport).AddSingleton<IJSRuntime, NoJavaScript>()
                 .AddSingleton<AuthenticatedApiClient>(sp => new(new HttpClient(Http) { BaseAddress = new("https://test.invalid") }, sp.GetRequiredService<ILogger<ApiClient>>()))
-                .AddSingleton<SupportChatApi>().BuildServiceProvider();
+                .AddSingleton<SupportChatUnreadState>().AddSingleton<SupportChatApi>().BuildServiceProvider();
             Renderer = new(services, services.GetRequiredService<ILoggerFactory>());
         }
         public IComponent CreateInstance(Type type) { var instance = (IComponent)Activator.CreateInstance(type)!; if (instance is SupportChatWorkspace widget) Widget = widget; return instance; }
@@ -175,6 +188,8 @@ public sealed class SupportChatUiTests
             typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(Widget, null);
             return WebUtility.HtmlDecode(root.ToHtmlString());
         });
+        public Task<string> RenderPresence() => Renderer.Dispatcher.InvokeAsync(async () =>
+            WebUtility.HtmlDecode((await Renderer.RenderComponentAsync<ManagerSupportPresence>()).ToHtmlString()));
         public async ValueTask DisposeAsync() { await Renderer.DisposeAsync(); await services.DisposeAsync(); }
     }
     private sealed class Responses(bool existing) : HttpMessageHandler
@@ -182,6 +197,7 @@ public sealed class SupportChatUiTests
         public int Posts;
         public bool FailDetail;
         public bool FailClose;
+        public bool Available = true;
         private readonly Guid id = Guid.NewGuid();
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -191,6 +207,8 @@ public sealed class SupportChatUiTests
             if (FailDetail && !request.RequestUri!.AbsolutePath.EndsWith("/messages") && !request.RequestUri.AbsolutePath.EndsWith("/conversations"))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = JsonContent.Create(new { title = "Không thể mở cuộc trò chuyện này" }) });
             var now = DateTimeOffset.UtcNow;
+            if (request.RequestUri!.AbsolutePath.EndsWith("/availability"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new SupportAvailabilityView(Available, true, id, 2)) });
             var chat = new SupportConversationView(id, "ACTIVE", "Cư dân", "Manager", true, now, now,
                 new("MANAGER", "Tin gần nhất", now));
             object data = request.RequestUri!.AbsolutePath.EndsWith("/messages")

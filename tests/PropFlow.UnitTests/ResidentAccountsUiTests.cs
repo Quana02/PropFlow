@@ -24,6 +24,26 @@ namespace PropFlow.UnitTests;
 
 public sealed class ResidentAccountsUiTests
 {
+    private static readonly Guid LinkedResidentId = Guid.Parse("12345678-1234-4234-8234-123456789abc");
+
+    [Fact]
+    public async Task Account_directory_routes_email_changes_to_the_single_profile_editor()
+    {
+        var html = await RenderAsync<AccountEmailFromProfile>("MANAGER", true);
+        Assert.Contains($"/residents/{LinkedResidentId}?editEmail=true", html);
+        Assert.DoesNotContain("id=\"new-account-email\"", html);
+        Assert.Contains("LOGIN@EXAMPLE.INVALID", html);
+        Assert.DoesNotContain("Xác nhận và gửi mã", html);
+    }
+
+    public sealed class AccountEmailFromProfile : ResidentAccounts
+    {
+        protected override void OnInitialized()
+        {
+            InitialSearch = "QA-01";
+            RequestedResidentId = LinkedResidentId;
+        }
+    }
     [Fact]
     public async Task Resident_management_renders_four_server_kpis_between_header_and_list()
     {
@@ -145,12 +165,17 @@ public sealed class ResidentAccountsUiTests
         var session = new AuthSession(publicApi);
         session.Accept(new SessionResponse("test-token", DateTimeOffset.UtcNow.AddMinutes(10),
             new AccountResponse(Guid.NewGuid(), "manager-ui", "Quản lý", null, null, "ACTIVE", true, role,
-                hasReadPermission ? [ResidentAccountPolicies.Read] : [])));
+                hasReadPermission ? [ResidentAccountPolicies.Read, ResidentAccountPolicies.RequestEmailChange] : [])));
 
         await using var services = new ServiceCollection()
             .AddLogging()
-            .AddAuthorizationCore(options => options.AddPolicy(ResidentAccountPolicies.Read,
-                policy => policy.RequireRole("MANAGER").RequireClaim("permission", ResidentAccountPolicies.Read)))
+            .AddAuthorizationCore(options =>
+            {
+                options.AddPolicy(ResidentAccountPolicies.Read,
+                    policy => policy.RequireRole("MANAGER").RequireClaim("permission", ResidentAccountPolicies.Read));
+                options.AddPolicy(ResidentAccountPolicies.RequestEmailChange,
+                    policy => policy.RequireRole("MANAGER").RequireClaim("permission", ResidentAccountPolicies.RequestEmailChange));
+            })
             .AddCascadingAuthenticationState()
             .AddSingleton(session)
             .AddSingleton<AuthenticationStateProvider>(session)
@@ -160,6 +185,7 @@ public sealed class ResidentAccountsUiTests
             .AddSingleton(new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance))
             .AddSingleton<AuthenticationService>()
             .AddSingleton<IResidentApiClient, ResidentApiClient>()
+            .AddSingleton<PropFlow.Web.Client.Shared.Services.IDirectoryRealtimeClient, TestDirectoryRealtime>()
             .AddSingleton<PropFlow.Web.Client.Shared.Spreadsheets.DirectoryExcelApi>()
             .AddSingleton<ToastService>()
             .BuildServiceProvider();
@@ -189,7 +215,7 @@ public sealed class ResidentAccountsUiTests
                 "/api/v1/residents/summary" => new ResidentManagementSummary(41, 38, 12, 3),
                 "/api/v1/residents/apartments" => Array.Empty<ActiveApartmentOption>(),
                 "/api/v1/auth/resident-accounts" => new ResidentAccountPage(
-                    [new(Guid.NewGuid(), "QA-01", "Cư dân mẫu", "contact@example.invalid", ["A-101"], "sample",
+                    [new(LinkedResidentId, "QA-01", "Cư dân mẫu", "contact@example.invalid", ["A-101"], "sample",
                          "LOGIN@EXAMPLE.INVALID", "ACTIVE", true, true),
                      new(Guid.NewGuid(), "QA-02", "Chưa có tài khoản", null, [], null, null, null, false, false)], 41, 1, 20),
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)

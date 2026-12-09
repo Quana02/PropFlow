@@ -9,10 +9,11 @@ using PropFlow.Modules.Residents.Infrastructure.Persistence;
 
 namespace PropFlow.IntegrationTests;
 
-public sealed class ApartmentOwnershipConcurrencyTests(PropFlowApiFactory factory) : IClassFixture<PropFlowApiFactory>
+public sealed class ApartmentOwnershipConcurrencyTests(AuthDatabaseFixture database) : IClassFixture<AuthDatabaseFixture>
 {
+    private PropFlowApiFactory Factory => database.Factory;
     [Fact]
-    public async Task Concurrent_add_of_different_owners_commits_both_rows()
+    public async Task Concurrent_add_of_different_owners_commits_one_and_returns_conflict()
     {
         var (apartment, first, second) = await SeedAsync();
         using var gate = new Barrier(2);
@@ -21,12 +22,14 @@ public sealed class ApartmentOwnershipConcurrencyTests(PropFlowApiFactory factor
             Task.Run(() => AddInSeparateScope(apartment, first, gate)),
             Task.Run(() => AddInSeparateScope(apartment, second, gate)));
 
-        Assert.All(results, Assert.Null);
+        Assert.Single(results.Where(result => result is null));
+        var conflict = Assert.Single(results.Where(result => result is not null));
+        Assert.Equal(409, conflict!.StatusCode);
+        Assert.Equal("apartment_has_current_owner", conflict.Code);
         await using var verify = NewScope();
         var rows = await verify.Context.ApartmentOwnerships.Where(x => x.ApartmentUnitId == apartment && x.EndDate == null).ToListAsync();
-        Assert.Equal(2, rows.Count);
-        Assert.Contains(rows, x => x.OwnerResidentId == first);
-        Assert.Contains(rows, x => x.OwnerResidentId == second);
+        Assert.Single(rows);
+        Assert.Contains(rows[0].OwnerResidentId, new[] { first, second });
     }
 
     [Fact]
@@ -134,7 +137,6 @@ public sealed class ApartmentOwnershipConcurrencyTests(PropFlowApiFactory factor
     private async Task<(Guid Apartment, Guid First, Guid Second)> SeedAsync()
     {
         await using var scope = NewScope();
-        await scope.Services.GetRequiredService<ResidentsDbContext>().Database.MigrateAsync();
         var now = DateTimeOffset.UtcNow;
         var apartment = new ApartmentUnit($"CON-{Guid.NewGuid():N}"[..16], 1, now, await ApartmentTypeTestData.CreateAsync(scope.Context));
         var first = new Resident($"R{Guid.NewGuid():N}"[..18], "Owner A", now);
@@ -146,7 +148,7 @@ public sealed class ApartmentOwnershipConcurrencyTests(PropFlowApiFactory factor
         return (apartment.Id, first.Id, second.Id);
     }
 
-    private Scope NewScope() => new(factory.Services.CreateAsyncScope());
+    private Scope NewScope() => new(Factory.Services.CreateAsyncScope());
 
     private sealed class Scope(AsyncServiceScope scope) : IAsyncDisposable
     {

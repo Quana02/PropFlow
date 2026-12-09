@@ -1,0 +1,47 @@
+@using PropFlow.Modules.Communication.Contracts
+@using PropFlow.Web.Client.Features.Communication.Services
+@inject ApartmentNoticeApi Api
+@inject NavigationManager Navigation
+@implements IDisposable
+@if (NoticeId is not null && !closed)
+{
+    <div class="reader-overlay"><section class="reader-dialog" role="dialog" aria-modal="true" aria-labelledby="private-notice-heading">
+        <header><h2 id="private-notice-heading">Thông báo căn hộ</h2><button type="button" @onclick="Close" aria-label="Đóng thông báo">×</button></header>
+        <div class="reader-body">
+            @if (loading) { <p role="status">Đang tải thông báo…</p> }
+            else if (error is not null) { <p role="alert">@error</p> }
+            else if (detail is not null)
+            {
+                <p><strong>Căn hộ @detail.UnitNumber · Tầng @detail.FloorNumber</strong></p>
+                <h3>@detail.Title</h3><p class="reader-content">@detail.Content</p>
+                <p>Người gửi: @detail.SenderName — Ban quản lý</p>
+                <p>@detail.Code · @ApartmentNoticeLabels.Time(detail.PublishedAt, detail.TimeZoneId)</p>
+            }
+        </div><footer><button type="button" @onclick="Close">Đóng</button></footer>
+    </section></div>
+}
+@code {
+    [Parameter] public Guid? NoticeId { get; set; }
+    private readonly CancellationTokenSource lifetime = new();
+    private Guid? loaded;
+    private bool closed, loading;
+    private string? error;
+    private ApartmentNoticeDetail? detail;
+    protected override async Task OnParametersSetAsync()
+    {
+        if (NoticeId == loaded) return;
+        loaded = NoticeId; closed = false; detail = null; error = null;
+        if (NoticeId is not Guid id) return;
+        loading = true;
+        try
+        {
+            var result = await Api.DetailAsync(id, lifetime.Token);
+            if (NoticeId != id) return;
+            if (result.IsSuccess) detail = result.Data; else error = result.Message ?? "Không tìm thấy thông báo dành cho tài khoản này.";
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { loading = false; }
+    }
+    private void Close() { closed = true; Navigation.NavigateTo("/resident?tab=notifications&category=personal"); }
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+}

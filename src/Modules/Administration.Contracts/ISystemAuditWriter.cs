@@ -15,5 +15,6 @@ public sealed record SystemAuditEvent(string Module, string Action, string Label
 public interface ISystemAuditWriter
 {
     Task AppendAsync(SystemAuditEvent entry, CancellationToken ct);
-    Task AppendInTransactionAsync(SystemAuditEvent entry, DbConnection connection, DbTransaction transaction, CancellationToken ct);
+    // A null local transaction is valid only when the open connection is enlisted in an ambient transaction.
+    Task AppendInTransactionAsync(SystemAuditEvent entry, DbConnection connection, DbTransaction? transaction, CancellationToken ct);
 }

@@ -18,6 +18,7 @@ public class AuthenticationDbContext : DbContext
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<ResidentVerification> ResidentVerifications => Set<ResidentVerification>();
     public DbSet<PrivilegedActionChallenge> PrivilegedActionChallenges => Set<PrivilegedActionChallenge>();
+    public DbSet<PropFlow.Shared.Messaging.OutboxEvent> EmailChangeNotices => Set<PropFlow.Shared.Messaging.OutboxEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

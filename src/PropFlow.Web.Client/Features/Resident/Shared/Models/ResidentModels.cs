@@ -12,7 +12,7 @@ public sealed record ResidencyItem(Guid Id, Guid ApartmentUnitId, string UnitNum
 {
     public bool IsActiveAt(DateOnly date) => Status == "ACTIVE" && StartDate <= date && (EndDate is null || EndDate >= date);
 }
-public sealed record ActiveApartmentOption(Guid Id, string UnitNumber, int FloorNumber);
+public sealed record ActiveApartmentOption(Guid Id, string UnitNumber, int FloorNumber, bool HasCurrentOwner = false);
 public sealed record EligibleHouseholdHead(Guid ResidencyId, Guid ResidentId, string FullName, string ResidentCode);
 public sealed class CreateResidencyRequest { public Guid ApartmentUnitId { get; set; } public string HouseholdRole { get; set; } = "HOUSEHOLD_HEAD"; public string ResidencyType { get; set; } = "OWNER_OCCUPIED"; public Guid? HouseholdHeadResidencyId { get; set; } public string? RelationshipToHead { get; set; } public DateOnly StartDate { get; set; } = DateOnly.FromDateTime(DateTime.Today); public string? Note { get; set; } }
 public sealed record MoveResidencyRequest(Guid SourceResidencyId, CreateResidencyRequest Target);
@@ -71,6 +71,6 @@ public sealed class CreateResidentRequest : IValidatableObject
             yield return new("Thông tin cư trú là bắt buộc.", [nameof(Residency)]);
     }
 }
-public sealed class UpdateResidentRequest { public string FullName { get; set; } = ""; public DateOnly? DateOfBirth { get; set; } public string? Gender { get; set; } public string? Nationality { get; set; } public string? IdentityType { get; set; } public string? IdentityNumber { get; set; } public DateOnly? IdentityIssuedDate { get; set; } public DateOnly? IdentityExpiryDate { get; set; } public string? PhoneNumber { get; set; } public string? Email { get; set; } public string? Note { get; set; } }
+public sealed class UpdateResidentRequest { public string FullName { get; set; } = ""; public DateOnly? DateOfBirth { get; set; } public string? Gender { get; set; } public string? Nationality { get; set; } public string? IdentityType { get; set; } public string? IdentityNumber { get; set; } public DateOnly? IdentityIssuedDate { get; set; } public DateOnly? IdentityExpiryDate { get; set; } public string? PhoneNumber { get; set; } public string? Email { get; set; } public string? Note { get; set; } public bool IdentityCheckedInPerson { get; set; } }
 public sealed class SetResidentStatusRequest { public string Status { get; set; } = "ACTIVE"; }
 public sealed class EndResidencyRequest { public DateOnly EndDate { get; set; } = DateOnly.FromDateTime(DateTime.Today); }

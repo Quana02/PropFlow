@@ -51,7 +51,8 @@ public sealed class DropdownUiTests
         Assert.Equal(3, source.Split("<PropFlowDatePicker", StringSplitOptions.None).Length - 1);
         Assert.DoesNotContain("Số giấy tờ@if", source, StringComparison.Ordinal);
         Assert.Contains("CreateResidentRequest form=new()", source, StringComparison.Ordinal);
-        Assert.Contains("creating=saving=false", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("class=\"resident-modal-backdrop\" @onclick=", source, StringComparison.Ordinal);
+        Assert.Contains("@onclick=\"DiscardResidentDraft\"", source, StringComparison.Ordinal);
         Assert.DoesNotContain("@onclick=\"CancelCreateFeedbackClose\" disabled=\"@saving\"", source, StringComparison.Ordinal);
         Assert.Contains("@onclick:stopPropagation=\"true\"", source, StringComparison.Ordinal);
         Assert.Contains("<button type=\"button\" class=\"resident-modal-close\" @onclick=\"CancelCreateFeedbackClose\" aria-label=\"Đóng\">×</button>", source, StringComparison.Ordinal);
@@ -260,7 +261,7 @@ public sealed class DropdownUiTests
         var source = File.ReadAllText(ResidentManagementFile("ResidentManagement.razor"));
 
         Assert.Contains(
-            "if(r.IsSuccess&&r.Data is not null){Close();await RefreshAsync();",
+            "if(r.IsSuccess&&r.Data is not null){ResetResidentDraft();await RefreshAsync();",
             source,
             StringComparison.Ordinal);
         Assert.Contains("Task.WhenAll(LoadAsync(), LoadSummaryAsync())", source, StringComparison.Ordinal);

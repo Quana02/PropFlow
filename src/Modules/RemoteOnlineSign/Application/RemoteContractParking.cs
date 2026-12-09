@@ -14,6 +14,7 @@ public interface IParkingReservationRenewal
 public interface IParkingReservationCancellation
 {
     Task CancelAsync(Guid purchaseId, Guid admin, Guid buyer, string reason, CancellationToken ct);
+    Task CancelDraftAsync(Guid purchaseId, Guid admin, Guid buyer, CancellationToken ct);
 }
 
 public sealed partial class RemoteContractService

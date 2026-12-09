@@ -30,6 +30,6 @@ public sealed record SupportMessageView(Guid Id, long Sequence, string Kind, str
     SupportReplyPreview? Reply = null, bool Forwarded = false, DateTimeOffset? RecalledAt = null,
     DateTimeOffset? DeliveredAt = null, DateTimeOffset? SeenAt = null);
 public sealed record SupportMessagePage(IReadOnlyList<SupportMessageView> Items, bool HasMore, string TimeZoneId);
-public sealed record SupportAvailabilityView(bool Available, bool Connected, Guid? ActiveConversationId);
+public sealed record SupportAvailabilityView(bool Available, bool Connected, Guid? ActiveConversationId, int ActiveConversationCount = 0, int UnreadMessageCount = 0);
 public sealed record SupportDraft(Guid ConversationId, string StreamId, long Sequence, string Text, DateTimeOffset At);
 public sealed record SupportTyping(Guid ConversationId, bool Typing, DateTimeOffset At);

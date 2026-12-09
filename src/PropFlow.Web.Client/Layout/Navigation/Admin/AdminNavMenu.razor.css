@@ -16,15 +16,15 @@
     height: 2.75rem;
     flex: none;
     border-radius: 0.85rem;
-    color: #64748b;
+    color: var(--pf-muted);
     text-decoration: none;
     transition: background .2s ease, color .2s ease, box-shadow .2s ease, transform .2s ease;
 }
 
 .admin-nav ::deep .admin-nav-link:hover,
 .admin-nav ::deep .admin-nav-link.is-selected {
-    background: linear-gradient(140deg, #0284c7, #35c7e0);
-    color: #fff;
+    background: var(--pf-action-bg);
+    color: var(--pf-action-text);
     box-shadow: 0 .35rem .8rem rgba(2, 132, 199, .22);
 }
 

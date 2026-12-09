@@ -38,7 +38,7 @@
                     <div class="card-heading"><span class="section-icon material-symbols-outlined" aria-hidden="true">badge</span><h2 id="account-details-title">Thông tin tài khoản</h2></div>
                     <dl class="account-information">
                         <div><dt>Tên đăng nhập</dt><dd>@account.Username</dd></div>
-                        <div><dt>Địa chỉ email</dt><dd>@(account.Email ?? "Chưa cập nhật")</dd></div>
+                        <div><dt>Email tài khoản nhận OTP</dt><dd>@(account.Email ?? "Chưa cập nhật")</dd></div>
                         <div><dt>Vai trò</dt><dd>@RoleName(account.Role)</dd></div>
                         <div><dt>Trạng thái tài khoản</dt><dd>@StatusName(account.Status)</dd></div>
                         <div><dt>Xác minh email</dt><dd class="@(account.EmailVerified ? "verified-value" : "")">@(account.EmailVerified ? "Đã xác minh" : "Chưa xác minh")</dd></div>
@@ -87,7 +87,7 @@
                         <span class="action-icon material-symbols-outlined" aria-hidden="true">alternate_email</span>
                         @if (account.Role == "RESIDENT")
                         {
-                            <div class="security-copy"><h3>Email tài khoản</h3><p>Để thay đổi email đăng nhập, vui lòng liên hệ Ban quản lý chung cư.</p></div>
+                            <div class="security-copy"><h3>Email tài khoản</h3><p>Email này dùng để nhận OTP và khôi phục mật khẩu. Để thay đổi, vui lòng liên hệ Ban quản lý, sau đó xác minh mã gửi đến hộp thư mới.</p></div>
                         }
                         else
                         {

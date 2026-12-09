@@ -18,6 +18,15 @@ Với residency là `HOUSEHOLD_MEMBER`, request phải có household head hợp 
 
 `RESIDENT_ONLY` chỉ chấp nhận `TENANT` hoặc `AUTHORIZED_OCCUPANT`; `OWNER_OCCUPIED` chỉ hợp lệ khi chính Resident có current ownership của Apartment. `OWNER_AND_RESIDENT` lấy `OWNER_OCCUPIED` là giá trị authoritative, không suy ra ownership từ household head.
 
+## Ràng buộc chủ sở hữu và đồng bộ FE-02/FE-03 (05/12/2026)
+
+- Theo yêu cầu người dùng, chỉ thêm chủ mới khi căn hộ không còn ownership có `EndDate == null`. Nếu đã có chủ, cả thêm từ căn hộ và onboarding `OWNER_ONLY`/`OWNER_AND_RESIDENT` trả HTTP 409 `apartment_has_current_owner`. Trùng chính cư dân vẫn giữ mã `apartment_owner_already_current`.
+- Khóa row căn hộ trong transaction bảo đảm hai request đồng thời chỉ một request thành công. Onboarding bị từ chối rollback cả hồ sơ cư dân vừa tạo. `RESIDENT_ONLY` vẫn có thể tạo cư trú tại căn đã có chủ theo quy tắc household hiện hành.
+- Không tự kết thúc/xóa dữ liệu đồng sở hữu cũ. Lịch sử và thao tác kết thúc từng quan hệ cũ được giữ nguyên. Một cư dân vẫn có thể sở hữu nhiều căn hộ khác nhau.
+- `GET /api/v1/apartments/ownership-candidates` loại tất cả căn đã có chủ; owner-candidates rỗng khi căn đã có chủ. ActiveApartmentOption bổ sung `hasCurrentOwner` để form cư dân vô hiệu lựa chọn sở hữu không hợp lệ.
+- Hub `/hubs/directories` dùng quyền đọc căn hộ hiện hành. `DirectoryUpdated` chỉ gửi tín hiệu không chứa dữ liệu cá nhân sau mutation thành công; các tab tải lại qua API có kiểm tra quyền. Không phát sự kiện khi mutation thất bại hoặc chỉ preview Excel.
+- Form tạo/sửa và quan hệ ở hai trang không đóng bởi backdrop. X giữ bản nháp trong component của trang; Hủy bỏ xóa bản nháp, lưu thành công cũng xóa. Không lưu bản nháp vào browser storage; chuyển trang/reload không thuộc cam kết phục hồi nháp. Realtime refresh chỉ thay dữ liệu đọc, giữ form đang nhập.
+
 ## Resident identity và duplicate detection
 
 - Resident identity duy nhất theo cặp `(IdentityType, IdentityNumber)` đã chuẩn hóa. `IdentityType` trim + uppercase; `IdentityNumber` chỉ lưu chữ số, bỏ khoảng trắng và dấu phân cách. Cùng số khác loại giấy tờ không tự động bị xem là cùng Resident.
@@ -50,7 +59,7 @@ Resident Detail hiển thị current ownership `0..N`, ownership history, curren
 
 Self-registration phải khớp đúng cùng một Resident theo bốn giá trị normalized: email, phone, identity type và identity number. Resident phải `ACTIVE`, chưa liên kết tài khoản và có current ownership hoặc active residency với vai trò `HOUSEHOLD_HEAD` (quyết định người dùng ngày 03/11/2026). Chủ hộ không sở hữu chỉ được đăng ký khi có cư trú `TENANT` hiện hành tại căn hộ không có chủ sở hữu hiện hành, tức thuê căn hộ của đơn vị vận hành. Chủ hộ thuê căn có chủ sở hữu khác không đủ điều kiện. Thành viên hộ không có quyền sở hữu không được tự đăng ký; history đơn thuần không đủ. Quy tắc eligibility không tạo residency, không cấp quyền occupant/household và không thay thế authorization theo từng resource.
 
-Sau khi kích hoạt, `residents.residents.email` là email liên hệ do MANAGER quản lý theo FE-02.3. Cư dân xem hồ sơ của mình theo FE-02.7. Với yêu cầu đổi email tài khoản, MANAGER đối chiếu danh tính rồi khởi tạo quy trình FE-01.6. Cư dân tự xác minh mã tại email mới và nhập mật khẩu hiện tại. Quy trình chỉ cập nhật `auth.users.email`, giữ nguyên email liên hệ, liên kết Resident–UserAccount và dữ liệu căn hộ. [Hợp đồng FE-01](FE-01-API-and-Deployment.md#đổi-email-cư-dân-theo-yêu-cầu-ban-quản-lý)
+Sau khi kích hoạt, `residents.residents.email` là email liên hệ do MANAGER quản lý theo FE-02.3. Cư dân xem hồ sơ của mình theo FE-02.7. Với yêu cầu đổi email tài khoản, MANAGER đối chiếu danh tính rồi khởi tạo quy trình FE-01.6. Cư dân tự xác minh mã tại email mới và nhập mật khẩu hiện tại. Theo quyết định ngày 04/12/2026, việc sửa email trong form hồ sơ của cư dân đã liên kết tự khởi tạo xác minh FE-01.6; sau khi xác minh, cùng giao dịch cập nhật cả `auth.users.email` và email hồ sơ. Trong lúc chờ, giữ email tài khoản hiện hành; liên kết Resident–UserAccount và dữ liệu căn hộ giữ nguyên. Hồ sơ chưa có tài khoản vẫn cập nhật email liên hệ thông thường. [Hợp đồng FE-01](FE-01-API-and-Deployment.md#đổi-email-cư-dân-theo-yêu-cầu-ban-quản-lý)
 
 
 ## Quy tắc ngày hiệu lực và thao tác đồng thời

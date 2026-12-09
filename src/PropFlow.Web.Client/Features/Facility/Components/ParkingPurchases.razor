@@ -473,7 +473,7 @@
         ParkingPurchaseStatus.Requested when row.DepositVnd > row.DepositPaidVnd => "Chờ thanh toán tiền cọc",
         ParkingPurchaseStatus.Requested => row.UsageMonths.HasValue ? "Chờ Chủ đầu tư duyệt" : "Chờ Chủ đầu tư xử lý",
         ParkingPurchaseStatus.Approved => "Chờ chủ đầu tư tạo hợp đồng",
-        ParkingPurchaseStatus.Signing => row.ContractId is null ? "Chờ chủ đầu tư ký và gửi" : "Chờ cư dân ký",
+        ParkingPurchaseStatus.Signing => row.ContractId is null ? "Đang chuẩn bị hợp đồng" : "Chờ cư dân ký",
         ParkingPurchaseStatus.AwaitingPayment => "Chờ thanh toán",
         ParkingPurchaseStatus.Sold => "Đã mua",
         ParkingPurchaseStatus.ActiveUsage => IsUsable(row) ? "Đang hiệu lực" : "Đang đối soát cuối kỳ",

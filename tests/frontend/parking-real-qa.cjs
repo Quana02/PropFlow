@@ -123,6 +123,34 @@ exports.verify=async function(h){
  assert.ok(network.some(x=>x.page===admin.name&&x.method==='POST'&&x.path===`/api/v1/remote-online-sign/${requested.id}/cancel-expired-parking`&&x.status===204));
  assert.equal((await apiRequest(p,'GET','/api/v1/parking-areas/'+id)).body.spaces[0].listingStatus,'AVAILABLE');
  await shot(admin,'parking-admin-real-expired-cancellation');
+ // A fresh two-party draft must release its hold in the same delete request,
+ // without waiting for the 20-second background reconciliation interval.
+ requested=await requestPurchase();assert.ok(requested);
+ await navigate(admin,'/admin/parking/purchases');await until(admin,"!!document.querySelector('.purchase-file-input')");
+ const deleteDoc=await send('DOM.getDocument',{},admin.session);
+ const deleteInput=await send('DOM.querySelector',{nodeId:deleteDoc.root.nodeId,selector:'.purchase-file-input'},admin.session);
+ await send('DOM.setFileInputFiles',{nodeId:deleteInput.nodeId,files:[file]},admin.session);
+ await until(admin,"[...document.querySelectorAll('.purchase-work button')].some(x=>x.textContent.includes('Tạo hợp đồng')&&!x.disabled)");
+ await evaluate(admin,"[...document.querySelectorAll('.purchase-work button')].find(x=>x.textContent.includes('Tạo hợp đồng')).click()");
+ await until(admin,"document.querySelector('.purchase-feedback.is-error')?.textContent.toLocaleLowerCase('vi').includes('kho lưu trữ')",900);
+ const deletionDraft=(await apiRequest(admin,'GET','/api/v1/remote-online-sign/'+requested.id)).body;
+ const selectedMode=await apiRequest(admin,'PUT',`/api/v1/remote-online-sign/${requested.id}/signing-mode`,{signingMode:'INVESTOR_AND_RESIDENT',confirmFieldReset:false,version:deletionDraft.version});
+ assert.equal(selectedMode.status,200);assert.equal(selectedMode.body.status,'DRAFT');
+ await navigate(admin,'/remote-contracts');
+ await until(admin,"!!document.querySelector('[aria-label=\"Xóa hợp đồng bản nháp\"]')");
+ await evaluate(admin,"document.querySelector('[aria-label=\"Xóa hợp đồng bản nháp\"]').click()");
+ await until(admin,"!!document.querySelector('#remote-delete-title')");
+ await evaluate(admin,"document.querySelector('.remote-metadata-modal .remote-delete-danger').click()");
+ await until(admin,"!document.querySelector('#remote-delete-title')");
+ const cancelled=(await apiRequest(admin,'GET','/api/v1/admin/parking-purchases')).body.find(x=>x.id===requested.id);
+ assert.equal(cancelled.status,'CANCELLED');assert.equal(cancelled.hasContractDraft,false);
+ assert.equal((await apiRequest(p,'GET','/api/v1/parking-areas/'+id)).body.spaces[0].listingStatus,'AVAILABLE');
+ await navigate(admin,'/admin/parking/purchases');
+ await until(admin,"!!document.querySelector('.purchase-page .purchase-status[data-status=cancelled i]')");
+ assert.equal(await evaluate(admin,"[...document.querySelectorAll('.purchase-status')].some(x=>x.textContent.trim()==='Đã hủy')"),true);
+ assert.equal(await evaluate(admin,"[...document.querySelectorAll('button')].some(x=>x.textContent.trim()==='Mở hợp đồng để ký')"),false);
+ await shot(admin,'parking-deleted-draft-no-stale-signing-action');
+ scenarios.push('parking-two-party-draft-delete-immediate-cancel-release-and-no-stale-admin-signing-action');
  scenarios.push('parking-real-worker-expiry-admin-cancel-dialog-limit400-resident-manager403-draft409-release-no-api-double');
  scenarios.push('parking-real-resident-request-admin-reject-release-request-pdf-storage503-draft-preserved-refresh-retry-manager403-cancel409-no-api-double');
 };

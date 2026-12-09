@@ -8,4 +8,4 @@ public interface IApartmentOverviewSource
     Task<IReadOnlyList<ActiveApartmentOption>> GetActiveApartmentsAsync(CancellationToken ct);
 }
 
-public sealed record ActiveApartmentOption(Guid Id, string UnitNumber, int FloorNumber);
+public sealed record ActiveApartmentOption(Guid Id, string UnitNumber, int FloorNumber, bool HasCurrentOwner = false);

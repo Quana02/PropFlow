@@ -423,7 +423,7 @@ builder.Services.AddSingleton<SessionHubFilter>();
 builder.Services.AddSignalR(options => options.AddFilter<SessionHubFilter>());
 builder.Services.AddSingleton(typeof(HubLifetimeManager<>), typeof(SessionHubLifetimeManager<>));
 builder.Services.AddHostedService<SessionConnectionReconciliation>();
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Filters.Add<DirectoryChangeFilter>())
     .AddApplicationPart(typeof(PropFlow.Modules.AiChatbot.Presentation.KnowledgeDocumentsController).Assembly)
     .AddApplicationPart(typeof(PropFlow.Modules.Administration.Presentation.AdministrationController).Assembly)
     .AddApplicationPart(typeof(PropFlow.Modules.Reporting.Presentation.AdministrationOverviewController).Assembly)
@@ -494,6 +494,13 @@ builder.Services.Configure<PropFlow.Modules.Communication.Infrastructure.Finance
 builder.Services.Configure<PropFlow.Modules.Communication.Infrastructure.FinanceMailOptions>(builder.Configuration.GetSection("FinanceEmail"));
 builder.Services.AddHostedService<BillingCycleWorker>();
 builder.Services.AddHostedService<PropFlow.Modules.Communication.Infrastructure.FinanceEmailWorker>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Application.ApartmentNotices.IApartmentNoticeStore, PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeStore>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Application.ApartmentNotices.ApartmentNoticeUseCases>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Application.ApartmentNotices.IApartmentNoticeEmailTransport, PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeSmtpTransport>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeEmailDispatcher>();
+builder.Services.AddHostedService<PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeEmailWorker>();
+builder.Services.AddScoped<PropFlow.Modules.Apartments.Contracts.IApartmentNoticeSource, PropFlow.Modules.Apartments.Infrastructure.ApartmentNoticeSource>();
+builder.Services.AddScoped<PropFlow.Modules.Residents.Contracts.IResidentApartmentNoticeSource, PropFlow.Modules.Residents.Infrastructure.ResidentApartmentNoticeSource>();
 builder.Services.AddPropFlowAuthentication(builder.Configuration);
 builder.Services.AddScoped<IResidentOnboarding, ResidentOnboarding>();
 builder.Services.AddScoped<IResidentAccountScope, ResidentAccountScope>();
@@ -746,6 +753,7 @@ app.MapHub<PropFlow.Modules.Communication.Presentation.ResidentNotificationHub>(
     .RequireAuthorization(policy => policy.RequireRole(SystemRoleCodes.Resident));
 app.MapHub<PropFlow.Modules.Communication.Presentation.ResidentNotificationHub>("/hubs/notifications", options => options.CloseOnAuthenticationExpiration = true);
 app.MapHub<SupportChatHub>("/hubs/support-chat", options => options.CloseOnAuthenticationExpiration = true);
+app.MapHub<DirectoryHub>("/hubs/directories", options => options.CloseOnAuthenticationExpiration = true);
 app.MapHub<EmergencyCallHub>("/hubs/emergency-calls", options => options.CloseOnAuthenticationExpiration = true);
 
 app.Run();

@@ -35,6 +35,8 @@ public static class AuthRegistration
         services.AddSingleton<AuthEmailQueue>();
         services.AddSingleton<IAuthEmail>(sp => sp.GetRequiredService<AuthEmailQueue>());
         services.AddHostedService(sp => sp.GetRequiredService<AuthEmailQueue>());
+        services.AddSingleton<IAccountEmailDetachedSender, AccountEmailDetachedSender>();
+        services.AddHostedService<AuthEmailNoticeDispatcher>();
         services.AddScoped<IAuthStore, AuthStore>();
         services.AddScoped<IAccountSessionRevocation, AccountSessionRevocation>();
         services.AddScoped<IInternalAccountDirectory, InternalAccountDirectory>();
@@ -43,6 +45,8 @@ public static class AuthRegistration
         services.AddScoped<AuthUseCases>();
         services.AddScoped<AccountAvatarUseCases>();
         services.AddScoped<IInternalAccountProfiles>(sp => sp.GetRequiredService<AuthUseCases>());
+        services.AddScoped<IAccountNotificationDirectory, AccountNotificationDirectory>();
+        services.AddScoped<IResidentProfileEmailChange>(sp => sp.GetRequiredService<AuthUseCases>());
         services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
         services.Configure<ApiBehaviorOptions>(options => options.InvalidModelStateResponseFactory = context =>
         {
@@ -95,6 +99,7 @@ public static class AuthRegistration
                          context.HttpContext.Request.Path.StartsWithSegments("/hubs/resident-notifications") ||
                          context.HttpContext.Request.Path.StartsWithSegments("/hubs/notifications") ||
                          context.HttpContext.Request.Path.StartsWithSegments("/hubs/support-chat") ||
+                         context.HttpContext.Request.Path.StartsWithSegments("/hubs/directories") ||
                          context.HttpContext.Request.Path.StartsWithSegments("/hubs/emergency-calls") ||
                          context.HttpContext.Request.Path.StartsWithSegments("/hubs/announcements")) &&
                         context.Request.Query.TryGetValue("access_token", out var accessToken))

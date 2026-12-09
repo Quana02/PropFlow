@@ -313,7 +313,15 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
     private static RemoteContractService CreateService(RemoteOnlineSignDbContext db, RacingStorage storage,
         IParkingReservationRenewal? renewal = null, IRemoteContractInvitationCommitter? invitations = null) =>
         new(db, storage, new FakeOtp(), new PdfSignatureStamper(), NullLogger<RemoteContractService>.Instance,
-            new ResidentAccess(), new Accounts(), new Residents(), new RemoteContractCodeGenerator(db), parkingRenewal: renewal, invitations: invitations);
+            new ResidentAccess(), new Accounts(), new Residents(), new RemoteContractCodeGenerator(db), parkingRenewal: renewal, parkingCancellation: new TestCancellation(), invitations: invitations);
+
+    // This fixture owns only RemoteOnlineSign; reservation persistence is tested
+    // with both contexts and a shared transaction in ParkingPurchasePostgresTests.
+    private sealed class TestCancellation : IParkingReservationCancellation
+    {
+        public Task CancelAsync(Guid id, Guid admin, Guid buyer, string reason, CancellationToken ct) => throw new NotSupportedException();
+        public Task CancelDraftAsync(Guid id, Guid admin, Guid buyer, CancellationToken ct) => Task.CompletedTask;
+    }
 
     private sealed class InvitationRealtime : IFinanceNotificationRealtime
     {
@@ -400,6 +408,10 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
     }
     private sealed class Residents : IResidentAccountScope
     {
+    public Task<Guid?> GetAccountLinkAsync(Guid residentId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<string?> ValidateEmailChangeAsync(Guid residentId, Guid userId, string newEmail, CancellationToken ct) => throw new NotSupportedException();
+    public Task UpdateVerifiedEmailAsync(Guid residentId, Guid userId, string? expectedEmail, string newEmail, bool checkExpectedEmail, Guid actorId, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<bool> IsActiveAccountAsync(Guid userId, CancellationToken ct) => Task.FromResult(true);
         public Task<IReadOnlyDictionary<Guid, ResidentAccountScopeItem>> GetByAccountIdsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<Guid, ResidentAccountScopeItem>>(userIds.ToDictionary(userId => userId, userId => new ResidentAccountScopeItem(Guid.NewGuid(), userId, "TEST", "Test resident", null, true, [])));

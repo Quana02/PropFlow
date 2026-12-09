@@ -21,3 +21,64 @@
 .cost-review-quote > strong { color: var(--app-text); font-size: 1.2rem; font-variant-numeric: tabular-nums; }
 .cost-review-reason { margin-top: .75rem; }
 .cost-review-reason > p { margin: .25rem 0 0; color: var(--app-text); font-size: .95rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Bound this popup at every breakpoint; a long staff list owns its scroll. */
+.manager-dialog.assign-dialog {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    min-width: 0;
+    overflow: hidden;
+}
+.assign-dialog > header, .assign-dialog > footer { flex: 0 0 auto; }
+.assign-dialog > header > div { min-width: 0; }
+.assign-dialog header p { overflow-wrap: anywhere; }
+.assign-dialog > header > button { flex-shrink: 0; }
+.assignment-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.assignment-body > .dialog-search, .assignment-body > .note-field,
+.assignment-body > p { flex: 0 0 auto; }
+.assignment-body .dialog-search input { min-width: 0; }
+.assignment-body .staff-options {
+    flex: 1 1 auto;
+    min-height: 4.5rem;
+    max-height: 24rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-line) transparent;
+    align-content: start;
+}
+.assignment-body .staff-options button > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.assignment-body .note-field { padding-block: .7rem; }
+.assignment-body .note-field textarea { min-height: 4rem; max-height: 8rem; }
+.assignment-body > p { margin: 0 1.1rem .65rem; font-size: .7rem; }
+.assign-dialog .dialog-cancel, .assign-dialog .dialog-confirm { min-height: 2.5rem; }
+
+.timeline-card {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: var(--request-overview-height, 32rem);
+    min-height: 0;
+}
+.timeline-card > header { flex: 0 0 auto; }
+.timeline-card > .timeline {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-line) transparent;
+    overflow-anchor: none;
+    scroll-behavior: auto;
+}
+.timeline-card > .timeline:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -3px; }
+.timeline-entry p, .timeline-entry strong { overflow-wrap: anywhere; }

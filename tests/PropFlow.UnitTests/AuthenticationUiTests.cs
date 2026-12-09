@@ -55,7 +55,7 @@ public sealed class AuthenticationUiTests
             .AddSingleton<AuthenticationService>()
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
             .AddSingleton<ISupportChatConnection, SupportChatConnection>()
-            .AddSingleton<SupportChatApi>()
+            .AddSingleton<SupportChatUnreadState>().AddSingleton<SupportChatApi>()
             .AddSingleton<PropFlow.Web.Client.Features.Finance.Services.FinanceCycleApi>()
             .AddSingleton<PropFlow.Web.Client.Features.Resident.Portal.Services.ResidentFinanceNoticeState>()
             .AddSingleton<PropFlow.Web.Client.Features.Resident.Portal.Services.ResidentNotificationConnectionFactory>()
@@ -78,7 +78,8 @@ public sealed class AuthenticationUiTests
         Assert.Equal(role != "RESIDENT", html.Contains("href=\"/account/change-email\"", StringComparison.Ordinal));
         if (workspaceLink is null)
         {
-            Assert.Contains("Để thay đổi email đăng nhập, vui lòng liên hệ Ban quản lý chung cư.", html, StringComparison.Ordinal);
+            Assert.Contains("Email này dùng để nhận OTP và khôi phục mật khẩu.", html, StringComparison.Ordinal);
+            Assert.Contains("xác minh mã gửi đến hộp thư mới", html, StringComparison.Ordinal);
             Assert.Contains("public-overview", html, StringComparison.Ordinal);
             Assert.DoesNotContain("app-nav-scroll", html, StringComparison.Ordinal);
         }

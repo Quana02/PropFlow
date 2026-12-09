@@ -32,6 +32,8 @@ public sealed class ApartmentOwnershipCommand(ApartmentsDbContext db, IResidentA
                 throw new ApartmentOwnershipException(400, "owner_resident_invalid", "Không tìm thấy hồ sơ cư dân được chọn.");
             if (await db.ApartmentOwnerships.AnyAsync(x => x.ApartmentUnitId == apartmentUnitId && x.OwnerResidentId == residentId && x.EndDate == null, cancellationToken))
                 throw new ApartmentOwnershipException(409, "apartment_owner_already_current", "Cư dân này đang là chủ sở hữu hiện tại của căn hộ.");
+            if (await db.ApartmentOwnerships.AnyAsync(x => x.ApartmentUnitId == apartmentUnitId && x.EndDate == null, cancellationToken))
+                throw new ApartmentOwnershipException(409, "apartment_has_current_owner", "Căn hộ đã có chủ sở hữu hiện tại. Hãy kết thúc quyền sở hữu hiện tại trước khi thêm chủ sở hữu mới.");
 
             db.ApartmentOwnerships.Add(new ApartmentOwnership(apartmentUnitId, residentId, effectiveDate, clock.GetUtcNow(), actorId));
             try

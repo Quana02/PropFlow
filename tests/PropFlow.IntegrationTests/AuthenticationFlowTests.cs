@@ -100,6 +100,9 @@ public sealed class AuthFlowFactory(string connection, Action<IServiceCollection
         }));
         builder.ConfigureTestServices(services =>
         {
+            foreach (var worker in services.Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+                && d.ImplementationType == typeof(PropFlow.Modules.Authentication.Infrastructure.AuthEmailNoticeDispatcher)).ToArray())
+                services.Remove(worker);
             services.RemoveAll<IAuthEmail>(); services.AddSingleton<IAuthEmail>(Mail);
             services.RemoveAll<TimeProvider>(); services.AddSingleton<TimeProvider>(Clock);
             services.RemoveAll<IAccountAvatarStorage>(); services.AddSingleton<IAccountAvatarStorage>(Avatars);
@@ -600,7 +603,7 @@ public sealed partial class AuthenticationFlowTests(AuthDatabaseFixture database
     }
 
     [Fact]
-    public void All_eight_SignalR_paths_keep_their_endpoint_authorization()
+    public void All_SignalR_paths_keep_their_endpoint_authorization()
     {
         var expected = new (string Route, string Type, string? Role, string? Policy)[]
         {
@@ -611,6 +614,7 @@ public sealed partial class AuthenticationFlowTests(AuthDatabaseFixture database
             ("/hubs/notifications", "ResidentNotificationHub", null, null),
             ("/hubs/remote-online-sign", "RemoteOnlineSignHub", "ADMIN,RESIDENT", null),
             ("/hubs/support-chat", "SupportChatHub", null, "support-chat.use"),
+            ("/hubs/directories", "DirectoryHub", null, "apartments.read"),
             ("/hubs/emergency-calls", "EmergencyCallHub", null, "support-chat.use")
         };
         var endpoints = database.Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints

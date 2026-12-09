@@ -27,10 +27,10 @@ public sealed class PrivilegedActionOtp(
         var normalizedPurpose = NormalizePurpose(purpose);
         var normalizedHash = NormalizeHash(payloadHash);
         var now = clock.GetUtcNow();
-        var outgoing = await store.SerializedAsync("privileged-action:" + userId, async () =>
+        var outgoing = await store.SerializedAsync("user:" + userId, async () =>
         {
-            var user = await store.UserAsync(userId, ct);
-            if (user is null || user.Status != AccountStatus.ACTIVE || !user.EmailVerified || string.IsNullOrWhiteSpace(user.Email))
+            var user = await store.UserForUpdateAsync(userId, ct);
+            if (user is null || user.Status != AccountStatus.ACTIVE || user.IsLockedOutAt(now) || !user.EmailVerified || string.IsNullOrWhiteSpace(user.Email))
                 throw new AuthFailure(409, "verified_email_required", "Tài khoản của bạn cần có email đã xác minh để nhận mã OTP.");
 
             var previous = await store.PrivilegedChallengesAsync(userId, normalizedPurpose, ct);
@@ -40,14 +40,26 @@ public sealed class PrivilegedActionOtp(
             foreach (var active in previous.Where(item => item.IsActiveAt(now))) active.Cancel(now);
 
             var code = secrets.NewOtp();
-            var binding = Binding(userId, normalizedPurpose, normalizedHash);
+            var binding = Binding(user, normalizedPurpose, normalizedHash);
             var challenge = new PrivilegedActionChallenge(userId, normalizedPurpose, normalizedHash,
                 secrets.BindOtp(code, binding), now.AddMinutes(policy.OtpMinutes), now);
             store.Add(challenge);
             return (challenge, user.Email, code);
         }, ct);
 
-        await email.SendPrivilegedActionCodeAsync(outgoing.Email!, outgoing.code, policy.OtpMinutes, normalizedPurpose, emailContext, ct);
+        try
+        {
+            await email.SendPrivilegedActionCodeAsync(outgoing.Email!, outgoing.code, policy.OtpMinutes, normalizedPurpose, emailContext, ct);
+        }
+        catch
+        {
+            await store.SerializedAsync("user:" + userId, async () =>
+            {
+                (await store.PrivilegedChallengeAsync(outgoing.challenge.Id, CancellationToken.None))?.Cancel(clock.GetUtcNow());
+                return true;
+            }, CancellationToken.None);
+            throw;
+        }
         return new(outgoing.challenge.Id, outgoing.challenge.ExpiresAt, now.AddSeconds(policy.ResendSeconds), MaskEmail(outgoing.Email!));
     }
 
@@ -62,14 +74,17 @@ public sealed class PrivilegedActionOtp(
         var normalizedPurpose = NormalizePurpose(purpose);
         var normalizedHash = NormalizeHash(payloadHash);
         var now = clock.GetUtcNow();
-        var success = await store.SerializedAsync("privileged-action:" + userId, async () =>
+        var success = await store.SerializedAsync("user:" + userId, async () =>
         {
+            var user = await store.UserForUpdateAsync(userId, ct);
+            if (user is null || user.Status != AccountStatus.ACTIVE || user.IsLockedOutAt(now) || !user.EmailVerified || string.IsNullOrWhiteSpace(user.Email))
+                return false;
             var challenge = await store.PrivilegedChallengeAsync(challengeId, ct);
             if (challenge is null || challenge.UserId != userId || challenge.Purpose != normalizedPurpose ||
                 challenge.PayloadHash != normalizedHash || !challenge.IsActiveAt(now) || challenge.AttemptCount >= policy.OtpAttempts)
                 return false;
 
-            var binding = Binding(userId, normalizedPurpose, normalizedHash);
+            var binding = Binding(user, normalizedPurpose, normalizedHash);
             if (!secrets.MatchesBoundOtp(code, challenge.CodeHash, binding))
             {
                 challenge.RecordFailedAttempt(now, policy.OtpAttempts);
@@ -99,7 +114,10 @@ public sealed class PrivilegedActionOtp(
         return normalized;
     }
 
-    private static string Binding(Guid userId, string purpose, string payloadHash) => $"{userId:N}|{purpose}|{payloadHash}";
+    // Email is read inside the same account lock used by email changes; neither a
+    // tracked snapshot nor the email claim in an existing token is authoritative.
+    private static string Binding(UserAccount user, string purpose, string payloadHash) =>
+        $"{user.Id:N}|{purpose}|{payloadHash}|{user.Email}";
 
     private static string MaskEmail(string email)
     {

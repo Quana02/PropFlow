@@ -26,15 +26,39 @@ public sealed class SupportChatTests
     }
 
     [Fact]
-    public async Task ClosingOneConversationReleasesManagerToTheNextWaitingResident()
+    public async Task ManagerReceivesMultipleConversationsAndClosingOnePreservesTheOther()
     {
         await using var f = new Fixture(); await f.Ready();
         var first = await f.Chat.StartAsync(f.Resident, new(Guid.NewGuid(), "Hỗ trợ một"), default);
         var second = await f.Chat.StartAsync(f.OtherResident, new(Guid.NewGuid(), "Hỗ trợ hai"), default);
-        Assert.Equal("ACTIVE", first.Status); Assert.Equal("WAITING", second.Status);
+        Assert.Equal("ACTIVE", first.Status); Assert.Equal("ACTIVE", second.Status);
+        Assert.Equal(2, (await f.Chat.ListAsync(f.Manager, 1, default)).Total);
+        Assert.NotNull((await f.Chat.AvailabilityAsync(f.Manager, default)).ActiveConversationId);
+        Assert.Equal(2, (await f.Chat.AvailabilityAsync(f.Manager, default)).ActiveConversationCount);
         await f.Chat.CloseAsync(f.Manager, first.Id, default);
         Assert.Equal("ACTIVE", (await f.Chat.GetAsync(f.OtherResident, second.Id, default)).Status);
         Assert.Equal("CLOSED", (await f.Chat.GetAsync(f.Resident, first.Id, default)).Status);
+        Assert.Equal(1, (await f.Chat.AvailabilityAsync(f.Manager, default)).ActiveConversationCount);
+    }
+
+    [Fact]
+    public async Task DisconnectKeepsSessionsOpenAndPausingBlocksOnlyNewAssignments()
+    {
+        await using var f = new Fixture(); await f.Ready();
+        var first = await f.Chat.StartAsync(f.Resident, new(Guid.NewGuid(), "Phiên một"), default);
+        var second = await f.Chat.StartAsync(f.OtherResident, new(Guid.NewGuid(), "Phiên hai"), default);
+        await f.Chat.SetAvailabilityAsync(f.Manager, false, default);
+        Assert.Equal("ACTIVE", (await f.Chat.GetAsync(f.Resident, first.Id, default)).Status);
+        Assert.Equal("ACTIVE", (await f.Chat.GetAsync(f.OtherResident, second.Id, default)).Status);
+        await f.Chat.SendAsync(f.Manager, first.Id, new(Guid.NewGuid(), "Vẫn trả lời phiên hiện tại"), default);
+        await f.Chat.CloseAsync(f.Resident, first.Id, default);
+        var queued = await f.Chat.StartAsync(f.Resident, new(Guid.NewGuid(), "Phiên mới"), default);
+        Assert.Equal("WAITING", queued.Status);
+        await f.Chat.SetAvailabilityAsync(f.Manager, true, default);
+        Assert.Equal("ACTIVE", (await f.Chat.GetAsync(f.Resident, queued.Id, default)).Status);
+        await f.Chat.DisconnectedAsync("manager-tab", default);
+        Assert.Equal("ACTIVE", (await f.Chat.GetAsync(f.Resident, queued.Id, default)).Status);
+        Assert.Equal("ACTIVE", (await f.Chat.GetAsync(f.OtherResident, second.Id, default)).Status);
     }
 
     [Fact]
