@@ -18,6 +18,7 @@ using PropFlow.Modules.Billing.Domain.Invoices;
 using PropFlow.Modules.Billing.Domain.InvoiceStatusHistories;
 using PropFlow.Modules.Billing.Infrastructure.Persistence;
 using PropFlow.Modules.Communication.Domain.Announcements;
+using PropFlow.Modules.Communication.Domain.ApartmentNotices;
 using PropFlow.Modules.Communication.Domain.EmergencyCalls;
 using PropFlow.Modules.Communication.Domain.Notifications;
 using PropFlow.Modules.Communication.Infrastructure.Persistence;
@@ -986,7 +987,17 @@ public class EfCoreMetadataTests
         var designTimeModel = context.GetService<IDesignTimeModel>().Model;
 
         Assert.Equal("communication", model.GetDefaultSchema());
-        Assert.Equal(11, model.GetEntityTypes().Count());
+        Assert.Equal(13, model.GetEntityTypes().Count());
+        var apartmentNotice = model.FindEntityType(typeof(ApartmentNotice))!;
+        Assert.Equal("apartment_notices", apartmentNotice.GetTableName());
+        Assert.Empty(apartmentNotice.GetForeignKeys());
+        Assert.Contains(apartmentNotice.GetIndexes(), x => x.IsUnique
+            && x.Properties.Select(p => p.Name).SequenceEqual([nameof(ApartmentNotice.SenderUserId), nameof(ApartmentNotice.RequestId)]));
+        var delivery = model.FindEntityType(typeof(ApartmentNoticeRecipient))!;
+        Assert.Equal("apartment_notice_recipients", delivery.GetTableName());
+        Assert.Contains(delivery.GetIndexes(), x => x.IsUnique
+            && x.Properties.Select(p => p.Name).SequenceEqual([nameof(ApartmentNoticeRecipient.NoticeId), nameof(ApartmentNoticeRecipient.UserId)]));
+        Assert.All(delivery.GetForeignKeys(), x => Assert.Equal("communication", x.PrincipalEntityType.GetSchema()));
         var emergencyEntity = model.FindEntityType(typeof(EmergencyCall));
         Assert.NotNull(emergencyEntity);
         Assert.Equal("emergency_calls", emergencyEntity.GetTableName());

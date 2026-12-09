@@ -135,15 +135,18 @@
         "PARKING_SALE" => ("Bãi đỗ xe", "local_parking"),
         "REMOTE_CONTRACT" => ("Hợp đồng", "contract"),
         "PRICING" => ("Ban quản lý", "campaign"),
+        "APARTMENT_NOTICE" => ("Thông báo căn hộ", "apartment"),
         "INVOICE" or "PAYMENT" or "FINANCE" => ("Tài chính", "receipt_long"),
         _ => ("PropFlow", "notifications")
     };
     private static bool IsComplaint(ResidentNotice? notice) => notice?.SourceType == "COMPLAINT";
     private static bool IsManagement(ResidentNotice? notice) => IsComplaint(notice)
-        || notice?.SourceType is "PRICING" or "ASSET_STATUS" or "MAINTENANCE" or "UTILITY_CONSUMPTION" or "PARKING_SALE";
+        || notice?.SourceType is "PRICING" or "ASSET_STATUS" or "MAINTENANCE" or "UTILITY_CONSUMPTION" or "PARKING_SALE" or "APARTMENT_NOTICE";
     private static (string Path, string Label)? GetAction(ResidentNotice? notice)
     {
         if (notice?.ActionPath is not { } path) return null;
+        if (notice.SourceType == "APARTMENT_NOTICE" && path.StartsWith("/resident?tab=notifications&category=personal&notice=", StringComparison.Ordinal))
+            return (path, "Xem thông báo căn hộ");
         if (notice.SourceType == "UTILITY_CONSUMPTION" && path == "/resident/utilities")
             return (path, "Xem phân tích điện nước");
         if (notice.SourceType == "PARKING_SALE" && path.StartsWith("/resident/parking?area=", StringComparison.Ordinal))
