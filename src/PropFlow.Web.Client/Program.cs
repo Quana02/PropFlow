@@ -42,6 +42,7 @@ builder.Services.AddScoped<PropFlow.Web.Client.Features.UtilityInsights.Services
 builder.Services.AddScoped<PropFlow.Web.Client.Shared.Feedback.ToastService>();
 builder.Services.AddScoped<PropFlow.Web.Client.Features.Complaints.Services.ComplaintApiClient>();
 builder.Services.AddScoped<PropFlow.Web.Client.Features.Communication.Services.AnnouncementApiClient>();
+builder.Services.AddScoped<PropFlow.Web.Client.Features.Communication.Services.ApartmentNoticeApi>();
 builder.Services.AddScoped<PropFlow.Web.Client.Features.Communication.Services.AnnouncementRealtimeClient>();
 builder.Services.AddScoped<OnboardingState>();
 

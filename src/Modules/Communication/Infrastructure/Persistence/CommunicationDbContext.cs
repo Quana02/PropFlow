@@ -14,6 +14,8 @@ public class CommunicationDbContext : DbContext
 
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<FinanceEmail> FinanceEmails => Set<FinanceEmail>();
+    public DbSet<Domain.ApartmentNotices.ApartmentNotice> ApartmentNotices => Set<Domain.ApartmentNotices.ApartmentNotice>();
+    public DbSet<Domain.ApartmentNotices.ApartmentNoticeRecipient> ApartmentNoticeRecipients => Set<Domain.ApartmentNotices.ApartmentNoticeRecipient>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<AnnouncementVersion> AnnouncementVersions => Set<AnnouncementVersion>();
     public DbSet<AnnouncementAudience> AnnouncementAudiences => Set<AnnouncementAudience>();

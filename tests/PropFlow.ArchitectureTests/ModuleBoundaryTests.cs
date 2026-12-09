@@ -990,7 +990,9 @@ public class ModuleBoundaryTests
             {
                 "../Communication.Contracts/PropFlow.Modules.Communication.Contracts.csproj",
                 "../Residents.Contracts/PropFlow.Modules.Residents.Contracts.csproj",
-                "../PropertyAssets.Contracts/PropFlow.Modules.PropertyAssets.Contracts.csproj"
+                "../PropertyAssets.Contracts/PropFlow.Modules.PropertyAssets.Contracts.csproj",
+                "../Apartments.Contracts/PropFlow.Modules.Apartments.Contracts.csproj",
+                "../Authentication.Contracts/PropFlow.Modules.Authentication.Contracts.csproj"
             });
         }
     }
