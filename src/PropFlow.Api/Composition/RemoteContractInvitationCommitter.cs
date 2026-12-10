@@ -13,8 +13,11 @@ public sealed class RemoteContractInvitationCommitter(RemoteOnlineSignDbContext 
 {
     public async Task SaveAsync(RemoteContractInvitation invitation, CancellationToken ct)
     {
-        var notification = new Notification(invitation.ResidentUserId, NotificationType.SYSTEM,
-            "Bạn có hợp đồng cần ký", $"Chủ đầu tư đã gửi hợp đồng “{invitation.ContractName}”. Mở hợp đồng để xem và ký.",
+        var title = invitation.PreviewBeforePayment ? "Bạn có hợp đồng để xem trước" : "Bạn có hợp đồng cần ký";
+        var message = invitation.PreviewBeforePayment
+            ? $"Chủ đầu tư đã gửi hợp đồng “{invitation.ContractName}”. Bạn có thể xem trước và ký sau khi thanh toán đủ phần còn lại."
+            : $"Chủ đầu tư đã gửi hợp đồng “{invitation.ContractName}”. Mở hợp đồng để xem và ký.";
+        var notification = new Notification(invitation.ResidentUserId, NotificationType.SYSTEM, title, message,
             invitation.SentAt, invitation.EventId, "REMOTE_CONTRACT", invitation.ContractId,
             $"/remote-contracts/{invitation.ContractId}", invitation.SenderUserId);
 

@@ -137,6 +137,8 @@ public sealed class ResidentServiceRequestPayments(
                 throw new ResidentPaymentFailure(404, "invoice_not_found", "Không tìm thấy hóa đơn đã phát hành.");
             var paid = await db.Payments.Where(x => x.InvoiceId == invoice.Id && x.Status == PaymentStatus.CONFIRMED).SumAsync(x => x.Amount, ct);
             var outstanding = Math.Max(0, invoice.TotalAmount - paid);
+            if (outstanding > 0 && invoice.CollectionClosesAt <= clock.GetUtcNow())
+                throw new ResidentPaymentFailure(409, "parking_payment_expired", "Đã hết hạn thanh toán ô đỗ.");
             return new(invoice.SourceServiceRequestId ?? Guid.Empty, invoice.Id, invoice.InvoiceNumber, invoice.TotalAmount,
                 paid, outstanding, outstanding == 0 ? "PAID" : paid > 0 ? "PARTIAL" : "UNPAID");
         }

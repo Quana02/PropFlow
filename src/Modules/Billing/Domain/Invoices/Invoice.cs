@@ -68,6 +68,14 @@ public class Invoice
     public InvoiceStatus Status { get; private set; }
     public string? Note { get; private set; }
     public DateTimeOffset? IssuedAt { get; private set; }
+    public DateTimeOffset? CollectionClosesAt { get; private set; }
+
+    internal void SetParkingCollectionDeadline(DateTimeOffset deadline)
+    {
+        if (Type is not (InvoiceType.PARKING_PURCHASE or InvoiceType.PARKING_USAGE or InvoiceType.PARKING_DEPOSIT) || Status != InvoiceStatus.DRAFT)
+            throw new InvalidOperationException("Chỉ đặt hạn thu cho hóa đơn phí ô đỗ chưa phát hành.");
+        CollectionClosesAt = deadline;
+    }
     public Guid? IssuedBy { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
     public Guid? CancelledBy { get; private set; }

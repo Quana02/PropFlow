@@ -21,15 +21,23 @@ public static class ParkingListingStatus
     public const string Processing = "PROCESSING";
     public const string Reserved = "RESERVED";
     public const string Sold = "SOLD";
+    public const string AssignedUsage = "ASSIGNED_USAGE";
 }
 
+public enum ParkingReservationStep { Hold, Deposit, Payment, Balance, Signature, Settlement }
+public sealed record ParkingReservationMilestone(ParkingReservationStep Step, DateTimeOffset? Deadline = null, DateOnly? DueDate = null);
+public sealed record ParkingRenewalPeriod(DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset? ConfirmedAt);
 public sealed record ParkingSpacePurchaseInfo(string BuyerName, string? ApartmentNumber, decimal AgreedPriceVnd,
-    string? VehiclePlate, DateTimeOffset? SoldAt, bool HandedOver);
+    string? VehiclePlate, DateTimeOffset? SoldAt, bool HandedOver, DateTimeOffset? UsageEndsAt = null,
+    ParkingReservationMilestone? NextMilestone = null, DateTimeOffset? UsageStartsAt = null,
+    ParkingRenewalPeriod[]? RenewalHistory = null);
 public sealed record ParkingSpaceView(Guid Id, string Status, int Number = 0, decimal? PriceVnd = null,
-    string ListingStatus = ParkingListingStatus.Available, bool IsForSale = false, ParkingSpacePurchaseInfo? Purchase = null);
+    string ListingStatus = ParkingListingStatus.Available, bool IsForSale = false, ParkingSpacePurchaseInfo? Purchase = null, int? UsageMonths = null,
+    string Terms = ParkingOfferTerms.Default, decimal? DepositVnd = null);
 public sealed record PublishedParkingAreaSummary(Guid Id, string Name);
 public sealed record PublishedParkingSpace(Guid Id, int Number, decimal? PriceVnd, string ListingStatus,
-    bool IsForSale = false, ParkingSpacePurchaseInfo? Purchase = null);
+    bool IsForSale = false, ParkingSpacePurchaseInfo? Purchase = null, int? UsageMonths = null,
+    string Terms = ParkingOfferTerms.Default, decimal? DepositVnd = null);
 public sealed record PublishedParkingArea(Guid Id, string Name, ParkingDrawing Drawing, PublishedParkingSpace[] Spaces);
 public sealed record ParkingActionView(Guid Id, string Action, Guid ActorId, DateTimeOffset At, Guid? SpaceId, string Note);
 public sealed record ParkingAreaSummary(Guid Id, string Name, bool Published, int Total, int Available, int InUse, int Maintenance);

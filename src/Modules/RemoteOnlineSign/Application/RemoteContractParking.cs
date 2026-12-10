@@ -5,6 +5,12 @@ using System.Text.Json;
 namespace PropFlow.Modules.RemoteOnlineSign.Application;
 
 public sealed record RemoteParkingSigningState(string Status, bool ReadyForResident, bool FullySigned, DateTimeOffset? Deadline = null);
+public sealed record ParkingSigningPayment(bool CanSign, Guid? InvoiceId = null);
+
+public interface IParkingSigningPaymentSource
+{
+    Task<ParkingSigningPayment> GetAsync(Guid contractId, Guid resident, CancellationToken ct);
+}
 
 public interface IParkingReservationRenewal
 {
@@ -19,12 +25,24 @@ public interface IParkingReservationCancellation
 
 public sealed partial class RemoteContractService
 {
+    private async Task<ParkingSigningPayment?> GetParkingSigningPaymentAsync(RemoteContract contract, CancellationToken ct)
+    {
+        if (contract.ParkingBuyerUserId is not { } resident || contract.Status != RemoteContractStatus.PENDING_RESIDENT_SIGNATURE)
+            return null;
+        return parkingSigningPayment is null ? new(false) : await parkingSigningPayment.GetAsync(contract.Id, resident, ct);
+    }
+
+    private async Task RequireParkingPaymentAsync(RemoteContract contract, SignatureRole role, CancellationToken ct)
+    {
+        if (role == SignatureRole.RESIDENT && await GetParkingSigningPaymentAsync(contract, ct) is { CanSign: false })
+            throw new RemoteContractException(409, "parking_balance_required", "Thanh toán đủ số tiền còn lại sau cọc để ký hợp đồng.");
+    }
     private const string ParkingDraftDeleted = "PARKING_CONTRACT_DRAFT_DELETED";
 
     public static void ValidateParkingPdf(byte[] pdf) => ValidateOriginalPdf(pdf, pdf.LongLength);
 
     public async Task OpenParkingDraftAsync(Guid id, Guid admin, Guid buyer, string spaceLabel, DateTimeOffset deadline,
-        byte[] pdf, CancellationToken ct)
+        byte[] pdf, CancellationToken ct, bool forUsage = false)
     {
         await EnsureEligibleResidentAsync(buyer, true, ct);
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
@@ -42,7 +60,8 @@ public sealed partial class RemoteContractService
                 {
                     Id = id, CreatorId = admin, ResidentId = buyer, ParkingBuyerUserId = buyer,
                     SigningMode = RemoteSigningMode.UNSELECTED, Deadline = deadline.ToUniversalTime(),
-                    ContractCode = await codes.NextAsync(now, ct), ContractName = NormalizeContractName($"Mua ô đỗ {spaceLabel}"),
+                    ContractCode = await codes.NextAsync(now, ct),
+                    ContractName = NormalizeContractName(forUsage ? $"Sử dụng ô đỗ {spaceLabel}" : $"Mua ô đỗ {spaceLabel}"),
                     CreatedAt = now, MetadataUpdatedAt = now
                 });
                 await AuditAsync(id, admin, "CONTRACT_CREATED");

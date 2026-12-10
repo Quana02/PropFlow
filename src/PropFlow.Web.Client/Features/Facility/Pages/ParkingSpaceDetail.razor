@@ -1,0 +1,250 @@
+@page "/operations/parking/{AreaId:guid}/spaces/{SpaceId:guid}"
+@attribute [Authorize(Roles="MANAGER", Policy="property-assets.manage")]
+@layout PropFlow.Web.Client.Layout.MainLayout
+@using PropFlow.Modules.PropertyAssets.Contracts
+@using PropFlow.Web.Client.Features.Facility.Components
+@using PropFlow.Web.Client.Features.Facility.Models
+@using PropFlow.Web.Client.Shared.Forms
+@using PropFlow.Web.Client.Shared.Management
+@implements IDisposable
+
+<PageTitle>@(shape is null ? "Chi tiết ô đỗ — PropFlow" : $"Ô {shape.Label} — PropFlow")</PageTitle>
+
+<main class="space-detail" aria-busy="@(loading || saving ? "true" : "false")">
+    <a class="space-back" href="@BackPath">
+        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Quản lý bãi đỗ
+    </a>
+
+    @if (error is not null) { <p class="space-notice is-error" role="alert">@error</p> }
+    @if (notice is not null) { <p class="space-notice" role="status">@notice</p> }
+
+    @if (loading && area is null)
+    {
+        <section class="space-card" role="status">Đang tải vị trí ô đỗ…</section>
+    }
+    else if (area is { Published: { } drawing } current && space is { } slot && shape is { } position)
+    {
+        <ManagementPageHeader Icon="local_parking" Title="@($"Ô {position.Label}")" Description="@current.Name">
+            <Actions>
+                <button class="pf-management-secondary" type="button" disabled="@(loading || saving)" @onclick="LoadAsync">
+                    <span class="material-symbols-outlined" aria-hidden="true">refresh</span> Tải lại
+                </button>
+            </Actions>
+        </ManagementPageHeader>
+
+        <section class="space-card space-location" aria-labelledby="parking-location" inert="@(saving || loading ? "" : null)">
+            <header class="space-card-heading">
+                <div>
+                    <h2 id="parking-location">Vị trí trên sơ đồ</h2>
+                    <p>@current.Name · Chọn ô khác trên sơ đồ để xem chi tiết.</p>
+                </div>
+                <span class="space-position">@position.Label</span>
+            </header>
+            @if (mapError is not null) { <p class="space-notice is-error" role="alert">@mapError</p> }
+            <div class="space-map">
+                <ParkingCanvas Drawing="drawing" Spaces="current.Spaces" ShowListings="true" HighlightedSpaceId="slot.Id"
+                               Selected="OpenSpace" Failure="ShowMapError" />
+            </div>
+            <div class="space-legend"><ParkingListingLegend Drawing="drawing" /></div>
+        </section>
+
+        <section class="space-card space-overview" aria-labelledby="parking-overview">
+            <h2 id="parking-overview">Thông tin ô đỗ</h2>
+            <dl class="space-facts">
+                <div><dt>Số thứ tự</dt><dd>@slot.Number</dd></div>
+                <div><dt>Hình thức</dt><dd>@ModeLabel(GetMode(slot))</dd></div>
+                <div><dt>Trạng thái giao dịch</dt><dd>@ListingLabel(slot)</dd></div>
+                <div><dt>Trạng thái vận hành</dt><dd>@StateLabel(slot.Status)</dd></div>
+            </dl>
+        </section>
+
+        <div class="space-detail-grid">
+            <section class="space-card" aria-labelledby="parking-listing">
+                <header class="space-card-heading">
+                    <h2 id="parking-listing">Niêm yết</h2>
+                    @if (!editingOffer && CanEditOffer(slot))
+                    {
+                        <button class="pf-management-secondary" type="button" disabled="@(loading || saving)" @onclick="EditOffer">
+                            <span class="material-symbols-outlined" aria-hidden="true">edit</span> Chỉnh niêm yết
+                        </button>
+                    }
+                </header>
+                @if (editingOffer)
+                {
+                    <form class="space-form" @onsubmit="SaveOfferAsync" @onsubmit:preventDefault>
+                        @if (CanChangeMode(slot))
+                        {
+                            <fieldset class="space-modes" disabled="@(saving || loading)">
+                                <legend>Hình thức sử dụng</legend>
+                                <div class="space-mode-grid">
+                                    @foreach (var choice in ModeChoices)
+                                    {
+                                        <label class="space-mode" data-mode="@choice.Mode.ToString().ToLowerInvariant()">
+                                            <input type="radio" name="parking-offer-mode" value="@choice.Mode"
+                                                   checked="@(offerMode == choice.Mode)" @onchange="() => offerMode = choice.Mode" />
+                                            <span class="material-symbols-outlined" aria-hidden="true">@choice.Icon</span>
+                                            <strong>@ModeLabel(choice.Mode)</strong>
+                                            <small>@choice.Description</small>
+                                        </label>
+                                    }
+                                </div>
+                            </fieldset>
+                        }
+                        else
+                        {
+                            <p class="space-hint">Ô đang giữ chỗ. Điều khoản và mức cọc mới áp dụng cho yêu cầu tiếp theo.</p>
+                        }
+
+                        @if (offerMode == OfferMode.Internal)
+                        {
+                            <p class="space-hint">Cư dân sẽ thấy ô trên sơ đồ và không thể gửi yêu cầu giao dịch.</p>
+                        }
+                        else
+                        {
+                            <div class="space-fields">
+                                @if (offerMode == OfferMode.Rental && CanChangeMode(slot))
+                                {
+                                    <label for="parking-usage-period">Kỳ thuê
+                                        <PropFlowSelect Id="parking-usage-period" AriaLabel="Kỳ thuê" @bind-Value="rentalPeriod"
+                                                        Options="RentalPeriods" Disabled="@(saving || loading)" />
+                                    </label>
+                                    @if (rentalPeriod == MonthlyPeriod)
+                                    {
+                                        <label for="parking-usage-months">Số tháng
+                                            <PropFlowSelect Id="parking-usage-months" AriaLabel="Số tháng" @bind-Value="monthlyMonths"
+                                                            Options="MonthlyTerms" Disabled="@(saving || loading)" />
+                                        </label>
+                                    }
+                                }
+                                @if (CanChangeMode(slot))
+                                {
+                                    <label for="parking-offer-price">@(offerMode == OfferMode.Sale ? "Giá bán (VND)" : "Giá thuê mỗi kỳ (VND)")
+                                        <input id="parking-offer-price" @ref="priceInput" inputmode="numeric" maxlength="23"
+                                               @bind="offerPrice" @bind:event="oninput" disabled="@(saving || loading)" required />
+                                    </label>
+                                    <PropFlowMoneyBehavior Input="@(() => priceInput)" />
+                                }
+                                <label for="parking-offer-deposit">Mức cọc (VND)
+                                    <input id="parking-offer-deposit" @ref="depositInput" inputmode="numeric" maxlength="23"
+                                           @bind="offerDeposit" @bind:event="oninput" disabled="@(saving || loading)" placeholder="Để trống nếu không nhận cọc" />
+                                </label>
+                                <PropFlowMoneyBehavior Input="@(() => depositInput)" />
+                            </div>
+                            <label for="parking-offer-terms">Điều khoản niêm yết
+                                <textarea id="parking-offer-terms" rows="3" maxlength="@ParkingOfferTerms.MaxLength"
+                                          @bind="offerTerms" @bind:event="oninput" disabled="@(saving || loading)" required></textarea>
+                            </label>
+                        }
+                        @if (offerError is not null) { <p class="space-notice is-error" role="alert">@offerError</p> }
+                        <div class="space-actions">
+                            <button type="submit" class="pf-management-primary"
+                                    disabled="@(loading || saving || (offerMode == OfferMode.Internal && !slot.IsForSale))">Lưu niêm yết</button>
+                            <button type="button" class="pf-management-secondary" disabled="@(loading || saving)" @onclick="CancelOffer">Hủy</button>
+                        </div>
+                    </form>
+                }
+                else if (slot.IsForSale)
+                {
+                    <dl class="space-facts space-listing-facts">
+                        <div><dt>@(slot.UsageMonths is null ? "Giá bán" : "Giá thuê mỗi kỳ")</dt><dd>@ParkingListingPresentation.Price(slot.PriceVnd)</dd></div>
+                        @if (slot.UsageMonths is { } months) { <div><dt>Kỳ thuê</dt><dd>@months tháng</dd></div> }
+                        <div><dt>Tiền cọc</dt><dd>@(slot.DepositVnd is { } amount ? ParkingListingPresentation.Price(amount) : "Không áp dụng")</dd></div>
+                    </dl>
+                    <div class="space-terms"><strong>Điều khoản niêm yết</strong><p>@slot.Terms</p></div>
+                }
+                else
+                {
+                    <p class="space-hint">Ô để nội bộ. Cư dân không thể gửi yêu cầu giao dịch cho ô này.</p>
+                }
+            </section>
+
+            <section class="space-card" aria-labelledby="parking-operation">
+                <h2 id="parking-operation">Vận hành</h2>
+                @if (MaintenanceOnly(slot))
+                {
+                    <p class="space-hint">Ô đã mua hoặc đang được thuê. Ban quản lý chỉ có thể đánh dấu bảo trì.</p>
+                }
+                <form class="space-form" @onsubmit="SaveStateAsync" @onsubmit:preventDefault>
+                    @if (!MaintenanceOnly(slot))
+                    {
+                        <label for="parking-space-state">Trạng thái vận hành
+                            <PropFlowSelect Id="parking-space-state" AriaLabel="Trạng thái vận hành" @bind-Value="operationalState"
+                                            Options="StateOptions" Disabled="@(saving || loading)" />
+                        </label>
+                    }
+                    <label for="parking-state-note">Ghi chú
+                        <textarea id="parking-state-note" maxlength="500" rows="3" @bind="stateNote" @bind:event="oninput"
+                                  disabled="@(loading || saving)" placeholder="Ghi chú cho lần cập nhật này"></textarea>
+                    </label>
+                    @if (stateError is not null) { <p class="space-notice is-error" role="alert">@stateError</p> }
+                    <button type="submit" class="pf-management-secondary"
+                            disabled="@(loading || saving || ((MaintenanceOnly(slot) ? "MAINTENANCE" : operationalState) == slot.Status && string.IsNullOrWhiteSpace(stateNote)))">
+                        @(MaintenanceOnly(slot) ? slot.Status == "MAINTENANCE" ? "Lưu ghi chú bảo trì" : "Đánh dấu bảo trì" : "Cập nhật trạng thái")
+                    </button>
+                </form>
+            </section>
+        </div>
+
+        @if (slot.Purchase is { } assignment)
+        {
+            <section class="space-card" aria-labelledby="parking-assignment">
+                <h2 id="parking-assignment">@(assignment.UsageEndsAt.HasValue ? "Người sử dụng" : assignment.SoldAt.HasValue ? "Người mua" : "Người giữ chỗ")</h2>
+                <dl class="space-facts">
+                    <div><dt>Họ tên</dt><dd>@assignment.BuyerName</dd></div>
+                    <div><dt>Căn hộ</dt><dd>@(assignment.ApartmentNumber ?? "Chưa xác định")</dd></div>
+                    <div><dt>Giá đã chốt</dt><dd>@ParkingListingPresentation.Price(assignment.AgreedPriceVnd)</dd></div>
+                    @if (assignment.NextMilestone is { } milestone)
+                    {
+                        <div><dt>@MilestoneLabel(milestone.Step)</dt><dd>@MilestoneValue(milestone)</dd></div>
+                    }
+                    else if (assignment.UsageEndsAt is { } end)
+                    {
+                        @if (assignment.UsageStartsAt is { } start)
+                        {
+                            <div><dt>Bắt đầu sử dụng</dt><dd>@FormatParkingTime(start)</dd></div>
+                        }
+                        <div><dt>Hạn sử dụng</dt><dd>@FormatParkingTime(end)</dd></div>
+                    }
+                    else if (assignment.SoldAt is { } sold)
+                    {
+                        <div><dt>Ngày xác nhận mua</dt><dd>@FormatParkingTime(sold)</dd></div>
+                    }
+                </dl>
+                @if (assignment.UsageStartsAt.HasValue)
+                {
+                    <section class="space-renewals" aria-labelledby="parking-renewals">
+                        <h3 id="parking-renewals">Lịch sử gia hạn</h3>
+                        @if (assignment.RenewalHistory is { Length: > 0 } renewals)
+                        {
+                            <ol class="space-renewal-list">
+                                @for (var index = 0; index < renewals.Length; index++)
+                                {
+                                    var renewal = renewals[index];
+                                    <li>
+                                        <strong>Lần @(index + 1)</strong>
+                                        @if (renewal.ConfirmedAt is { } confirmedAt)
+                                        {
+                                            <span>Xác nhận thanh toán @FormatParkingDate(confirmedAt)</span>
+                                        }
+                                        <span>Kỳ gia hạn từ @FormatParkingDate(renewal.StartsAt) đến @FormatParkingDate(renewal.EndsAt)</span>
+                                    </li>
+                                }
+                            </ol>
+                        }
+                        else
+                        {
+                            <p class="space-hint">Chưa có lần gia hạn nào.</p>
+                        }
+                    </section>
+                }
+            </section>
+        }
+    }
+    else
+    {
+        <section class="space-card">
+            <h1>Chưa mở được ô đỗ</h1>
+            <button class="pf-management-secondary" type="button" disabled="@loading" @onclick="LoadAsync">Thử lại</button>
+        </section>
+    }
+</main>
