@@ -41,7 +41,7 @@
             else
             {
                 @if(!StandaloneEditor){
-                <header class="parking-area-header"><div><h2>@area.Name</h2><p>@(area.Published is null ? "Mở trình chỉnh sửa để vẽ và xuất bản sơ đồ." : area.Spaces.Length > 0 ? "Chọn một ô trên sơ đồ để xem và cập nhật trạng thái." : "Xem bản vẽ đã xuất bản hoặc mở trình chỉnh sửa để tiếp tục vẽ.")</p></div><div class="parking-buttons">
+                <header class="parking-area-header"><div><h2>@area.Name</h2><p>@(area.Published is null ? "Mở trình chỉnh sửa để vẽ và xuất bản sơ đồ." : area.Spaces.Length > 0 ? "Chọn một ô trên sơ đồ để mở trang chi tiết." : "Xem bản vẽ đã xuất bản hoặc mở trình chỉnh sửa để tiếp tục vẽ.")</p></div><div class="parking-buttons">
                     <button type="button" disabled="@busy" @onclick="Reload">Tải lại</button>
                     @if (area.Published is not null)
                     {
@@ -65,7 +65,7 @@
                         var openOffers = area.Spaces.Count(ParkingListingPresentation.CanBuy);
                         <div class="parking-stats">
                             <div><small>Chưa mở đăng ký</small><strong>@(CountListing(ParkingListingStatus.Available) - openOffers)</strong></div>
-                            <div><small>Đang đăng bán</small><strong>@openOffers</strong></div>
+                            <div><small>Đang niêm yết</small><strong>@openOffers</strong></div>
                             <div><small>Đang giữ chỗ</small><strong>@(CountListing(ParkingListingStatus.Processing) + CountListing(ParkingListingStatus.Reserved))</strong></div>
                             <div><small>Đã cấp hoặc đã mua</small><strong>@(CountListing(ParkingListingStatus.Sold) + CountListing(ParkingListingStatus.AssignedUsage))</strong></div>
                         </div>
@@ -74,92 +74,13 @@
                     @if(area.Published is null){<div class="parking-panel parking-empty"><h3>Bãi đỗ chưa có sơ đồ đang sử dụng</h3><p>Mở trình vẽ để vẽ thủ công, kiểm tra và xuất bản.</p><button class="primary" @onclick="ToggleMode" disabled="@busy">Mở trình vẽ</button></div>}
                     else
                     {
-                        <div class="parking-map-row" inert="@(busy ? "" : null)"><section class="parking-panel parking-map"><div class="parking-map-head"><ParkingListingLegend Drawing="area.Published" ShowStatuses="@(area.Spaces.Length > 0)" /></div>
-                            <ParkingCanvas @key="CanvasKey" @ref="canvas" Drawing="area.Published" Spaces="area.Spaces" ShowListings="true" Selected="SelectShape" Failure="CanvasFailure" />
-                        </section><aside class="parking-panel parking-inspector"><h3>@(area.Spaces.Length>0?"Thông tin ô đỗ":"Chỉnh sửa bản vẽ")</h3>
-                            @if (selectedShape is not null && SelectedSpace is { } space)
-                            {
-                                <strong class="parking-space-name">@selectedShape.Label</strong>
-                                <dl class="parking-listing-details">
-                                    <dt>STT ô đỗ</dt><dd>@space.Number</dd>
-                                    <dt>Giá niêm yết</dt><dd>@ParkingListingPresentation.Price(space.PriceVnd)</dd>
-                                    <dt>Trạng thái</dt><dd>@ParkingListingPresentation.Label(ParkingListingPresentation.CanBuy(space) ? ParkingListingPresentation.OnSale : space.ListingStatus)</dd>
-                                </dl>
-                                @if (space.Purchase is { } purchase)
-                                {
-                                    <div class="parking-space-settings">
-                                        <h4>@(purchase.UsageEndsAt.HasValue ? "Thông tin người sử dụng" : purchase.SoldAt.HasValue ? "Thông tin người mua" : "Thông tin người giữ chỗ")</h4>
-                                        @if (purchase.UsageEndsAt is { } end)
-                                        {
-                                            <p>Hạn sử dụng @end.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</p>
-                                        }
-                                        <dl class="parking-listing-details">
-                                            <dt>Họ tên</dt><dd>@purchase.BuyerName</dd>
-                                            <dt>Căn hộ</dt><dd>@(purchase.ApartmentNumber ?? "Chưa xác định")</dd>
-                                            <dt>Giá giao dịch</dt><dd>@ParkingListingPresentation.Price(purchase.AgreedPriceVnd)</dd>
-                                            @if (purchase.SoldAt.HasValue || purchase.UsageEndsAt.HasValue)
-                                            {
-                                                <dt>Biển số</dt><dd>@(purchase.VehiclePlate ?? "Chưa đăng ký")</dd>
-                                            }
-                                            @if (purchase.SoldAt.HasValue)
-                                            {
-                                                <dt>Bàn giao</dt><dd>@(purchase.HandedOver ? "Đã bàn giao" : "Chưa bàn giao")</dd>
-                                            }
-                                        </dl>
-                                    </div>
-                                }
-                                @if (CanChangePrice(space))
-                                {
-                                    <div class="parking-space-settings parking-space-price-editor" @key="space.Id">
-                                        <label for="parking-listing-price">Giá riêng của ô (VND)</label>
-                                        <input id="parking-listing-price" @ref="listingPriceInput" type="text" inputmode="numeric"
-                                               @bind="listingPrice" @bind:event="oninput" placeholder="Chưa niêm yết" disabled="@busy" />
-                                        <PropFlowMoneyBehavior Input="@(() => listingPriceInput)" />
-                                        <button type="button" @onclick="SaveListing" disabled="@busy">Lưu giá ô @selectedShape.Label</button>
-                                    </div>
-                                }
-                                @if (space.ListingStatus is not (ParkingListingStatus.Sold or ParkingListingStatus.AssignedUsage))
-                                {
-                                    <div class="parking-space-settings parking-space-price-editor">
-                                        <label for="parking-offer-terms">Điều khoản niêm yết</label>
-                                        <textarea id="parking-offer-terms" rows="3" maxlength="@ParkingOfferTerms.MaxLength"
-                                                  @bind="offerTerms" @bind:event="oninput" disabled="@busy"></textarea>
-                                        <label for="parking-offer-deposit">Mức cọc (VND)</label>
-                                        <input id="parking-offer-deposit" @ref="offerDepositInput" type="text" inputmode="numeric"
-                                               @bind="offerDeposit" @bind:event="oninput" placeholder="Để trống nếu không nhận cọc" disabled="@busy" />
-                                        <PropFlowMoneyBehavior Input="@(() => offerDepositInput)" />
-                                        <button type="button" @onclick="SaveOffer" disabled="@(busy || string.IsNullOrWhiteSpace(offerTerms))">
-                                            Lưu điều khoản và mức cọc
-                                        </button>
-                                    </div>
-                                }
-                                @if (space.ListingStatus is ParkingListingStatus.Available or ParkingListingStatus.Processing)
-                                {
-                                    @if (space.IsForSale)
-                                    {
-                                        <button type="button" class="primary" disabled="@busy"
-                                                @onclick="() => SetSpaceSale(space, false)">Ngừng nhận đăng ký</button>
-                                    }
-                                    @if (!space.IsForSale || space.UsageMonths is null)
-                                    {
-                                        <button type="button" class="primary" disabled="@(busy || space.PriceVnd is null or <= 0)"
-                                                @onclick="() => SetSpaceSale(space, true, 1)">Mở theo tháng</button>
-                                        <button type="button" class="primary" disabled="@(busy || space.PriceVnd is null or <= 0)"
-                                                @onclick="() => SetSpaceSale(space, true, 12)">Mở theo năm</button>
-                                    }
-                                    else
-                                    {
-                                        <p>Kỳ sử dụng @space.UsageMonths tháng</p>
-                                    }
-                                }
-                                <div class="parking-space-settings">
-                                    <label>Trạng thái vận hành<PropFlowSelect Id="parking-space-state" AriaLabel="Trạng thái vận hành" @bind-Value="selectedState" Options="StateOptions" Disabled="busy" /></label>
-                                    <label>Ghi chú<textarea maxlength="500" rows="3" @bind="stateNote" placeholder="Ghi chú cho lần cập nhật này" disabled="@busy"></textarea></label>
-                                    <button type="button" @onclick="SaveState" disabled="@busy">Cập nhật trạng thái</button>
-                                </div>
-                            }
-                            else { <p>@(area.Spaces.Length>0?"Chọn một ô trên sơ đồ để xem thông tin.":"Mở trình chỉnh sửa để thêm ô đỗ.")</p> }
-                        </aside></div>
+                        <section class="parking-panel parking-map" inert="@(busy ? "" : null)">
+                            <div class="parking-map-head">
+                                <ParkingListingLegend Drawing="area.Published" ShowStatuses="@(area.Spaces.Length > 0)" />
+                            </div>
+                            <ParkingCanvas @key="CanvasKey" Drawing="area.Published" Spaces="area.Spaces"
+                                           ShowListings="true" Selected="OpenPublishedSpace" Failure="CanvasFailure" />
+                        </section>
                     }
                 }
                 else

@@ -171,7 +171,7 @@
        </div>
        <div class="resident-record-actions">
         <button type="button" class="resident-records-button @(item.Status == "PENDING_RESIDENT_SIGNATURE" ? "is-primary" : null)" @onclick="() => Open(item.Id)">
-         @(item.Status == "PENDING_RESIDENT_SIGNATURE" ? "Xem và ký" : "Xem hợp đồng")
+         @(item.Status == "PENDING_RESIDENT_SIGNATURE" && !item.IsParkingPurchase ? "Xem và ký" : "Xem hợp đồng")
          <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
         </button>
         <button type="button" class="resident-records-button" title="Lịch sử hợp đồng" aria-label="Lịch sử hợp đồng @item.ContractCode" @onclick="() => OpenHistoryAsync(item)">

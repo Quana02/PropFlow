@@ -43,14 +43,6 @@ public sealed partial class ParkingSales
         }, ct);
     }
 
-    private async Task<(Guid Id, DateTimeOffset? Deadline)> IssueInitialUsageInvoiceAsync(ParkingPurchase purchase, ParkingBuyer buyer,
-        Guid actor, CancellationToken ct)
-    {
-        var invoice = await Usage.IssueUsageInvoiceAsync(purchase.Id, buyer, purchase.BuyerUserId, purchase.SpaceLabel,
-            actor, purchase.BalanceDue, null, ct);
-        return (invoice.Id, invoice.PaymentDueAt);
-    }
-
     private async Task ReconcileTimedBalanceAsync(ParkingPurchase snapshot, Guid actor, CancellationToken ct)
     {
         if (snapshot.InvoiceId is not { } invoice || snapshot.PaymentDueAt is not { } deadline) return;

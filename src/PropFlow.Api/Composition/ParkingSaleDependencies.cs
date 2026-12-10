@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using PropFlow.Modules.Administration.Contracts;
 using PropFlow.Modules.Billing.Application.Finance;
+using PropFlow.Modules.Billing.Contracts;
 using PropFlow.Modules.Billing.Infrastructure.Finance;
 using PropFlow.Modules.Payments.Contracts;
 using PropFlow.Modules.PropertyAssets.Application.Parking;
@@ -60,14 +61,14 @@ public sealed class ParkingSaleDependencies(IResidentResidenceSource residences,
     }
 
     public async Task<ParkingUsageInvoice> IssueUsageInvoiceAsync(Guid chargeId, ParkingBuyer buyer, Guid userId, string label,
-        Guid actor, decimal price, DateTimeOffset? renewalDeadline, CancellationToken ct)
+        Guid actor, decimal price, DateTimeOffset? paymentDeadline, CancellationToken ct, bool initialBalance = false)
     {
         var now = clock.GetUtcNow();
-        var due = renewalDeadline ?? now.AddDays(7);
+        var due = paymentDeadline ?? now.AddDays(7);
         var issueDate = await DateAsync(now, ct);
         var (id, issuedAt) = await billing.IssueUsageAsync(chargeId, userId, buyer.ResidentId, buyer.ApartmentId, buyer.Name, label,
-            price, actor, issueDate, await DateAsync(due, ct), now, due, renewalDeadline is not null, ct);
-        return new(id, renewalDeadline ?? issuedAt.AddDays(7));
+            price, actor, issueDate, await DateAsync(due, ct), now, due, paymentDeadline is not null && !initialBalance, ct);
+        return new(id, paymentDeadline ?? issuedAt.AddDays(7));
     }
 
     public Task<bool> CloseUsageInvoiceIfUnpaidAsync(Guid invoiceId, Guid actor, CancellationToken ct, bool purchaseBalance = false) =>
@@ -96,16 +97,46 @@ public sealed class ParkingSaleDependencies(IResidentResidenceSource residences,
     }
 
     public async Task<(Guid Id, DateTimeOffset? Deadline)> IssueInvoiceAsync(Guid purchaseId, ParkingBuyer buyer, Guid userId, string label,
-        Guid admin, decimal price, CancellationToken ct, bool enforceDeadline = false)
+        Guid admin, decimal price, CancellationToken ct, bool enforceDeadline = false, DateTimeOffset? paymentDeadline = null)
     {
         var now = clock.GetUtcNow();
         return await billing.IssueAsync(purchaseId, userId, buyer.ResidentId, buyer.ApartmentId, buyer.Name, label, price, admin,
-            await DateAsync(now, ct), now, ct, enforceDeadline);
+            await DateAsync(now, ct), now, ct, enforceDeadline, paymentDeadline,
+            paymentDeadline is { } due ? await DateAsync(due, ct) : null);
     }
 
     public Task<decimal> ConfirmedPaymentAsync(Guid invoiceId, CancellationToken ct) => payments.TotalAsync(invoiceId, ct);
 
     public Task NotifyInvoiceAsync(Guid invoiceId, CancellationToken ct) => billingCycle.NotifyInvoiceAsync(invoiceId, ct);
+}
+
+public sealed class ParkingInvoiceProgressSource(IInvoiceFinancialSource invoices, IConfirmedPaymentSource payments)
+    : IParkingInvoiceProgressSource
+{
+    public async Task<IReadOnlyDictionary<Guid, ParkingInvoiceProgress>> ReadAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken ct)
+    {
+        var documents = await invoices.FindManyAsync(invoiceIds, ct);
+        var totals = await payments.TotalsAsync(invoiceIds, ct);
+        return documents.ToDictionary(invoice => invoice.Id, invoice => new ParkingInvoiceProgress(
+            totals.GetValueOrDefault(invoice.Id), invoice.CollectionClosesAt, invoice.DueDate));
+    }
+
+    public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ReadConfirmationTimesAsync(
+        IReadOnlyCollection<Guid> invoiceIds, CancellationToken ct) => payments.LastConfirmationTimesAsync(invoiceIds, ct);
+}
+
+public sealed class ParkingSigningPaymentSource(PropertyAssetsDbContext assets, IConfirmedPaymentSource payments) : IParkingSigningPaymentSource
+{
+    public async Task<ParkingSigningPayment> GetAsync(Guid contractId, Guid resident, CancellationToken ct)
+    {
+        var purchase = await assets.Set<ParkingPurchase>().AsNoTracking().SingleOrDefaultAsync(p =>
+            p.Id == contractId && p.BuyerUserId == resident && p.ReleasedAt == null, ct);
+        if (purchase is null) return new(false);
+        if (purchase.DepositVnd is null) return new(true);
+        if (purchase.InvoiceId is not { } invoice) return new(false);
+        var paid = await payments.TotalAsync(invoice, ct);
+        return new(paid >= purchase.PriceVnd - purchase.DepositPaidVnd, invoice);
+    }
 }
 
 public sealed class ParkingReservationRenewal(RemoteOnlineSignDbContext contracts, PropertyAssetsDbContext assets,

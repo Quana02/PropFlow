@@ -1,3 +1,4 @@
+using System.Globalization;
 using PropFlow.Modules.PropertyAssets.Contracts;
 using PropFlow.Web.Client.Shared.Forms;
 
@@ -6,6 +7,12 @@ namespace PropFlow.Web.Client.Features.Facility.Models;
 internal static class ParkingListingPresentation
 {
     public const string OnSale = "ON_SALE";
+
+    public static string SpacePath(Guid area, Guid space) => $"/operations/parking/{area}/spaces/{space}";
+
+    public static bool TryReadPrice(string value, out decimal amount) =>
+        decimal.TryParse(PropFlowMoneyText.Normalize(value), NumberStyles.None, CultureInfo.InvariantCulture, out amount)
+        && amount <= 999_999_999_999_999_999m;
 
     public static bool CanBuy(ParkingSpaceView space) => space.Status == "AVAILABLE" &&
         space.ListingStatus == ParkingListingStatus.Available && space.IsForSale && space.PriceVnd is > 0;

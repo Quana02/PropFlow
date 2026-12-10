@@ -94,6 +94,16 @@ public sealed class ParkingPurchase
         SetStatus(ParkingPurchaseStatus.AwaitingPayment, now);
     }
 
+    internal void AttachBalanceBeforeSigning(Guid invoice, DateTimeOffset deadline, DateTimeOffset now)
+    {
+        RequireState(ParkingPurchaseStatus.Signing);
+        RequireDepositPaid();
+        if (DepositVnd is null || !ContractReady || InvoiceId is not null || deadline <= now) throw StateChanged();
+        InvoiceId = invoice;
+        PaymentDueAt = deadline;
+        UpdatedAt = now;
+    }
+
     internal void MarkContractReady(DateTimeOffset now)
     {
         RequireState(ParkingPurchaseStatus.Signing);
@@ -211,13 +221,13 @@ public sealed class ParkingPurchase
         DepositPaidVnd = amount;
     }
 
-    internal void CloseDeposit(Guid? invoiceId, decimal paid, DateTimeOffset now)
+    internal void CloseDeposit(Guid? invoiceId, decimal paid, DateTimeOffset now, bool retainExpiredDeposit)
     {
         if (DepositVnd is null || DepositClosedAt is not null || ReleasedAt is null) throw StateChanged();
         DepositInvoiceId = invoiceId;
         DepositPaidVnd = paid;
         DepositClosedAt = now;
-        if (Status == ParkingPurchaseStatus.Expired && paid > 0 && paid == DepositVnd)
+        if (retainExpiredDeposit && Status == ParkingPurchaseStatus.Expired && paid > 0 && paid == DepositVnd)
             RecordDepositResolution(0, "Giữ lại cọc theo điều khoản hết hạn.");
     }
 

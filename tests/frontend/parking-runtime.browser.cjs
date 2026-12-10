@@ -95,10 +95,15 @@ const fakes=`(()=>{
     else{area.published=null;area.publishedSource=null;area.publishedAt=null;area.spaces=[];area.version=crypto.randomUUID();value=area;}
    }
    else if(parts[5]==='spaces'&&parts[6]==='prices'){
-    area.spaces.filter(space=>!['SOLD','RESERVED'].includes(space.listingStatus)).forEach(space=>space.priceVnd=body.priceVnd);area.version=crypto.randomUUID();value=area;
+    area.spaces.filter(space=>!['SOLD','RESERVED','ASSIGNED_USAGE'].includes(space.listingStatus)).forEach(space=>space.priceVnd=body.priceVnd);area.version=crypto.randomUUID();value=area;
    }
    else if(parts[5]==='spaces'){
     const space=area.spaces.find(x=>x.id===parts[6]);
+    if(parts[7]==='sale'){
+     space.isForSale=body.open;space.usageMonths=body.open?body.usageMonths:null;
+     if(body.open&&body.details)Object.assign(space,body.details);
+     area.version=crypto.randomUUID();return new Response(null,{status:204});
+    }
     if(parts[7]==='listing'){space.priceVnd=body.priceVnd;space.listingStatus=body.listingStatus;}
     else space.status=body.status;
     area.version=crypto.randomUUID();value=area;
@@ -117,16 +122,16 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
  assert.ok(chrome,'Chromium required');const free=net.createServer();free.listen(0,'127.0.0.1');await once(free,'listening');port=free.address().port;await new Promise(r=>free.close(r));
  if(publishedWeb)assert.ok(fs.existsSync(path.join(publishedWeb,'PropFlow.Web.dll')),'Published Web is required');
  const hostArgs=publishedWeb?[path.join(publishedWeb,'PropFlow.Web.dll'),'--urls','http://127.0.0.1:'+port]:['run','--project','src/PropFlow.Web/PropFlow.Web.csproj','--no-build','-c',process.env.PROPFLOW_TEST_CONFIGURATION||'LiveVerification','--no-launch-profile','--','--urls','http://127.0.0.1:'+port];
- host=spawn('dotnet',hostArgs,{cwd:publishedWeb||root,windowsHide:true,env:{...process.env,ASPNETCORE_ENVIRONMENT:'Development',MSBUILDDISABLENODEREUSE:'1'},stdio:['ignore','pipe','pipe']});
+ host=spawn('dotnet',hostArgs,{cwd:publishedWeb||root,windowsHide:true,env:{...process.env,ASPNETCORE_ENVIRONMENT:'Testing',E2E__DataProtectionKeyRing:path.join(profile,'keys'),MSBUILDDISABLENODEREUSE:'1'},stdio:['ignore','pipe','pipe']});
  host.stdout.on('data',x=>hostOutput+=x);host.stderr.on('data',x=>hostOutput+=x);console.log(JSON.stringify({hostPid:host.pid,port}));
- for(let i=0;i<300&&!hostOutput.includes('Now listening on:');i++){if(host.exitCode!==null)throw Error('Host exited');await wait(100);}assert.ok(hostOutput.includes('Now listening on:'));
+ for(let i=0;i<300&&!hostOutput.includes('Now listening on:');i++){if(host.exitCode!==null)throw Error('Host exited: '+hostOutput.trim().slice(-1000));await wait(100);}assert.ok(hostOutput.includes('Now listening on:'));
  browser=spawn(chrome,['--headless=new','--ignore-certificate-errors','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','about:blank'],{windowsHide:true,stdio:'ignore'});
  const active=path.join(profile,'DevToolsActivePort');for(let i=0;i<300&&!fs.existsSync(active);i++)await wait(50);const info=fs.readFileSync(active,'utf8').trim().split(/\r?\n/);debugPort=Number(info[0]);console.log(JSON.stringify({browserPid:browser.pid,debugPort}));
  socket=new WebSocket('ws://127.0.0.1:'+debugPort+info[1]);await once(socket,'open');socket.addEventListener('message',e=>{const m=JSON.parse(e.data),c=pending.get(m.id);if(c){pending.delete(m.id);m.error?c.reject(Error(m.error.message)):c.resolve(m.result);}if(listingRole&&m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')console.error(m.params.args.map(arg=>arg.value??arg.description).join(' '));});
  const target=await send('Target.createTarget',{url:'about:blank'}),session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true})).sessionId;
- const evaluate=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true},session);if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;};
+ const evaluate=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true},session);if(r.exceptionDetails)throw Error(`${r.exceptionDetails.exception?.description||r.exceptionDetails.text} [${expression}]`);return r.result.value;};
  await send('Page.enable',{},session);if(listingRole)await send('Runtime.enable',{},session);await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false},session);await send('Page.addScriptToEvaluateOnNewDocument',{source:fakes},session);await send('Page.navigate',{url:'http://127.0.0.1:'+port+(listingRole==='RESIDENT'?'/resident/parking':'/operations/parking')},session);
- async function until(expression){for(let i=0;i<400;i++){if(await evaluate(expression))return;await wait(100);}throw Error('DOM wait timed out: '+expression+'; '+await evaluate('document.body.innerText.slice(-1200)'));}
+ async function until(expression){for(let i=0;i<400;i++){if(await evaluate(`Boolean((${expression}))`))return;await wait(100);}throw Error('DOM wait timed out: '+expression+'; '+await evaluate('document.body.innerText.slice(-1200)'));}
  const click=async text=>{await until(`[...document.querySelectorAll('button')].some(x=>x.innerText.trim()===${JSON.stringify(text)}&&!x.disabled)`);const ok=await evaluate(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.innerText.trim()===${JSON.stringify(text)}&&!x.disabled);if(!b)return false;b.click();return true})()`);assert.ok(ok,'Button available: '+text);await wait(180);};
  async function field(selector,value){await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('change',{bubbles:true}));})()`);await wait(80);}
  if(listingRole){
@@ -140,7 +145,8 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
    await until("document.querySelectorAll('.parking-canvas .kind-space').length===3");
    await evaluate("document.documentElement.dataset.theme='dark'");
    assert.equal(await evaluate("getComputedStyle(document.querySelector('.parking-refresh')).color"),'rgb(241, 247, 255)');
-   assert.equal(await evaluate("getComputedStyle(document.querySelector('.listing-available .parking-body')).fill"),'rgb(21, 60, 52)');
+   const expectedDarkFill=residentPurchase?'rgb(21, 60, 52)':'rgb(30, 58, 92)';
+   assert.equal(await evaluate("getComputedStyle(document.querySelector('.kind-space .parking-body')).fill"),expectedDarkFill);
    await evaluate("document.documentElement.classList.remove('dark');document.documentElement.dataset.theme='light'");
   }
   const mapFrame=()=>evaluate("document.querySelector('.published-map svg').getAttribute('viewBox')");
@@ -148,15 +154,17 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
   assert.ok(Number(originalFrame.split(' ')[2])<650,'Fits actual geometry even for a drawing with a large saved sheet');
   assert.equal(await evaluate("document.querySelector('.kind-entrance text').textContent"),'Lối vào');
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.kind-label text')).visibility"),'visible');
+  await until("!!document.querySelector('.parking-symbol-legend')");
   assert.match(await evaluate("document.querySelector('.parking-symbol-legend').innerText"),/Lối vào/);
   assert.match(await evaluate("document.querySelector('.parking-symbol-legend').innerText"),/Tường \/ vật cản/);
   assert.equal(await evaluate("document.querySelector('.published-map svg').dispatchEvent(new WheelEvent('wheel',{deltaY:350,cancelable:true,bubbles:true}))"),true);
   assert.equal(await mapFrame(),originalFrame);
-  const info=listingRole==='RESIDENT'?'.resident-parking-info':'.parking-inspector';
+  const info=listingRole==='RESIDENT'?'.resident-parking-info':'.space-detail';
   const text=()=>evaluate(`document.querySelector('${info}')?.innerText ?? ''`);
   const select=(selector,key='Enter')=>evaluate(`document.querySelector('${selector}').dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true}))`);
   const pointer=selector=>evaluate(`(()=>{const body=document.querySelector('${selector} .parking-body'),r=body.getBoundingClientRect();body.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));})()`);
   await pointer('.listing-available');await until(`document.querySelector('${info}')?.innerText.includes('P-01')`);
+  if(listingRole==='RESIDENT'){
   assert.match(await text(),/STT ô đỗ\s+1/);assert.match(await text(),/12[.\s]500[.\s]000/);
   if(residentPurchase){
    await evaluate("document.querySelector('.parking-buy').click()");await click('Gửi yêu cầu');
@@ -171,7 +179,6 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
   assert.equal(await mapFrame(),originalFrame);
   assert.match(await text(),/STT ô đỗ\s+2/);assert.match(await text(),/Đang xử lý/);
   await pointer('.listing-sold');await select('.listing-sold');await select('.kind-wall');
-  if(listingRole==='RESIDENT'){
    assert.match(await text(),/P-02/);assert.doesNotMatch(await text(),/P-03/);
    assert.equal(await evaluate("document.querySelector('.listing-sold').getAttribute('aria-disabled')"),'true');
    assert.equal(await evaluate("document.querySelector('.listing-sold').hasAttribute('tabindex')"),false);
@@ -182,17 +189,60 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
     await evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)});input.focus();input.select();})()`);
     await send('Input.insertText',{text:value},session);
    };
-   await until(`document.querySelector('${info}')?.innerText.includes('P-03')`);
-   assert.match(await text(),/17[.\s]000[.\s]000/);
+   await until("document.querySelector('.space-location .parking-shape.is-highlighted')?.getAttribute('aria-current')==='true'");
+   assert.ok(await evaluate("location.pathname.includes('/spaces/')"));
+   assert.ok(await evaluate("document.querySelector('.space-location').getBoundingClientRect().bottom<=document.querySelector('.space-overview').getBoundingClientRect().top"));
+   const mapCentered="(()=>{const location=document.querySelector('.space-location').getBoundingClientRect(),map=document.querySelector('.space-map .parking-canvas').getBoundingClientRect();return Math.abs(location.left+location.width/2-map.left-map.width/2)<2;})()";
+   await until(mapCentered);
+   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false},session);
+   await until("document.documentElement.scrollWidth<=innerWidth+2");
+   await until(mapCentered);
+   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false},session);
+   await select('.listing-sold');
+   await until("document.querySelector('.space-position')?.textContent==='P-03'");
+   assert.match(await text(),/Đã mua/);
+   assert.equal(await evaluate("!!document.querySelector('[aria-labelledby=parking-listing] header button')"),false);
+   await until("document.querySelector('.space-location .parking-shape.is-highlighted.listing-sold')");
    await select('.listing-available');
-   await until("document.querySelector('.parking-inspector')?.innerText.includes('P-01')");
-   await evaluate("document.querySelector('.parking-space-settings').open=true");
-   assert.equal(await priceValue('#parking-listing-price'),'12.500.000');
-   await enterPrice('#parking-listing-price','18000000');
-   assert.equal(await priceValue('#parking-listing-price'),'18.000.000');
-   await click('Lưu thông tin ô');
+   await until("document.querySelector('.space-position')?.textContent==='P-01'");
+   const editOffer=()=>evaluate("document.querySelector('[aria-labelledby=parking-listing] header button').click()");
+   const chooseMode=mode=>evaluate(`document.querySelector('.space-mode[data-mode="${mode}"] input').click()`);
+   await editOffer();
+   await until("document.querySelectorAll('.space-mode').length===3");
+   await chooseMode('rental');
+   await until("!!document.querySelector('#parking-offer-price')&&!!document.querySelector('#parking-usage-period')");
+   await evaluate("document.querySelector('#parking-usage-period').click()");
+   await until("[...document.querySelectorAll('[role=option]')].some(option=>option.textContent.includes('12 tháng'))");
+   await evaluate("[...document.querySelectorAll('[role=option]')].find(option=>option.textContent.includes('12 tháng')).click()");
+   await until("!document.querySelector('#parking-usage-months')");
+   await evaluate("document.querySelector('#parking-usage-period').click()");
+   await until("[...document.querySelectorAll('[role=option]')].some(option=>option.textContent.trim()==='Theo tháng')");
+   await evaluate("[...document.querySelectorAll('[role=option]')].find(option=>option.textContent.trim()==='Theo tháng').click()");
+   await until("!!document.querySelector('#parking-usage-months')");
+   await evaluate("document.querySelector('#parking-usage-months').click()");
+   await until("[...document.querySelectorAll('[role=option]')].some(option=>option.textContent.trim()==='6 tháng')");
+   await evaluate("[...document.querySelectorAll('[role=option]')].find(option=>option.textContent.trim()==='6 tháng').click()");
+   assert.equal(await priceValue('#parking-offer-price'),'12.500.000');
+   await enterPrice('#parking-offer-price','18000000');
+   await enterPrice('#parking-offer-deposit','500000');
+   await evaluate("(()=>{const terms=document.querySelector('#parking-offer-terms');terms.value='Điều khoản kiểm thử';terms.dispatchEvent(new Event('input',{bubbles:true}));})()");
+   await click('Lưu niêm yết');
    await until(`document.querySelector('${info}')?.innerText.includes('18.000.000')`);
-   assert.ok(await evaluate("parkingTest.requests.some(r=>r.method==='PUT'&&r.path.endsWith('/listing'))"));
+   assert.ok(await evaluate("parkingTest.areas[0].spaces[0].usageMonths===6&&parkingTest.areas[0].spaces[0].depositVnd===500000&&parkingTest.areas[0].spaces[0].terms==='Điều khoản kiểm thử'"));
+   await editOffer();
+   await until("document.querySelector('.space-mode[data-mode=sale] input')");
+   assert.match(await evaluate("document.querySelector('#parking-usage-months').textContent"),/6 tháng/);
+   await chooseMode('sale');
+   await until("!document.querySelector('#parking-usage-period')");
+   await click('Lưu niêm yết');
+   await until("!document.querySelector('.space-modes')&&parkingTest.areas[0].spaces[0].usageMonths===null");
+   await editOffer();
+   await until("document.querySelector('.space-mode[data-mode=internal] input')");
+   await chooseMode('internal');
+   await click('Lưu niêm yết');
+   await until("!document.querySelector('.space-modes')&&!parkingTest.areas[0].spaces[0].isForSale");
+   await evaluate("document.querySelector('a.space-back').click()");
+   await until("!!document.querySelector('.parking-lot.active')&&!!document.querySelector('.published-map svg')");
    await click('Đặt giá cho tất cả ô');
    await until("!!document.querySelector('dialog[open] #parking-bulk-price')");
    await click('Áp dụng giá');
@@ -207,8 +257,9 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
    await until("parkingTest.areas[0].spaces.slice(0,2).every(space=>space.priceVnd===828282828)&&parkingTest.areas[0].spaces[2].priceVnd===17000000&&!document.querySelector('dialog[open]')");
    assert.equal(await mapFrame(),originalFrame);
   }
+  await evaluate("document.documentElement.classList.remove('dark');document.documentElement.dataset.theme='light'");
   const palette=await evaluate("['available','processing','sold'].map(state=>getComputedStyle(document.querySelector('.listing-'+state+' .parking-body')).fill)");
-  assert.deepEqual(palette,['rgb(220, 252, 231)','rgb(254, 243, 199)','rgb(254, 226, 226)']);
+  assert.deepEqual(palette,['rgb(219, 234, 254)','rgb(254, 243, 199)','rgb(254, 226, 226)']);
   if(listingRole==='RESIDENT'){
    await send('Emulation.setDeviceMetricsOverride',{width:1180,height:900,deviceScaleFactor:1,mobile:false},session);
    await until("document.querySelector('.resident-parking').getBoundingClientRect().right<document.querySelector('.resident-floating-nav').getBoundingClientRect().left");

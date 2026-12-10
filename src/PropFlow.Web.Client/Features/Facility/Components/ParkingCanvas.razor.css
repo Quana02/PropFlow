@@ -50,6 +50,11 @@
 }
 .parking-canvas ::deep :is(.listing-available, .listing-on-sale, .listing-processing, .listing-reserved, .listing-sold, .listing-assigned-usage) text { fill: var(--listing-text); }
 .parking-canvas ::deep :is(.listing-available, .listing-on-sale, .listing-processing, .listing-reserved, .listing-sold, .listing-assigned-usage).is-selected .parking-body { stroke-width: 3; stroke-dasharray: 5 3; }
+.parking-canvas ::deep .parking-shape.is-highlighted .parking-body {
+    stroke: var(--space-highlight, #7c3aed);
+    stroke-width: 4;
+    stroke-dasharray: 7 3;
+}
 .parking-canvas ::deep .kind-space[aria-disabled="true"] { cursor: not-allowed; }
 .parking-canvas.published-map { position: relative; height: auto; aspect-ratio: var(--parking-aspect, 1.6); min-height: 190px; max-height: min(64vh, 640px); touch-action: pan-y; }
 .parking-canvas.published-map ::deep svg { position: absolute; inset: 0; }
