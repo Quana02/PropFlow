@@ -66,7 +66,7 @@
         var showExpiry = row.Status is ParkingPurchaseStatus.Requested or ParkingPurchaseStatus.Approved or ParkingPurchaseStatus.Signing;
         var renewals = row.Renewals ?? [];
         var pendingRenewal = renewals.FirstOrDefault(r => r.Status == "PENDING");
-        var usable = IsUsable(row);
+        var activeRental = IsActiveRental(row);
         var waitingForDeposit = row.DepositVnd is { } amount && row.DepositPaidVnd < amount;
         var canActOnRequest = row.CanCancel && row.ExpiresAt > DateTimeOffset.UtcNow;
         <article class="purchase-row" @key="row.Id">
@@ -87,19 +87,16 @@
                                 <dd>@row.ResidentName</dd>
                             </div>
                         }
-                        @if (Scope != "staff")
+                        <div>
+                            <dt>@(row.UsageMonths is null ? "Giá giao dịch" : "Phí mỗi kỳ")</dt>
+                            <dd class="purchase-price">@ParkingListingPresentation.Price(row.PriceVnd) @(row.UsageMonths is { } months ? $"/ {months} tháng" : "")</dd>
+                        </div>
+                        @if (row.DepositVnd is { } deposit)
                         {
-                            <div>
-                                <dt>@(row.UsageMonths is null ? "Giá giao dịch" : "Phí mỗi kỳ")</dt>
-                                <dd class="purchase-price">@ParkingListingPresentation.Price(row.PriceVnd) @(row.UsageMonths is { } months ? $"/ {months} tháng" : "")</dd>
-                            </div>
-                            @if (row.DepositVnd is { } deposit)
+                            <div><dt>Tiền cọc</dt><dd>@ParkingListingPresentation.Price(deposit) · @DepositStatus(row)</dd></div>
+                            @if (row.DepositPaidVnd > 0 && !row.DepositClosed && row.Status is ParkingPurchaseStatus.Approved or ParkingPurchaseStatus.Signing or ParkingPurchaseStatus.AwaitingPayment)
                             {
-                                <div><dt>Tiền cọc</dt><dd>@ParkingListingPresentation.Price(deposit) · @DepositStatus(row)</dd></div>
-                                @if (row.DepositPaidVnd > 0 && !row.DepositClosed && row.Status is ParkingPurchaseStatus.Approved or ParkingPurchaseStatus.Signing or ParkingPurchaseStatus.AwaitingPayment)
-                                {
-                                    <div><dt>Còn phải trả</dt><dd>@ParkingListingPresentation.Price(row.PriceVnd - row.DepositPaidVnd)</dd></div>
-                                }
+                                <div><dt>Còn phải trả</dt><dd>@ParkingListingPresentation.Price(row.PriceVnd - row.DepositPaidVnd)</dd></div>
                             }
                         }
                         @if (showExpiry)
@@ -119,56 +116,22 @@
                             <div><dt>Hạn thanh toán</dt><dd>@DisplayTime(due)</dd></div>
                         }
                     </dl>
-                    @if (Scope != "staff")
-                    {
-                        <details class="purchase-reject">
-                            <summary>Điều khoản đã xác nhận</summary>
-                            <p>@row.Terms</p>
-                            @if (row.DepositVnd is not null) { <p>@ParkingOfferTerms.DepositPolicy</p> }
-                        </details>
-                    }
+                    <details class="purchase-reject">
+                        <summary>Điều khoản đã xác nhận</summary>
+                        <p>@row.Terms</p>
+                        @if (row.DepositVnd is not null) { <p>@ParkingOfferTerms.DepositPolicy</p> }
+                    </details>
                     @if (row.Reason is not null) { <p class="purchase-reason">@row.Reason</p> }
-                    @if (Scope == "staff" || usable && (Scope is "resident" or "manager"))
-                    {
-                        <p class="purchase-vehicle"><span class="material-symbols-outlined" aria-hidden="true">directions_car</span>@(row.UsageMonths.HasValue ? row.VehiclePlate ?? "Chưa đăng ký xe" : VehicleStatus(row))</p>
-                    }
                 </div>
 
-                @if (Scope == "manager")
+                @if (Scope == "resident")
                 {
-                    @if (row.Status == ParkingPurchaseStatus.Sold)
+                    @if (row.CanCancel || row.ContractId is not null || ShowsBalanceInvoice(row) ||
+                         activeRental && (pendingRenewal is not null || CanRenew(row)))
                     {
                         <div class="purchase-work">
-                            <h3>Phân công bàn giao</h3>
                             <div class="purchase-actions">
-                                <label>Nhân viên bàn giao
-                                    <PropFlowSelect Value="@draft.Staff.ToString()"
-                                                    ValueChanged="value => draft.Staff = Guid.TryParse(value, out var staffId) ? staffId : Guid.Empty"
-                                                    Options="@(staffOptions.Select(staff => new PropFlowSelectOption(staff.UserId.ToString(), staff.Name)).Prepend(new PropFlowSelectOption(Guid.Empty.ToString(), "Chọn nhân viên")).ToArray())"
-                                                    AriaLabel="Nhân viên bàn giao" Searchable="true" Disabled="@busy" />
-                                </label>
-                                <button class="purchase-button is-primary" type="button" disabled="@(busy || draft.Staff == Guid.Empty)"
-                                        @onclick='() => ChangeAsync(row, "staff", new AssignParkingStaff(draft.Staff), HttpMethod.Put)'>Phân công</button>
-                            </div>
-                        </div>
-                    }
-                }
-                else if (Scope == "resident")
-                {
-                    @if (row.CanCancel || row.ContractId is not null || ShowsBalanceInvoice(row) || usable)
-                    {
-                        <div class="purchase-work">
-                            @if (usable)
-                            {
-                                <h3>Phương tiện sử dụng</h3>
-                                <div class="purchase-actions">
-                                    <label>Biển số xe <input maxlength="18" @bind="draft.Plate" @bind:event="oninput" placeholder="@row.VehiclePlate" disabled="@(busy || row.VehicleInside)" /></label>
-                                    <button class="purchase-button is-primary" type="button" disabled="@(busy || row.VehicleInside || string.IsNullOrWhiteSpace(draft.Plate))"
-                                            @onclick='() => ChangeAsync(row, "vehicle", new ParkingVehicleInput(draft.Plate), HttpMethod.Put)'>Đăng ký xe</button>
-                                </div>
-                            }
-                            <div class="purchase-actions">
-                                @if (row.Status == ParkingPurchaseStatus.Requested && waitingForDeposit)
+                                @if (canActOnRequest && row.Status == ParkingPurchaseStatus.Requested && waitingForDeposit)
                                 {
                                     @if (row.DepositInvoiceId is { } depositInvoice)
                                     {
@@ -183,11 +146,11 @@
                                 {
                                     <a class="purchase-button is-primary" href="@($"/resident/billing?invoice={invoice}")">@(row.Status == ParkingPurchaseStatus.Signing ? "Xem hóa đơn phần còn lại" : "Thanh toán hóa đơn")</a>
                                 }
-                                @if (usable && pendingRenewal?.InvoiceId is { } renewalInvoice)
+                                @if (activeRental && pendingRenewal?.InvoiceId is { } renewalInvoice)
                                 {
                                     <a class="purchase-button is-primary" href="@($"/resident/billing?invoice={renewalInvoice}")">Thanh toán phí gia hạn</a>
                                 }
-                                else if (usable && pendingRenewal is not null)
+                                else if (activeRental && pendingRenewal is not null)
                                 {
                                     <span role="status">Đang tạo hóa đơn gia hạn. Bấm Tải lại để xem hóa đơn.</span>
                                 }
@@ -289,22 +252,6 @@
                         </div>
                     }
                 }
-                else
-                {
-                    <div class="purchase-work">
-                        <h3>Thao tác vận hành</h3>
-                        <div class="purchase-actions">
-                            <button class="purchase-button" type="button" disabled="@(busy || !usable || row.HandedOver)" @onclick='() => OperateAsync(row, "HANDOVER")'>Xác nhận bàn giao</button>
-                            <button class="purchase-button" type="button" disabled="@(busy || !usable || row.VehiclePlate is null || row.VehicleVerified)" @onclick='() => OperateAsync(row, "VERIFY_VEHICLE")'>Xác minh xe</button>
-                            <button class="purchase-button" type="button" disabled="@(busy || !usable || !row.HandedOver || !row.VehicleVerified || row.VehicleInside)" @onclick='() => OperateAsync(row, "ENTRY")'>Ghi xe vào</button>
-                            <button class="purchase-button" type="button" disabled="@(busy || !row.VehicleInside)" @onclick='() => OperateAsync(row, "EXIT")'>Ghi xe ra</button>
-                        </div>
-                        <div class="purchase-actions">
-                            <label>Nội dung xử lý vi phạm <input maxlength="400" @bind="draft.Note" @bind:event="oninput" disabled="@busy" /></label>
-                            <button class="purchase-button" type="button" disabled="@(busy || !usable || string.IsNullOrWhiteSpace(draft.Note))" @onclick='() => OperateAsync(row, "VIOLATION", draft.Note)'>Lưu xử lý vi phạm</button>
-                        </div>
-                    </div>
-                }
             </div>
             @if (renewals.Length > 0)
             {
@@ -329,24 +276,16 @@
     private readonly CancellationTokenSource lifetime = new();
     private readonly Dictionary<Guid, PurchaseForm> forms = [];
     private ParkingPurchaseView[] rows = [];
-    private ParkingStaffOption[] staffOptions = [];
     private bool busy;
     private string? error, notice;
 
-    private string Heading => Scope switch
-    {
-        "resident" => "Yêu cầu và ô đỗ của tôi",
-        "staff" => "Bàn giao và vận hành ô đỗ",
-        _ => "Yêu cầu ô đỗ xe"
-    };
+    private string Heading => Scope == "resident" ? "Yêu cầu và ô đỗ của tôi" : "Yêu cầu ô đỗ xe";
 
     private sealed class PurchaseForm
     {
         public string Note { get; set; } = "";
         public decimal? RefundVnd { get; set; }
         public string RefundReference { get; set; } = "";
-        public string Plate { get; set; } = "";
-        public Guid Staff { get; set; }
         public IBrowserFile? Pdf { get; set; }
         public string? PdfError { get; set; }
     }
@@ -366,16 +305,12 @@
         var result = await Api.PurchasesAsync(Scope, lifetime.Token);
         if (!result.IsSuccess) { error = result.Message ?? "Chưa tải được danh sách."; return; }
         rows = result.Data ?? [];
-        if (Scope != "manager" || !rows.Any(row => row.Status == ParkingPurchaseStatus.Sold)) return;
-        var staff = await Api.PurchaseStaffAsync(lifetime.Token);
-        if (!staff.IsSuccess) error = staff.Message ?? "Chưa tải được nhân viên.";
-        else staffOptions = staff.Data ?? [];
     }
 
-    private Task ChangeAsync(ParkingPurchaseView row, string action, object? input = null, HttpMethod? method = null) =>
+    private Task ChangeAsync(ParkingPurchaseView row, string action, object? input = null) =>
         RunAsync(async () =>
         {
-            var result = await Api.ChangePurchaseAsync(Scope, row.Id, action, method ?? HttpMethod.Post, input, lifetime.Token);
+            var result = await Api.ChangePurchaseAsync(Scope, row.Id, action, input, lifetime.Token);
             if (!Accept(result)) return;
             forms.Remove(row.Id);
             await RefreshAsync();
@@ -405,7 +340,7 @@
         ApiResult<ParkingPurchaseView> result;
         if (file is null)
         {
-            result = await Api.ChangePurchaseAsync("admin", row.Id, "contract", HttpMethod.Post, null, lifetime.Token);
+            result = await Api.ChangePurchaseAsync("admin", row.Id, "contract", null, lifetime.Token);
         }
         else
         {
@@ -419,9 +354,6 @@
         if (Accept(result) && result.Data?.ContractId is { } contract)
             Navigation.NavigateTo($"/remote-contracts/{contract}");
     });
-
-    private Task OperateAsync(ParkingPurchaseView row, string kind, string? note = null) =>
-        ChangeAsync(row, "operations", new ParkingOperationInput(kind, note));
 
     private bool Accept(ApiResult result)
     {
@@ -439,9 +371,6 @@
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         finally { busy = false; }
     }
-
-    private static string VehicleStatus(ParkingPurchaseView row) =>
-        $"{row.VehiclePlate ?? "Chưa đăng ký xe"} · {(row.VehicleVerified ? "Đã xác minh xe" : "Chưa xác minh xe")} · {(row.HandedOver ? "Đã bàn giao" : "Chưa bàn giao")} · {(row.VehicleInside ? "Xe trong bãi" : "Xe ngoài bãi")}";
 
     private static string DisplayTime(DateTimeOffset date) => date.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm");
 
@@ -462,7 +391,7 @@
         return row.DepositPaidVnd >= row.DepositVnd ? "Đã xác nhận" : "Chờ thanh toán";
     }
 
-    private static bool IsUsable(ParkingPurchaseView row) => row.Status == ParkingPurchaseStatus.Sold ||
+    private static bool IsActiveRental(ParkingPurchaseView row) =>
         row.Status == ParkingPurchaseStatus.ActiveUsage && row.UsageEndsAt > DateTimeOffset.UtcNow;
 
     private static bool ShowsBalanceInvoice(ParkingPurchaseView row) => row.InvoiceId.HasValue &&
@@ -480,7 +409,7 @@
         ParkingPurchaseStatus.Signing => row.ContractId is null ? "Đang chuẩn bị hợp đồng" : row.DepositVnd.HasValue ? "Đã gửi hợp đồng" : "Chờ cư dân ký",
         ParkingPurchaseStatus.AwaitingPayment => "Chờ thanh toán",
         ParkingPurchaseStatus.Sold => "Đã mua",
-        ParkingPurchaseStatus.ActiveUsage => IsUsable(row) ? "Đang hiệu lực" : "Đang đối soát cuối kỳ",
+        ParkingPurchaseStatus.ActiveUsage => IsActiveRental(row) ? "Đang hiệu lực" : "Đang đối soát cuối kỳ",
         ParkingPurchaseStatus.UsageEnded => "Hết quyền sử dụng",
         ParkingPurchaseStatus.Rejected => "Đã từ chối",
         ParkingPurchaseStatus.Cancelled => "Đã hủy",

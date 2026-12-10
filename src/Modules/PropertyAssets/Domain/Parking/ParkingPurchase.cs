@@ -45,6 +45,7 @@ public sealed class ParkingPurchase
     public Guid? InvoiceId { get; private set; }
     public bool ContractReady { get; private set; }
     public string? Reason { get; private set; }
+    // Retain values recorded by the previous handover workflow.
     public string? VehiclePlate { get; private set; }
     public Guid? StaffUserId { get; private set; }
     public bool VehicleVerified { get; private set; }
@@ -147,38 +148,6 @@ public sealed class ParkingPurchase
         SetStatus(status, now);
     }
 
-    internal void RegisterVehicle(string plate, DateTimeOffset now)
-    {
-        RequireUseRight(now);
-        if (VehicleInside)
-            throw new ParkingFailure(409, "parking_vehicle_inside", "Chỉ đổi xe khi xe hiện tại đã ra khỏi bãi.");
-        VehiclePlate = plate;
-        VehicleVerified = false;
-        UpdatedAt = now;
-    }
-
-    internal void AssignStaff(Guid staff, DateTimeOffset now)
-    {
-        RequireState(ParkingPurchaseStatus.Sold);
-        StaffUserId = staff;
-        UpdatedAt = now;
-    }
-
-    internal void RecordOperation(string kind, DateTimeOffset now)
-    {
-        RequireState(ParkingPurchaseStatus.Sold);
-        switch (kind)
-        {
-            case "HANDOVER" when !HandedOver: HandedOver = true; break;
-            case "VERIFY_VEHICLE" when VehiclePlate is not null: VehicleVerified = true; break;
-            case "ENTRY" when HandedOver && VehicleVerified && !VehicleInside: VehicleInside = true; break;
-            case "EXIT" when VehicleInside: VehicleInside = false; break;
-            case "VIOLATION": break;
-            default: throw new ParkingFailure(409, "parking_operation_invalid", "Thao tác không phù hợp với tình trạng bàn giao hoặc phương tiện.");
-        }
-        UpdatedAt = now;
-    }
-
     internal void RequireState(string expected)
     {
         if (Status != expected) throw StateChanged();
@@ -268,13 +237,6 @@ public sealed class ParkingPurchase
         if (UsageEndsAt is not { } end || end > now) throw StateChanged();
         ReleasedAt = now;
         SetStatus(ParkingPurchaseStatus.UsageEnded, now);
-    }
-
-    private void RequireUseRight(DateTimeOffset now)
-    {
-        if (Status == ParkingPurchaseStatus.Sold) return;
-        if (Status != ParkingPurchaseStatus.ActiveUsage || UsageEndsAt is not { } end || end <= now)
-            throw StateChanged();
     }
 
     private void SetStatus(string status, DateTimeOffset now) { Status = status; UpdatedAt = now; }

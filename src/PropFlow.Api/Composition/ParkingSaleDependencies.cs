@@ -17,7 +17,7 @@ using PropFlow.Modules.Residents.Contracts;
 namespace PropFlow.Api.Composition;
 
 public sealed class ParkingSaleDependencies(IResidentResidenceSource residences, IResidentAccountScope residents,
-    ICurrentBuildingTimeZone timezone, IMaintenanceStaffDirectory staff, RemoteContractService signing,
+    ICurrentBuildingTimeZone timezone, RemoteContractService signing,
     ParkingPurchaseBilling billing, IBillingCycle billingCycle, IConfirmedPaymentSource payments, TimeProvider clock)
     : IParkingSaleDependencies, IParkingUsageDependencies
 {
@@ -31,9 +31,6 @@ public sealed class ParkingSaleDependencies(IResidentResidenceSource residences,
             || !person.IsActive || person.ResidentId != residence.ResidentId) return null;
         return new(residence.ResidentId, residence.ApartmentUnitId, person.FullName);
     }
-
-    public async Task<ParkingStaffOption[]> StaffAsync(CancellationToken ct) =>
-        (await staff.GetActiveStaffAsync(ct)).Select(person => new ParkingStaffOption(person.UserId, person.DisplayName)).ToArray();
 
     public void ValidateContract(byte[] pdf)
     {

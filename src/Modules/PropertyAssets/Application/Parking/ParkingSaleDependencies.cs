@@ -16,7 +16,6 @@ public interface IParkingInvoiceProgressSource
 public interface IParkingSaleDependencies
 {
     Task<ParkingBuyer?> GetBuyerAsync(Guid userId, CancellationToken ct);
-    Task<ParkingStaffOption[]> StaffAsync(CancellationToken ct);
     void ValidateContract(byte[] pdf);
     Task OpenSigningAsync(Guid purchaseId, Guid admin, Guid buyer, string label, DateTimeOffset deadline, byte[] pdf, CancellationToken ct);
     Task<ParkingSigningState?> ReadSigningAsync(Guid purchaseId, Guid buyer, DateTimeOffset now, CancellationToken ct);

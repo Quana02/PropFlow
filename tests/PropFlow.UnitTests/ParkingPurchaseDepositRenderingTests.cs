@@ -22,7 +22,7 @@ public sealed class ParkingPurchaseDepositRenderingTests
         var invoice = Guid.NewGuid();
         var row = new ParkingPurchaseView(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "A01", Guid.NewGuid(),
             "Fixture resident", 1_000_000, ParkingPurchaseStatus.Requested, DateTimeOffset.UtcNow.AddDays(1),
-            null, null, null, null, null, false, false, false, true, false,
+            ContractId: null, InvoiceId: null, Reason: null, CanCancel: true, HasContractDraft: false,
             DepositVnd: 100_000, DepositInvoiceId: issued ? invoice : null);
         using var http = new HttpClient(new Transport(row)) { BaseAddress = new("https://test.invalid/") };
         var api = new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance);
