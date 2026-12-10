@@ -45,7 +45,6 @@ public sealed class ParkingPurchasePostgresTests
             var gateway = new SaleDependencies(billingOptions, paymentOptions);
             var manager = Guid.NewGuid();
             var signingAdmin = Guid.NewGuid();
-            var staff = gateway.StaffId;
             Guid areaId;
             var slots = Enumerable.Range(0, 4)
                 .Select(i => new ParkingShape(Guid.NewGuid(), "SPACE", $"A-{i + 1}", i * 120 + 20, 20, 100, 150)).ToArray();
@@ -152,19 +151,12 @@ public sealed class ParkingPurchasePostgresTests
             Assert.Contains(await Call(x => x.ListAsync("ADMIN", signingAdmin, default)), x => x.Id == purchase.Id && x.Status == ParkingPurchaseStatus.Sold);
             Assert.Equal(new[] { "SOLD", "AVAILABLE", "AVAILABLE", "AVAILABLE" }, (await Read()).Spaces.Select(x => x.ListingStatus));
 
-            await Call(x => x.RegisterVehicleAsync(purchase.Id, winner.user, "43A-123.45", default));
-            Assert.Null((await Call(x => x.AssignAsync(purchase.Id, manager, staff, default))).ContractId);
-            Assert.Equal(404, (await Assert.ThrowsAsync<ParkingFailure>(() => Call(x => x.OperateAsync(purchase.Id, Guid.NewGuid(), new("HANDOVER", null), default)))).Status);
-            foreach (var kind in new[] { "HANDOVER", "VERIFY_VEHICLE", "ENTRY", "EXIT" })
-                await Call(x => x.OperateAsync(purchase.Id, staff, new(kind, null), default));
-            var slotAfterExit = (await Read()).Spaces[0];
-            Assert.Equal("AVAILABLE", slotAfterExit.Status);
-            Assert.Equal("SOLD", slotAfterExit.ListingStatus);
-            var purchaseInfo = Assert.IsType<ParkingSpacePurchaseInfo>(slotAfterExit.Purchase);
+            var soldSpace = (await Read()).Spaces[0];
+            Assert.Equal("AVAILABLE", soldSpace.Status);
+            Assert.Equal("SOLD", soldSpace.ListingStatus);
+            var purchaseInfo = Assert.IsType<ParkingSpacePurchaseInfo>(soldSpace.Purchase);
             Assert.Equal(gateway.Buyer.Name, purchaseInfo.BuyerName);
             Assert.Equal(Price, purchaseInfo.AgreedPriceVnd);
-            Assert.True(purchaseInfo.HandedOver);
-            Assert.Equal("43A12345", purchaseInfo.VehiclePlate);
             await using (var readDb = new PropertyAssetsDbContext(options))
             {
                 var store = new EfParkingStore(readDb);
@@ -174,17 +166,38 @@ public sealed class ParkingPurchasePostgresTests
                 Assert.Equal(ParkingListingStatus.Sold, other.Spaces[0].ListingStatus);
                 Assert.Null(other.Spaces[0].Purchase);
                 Assert.Null(other.Spaces[0].PriceVnd);
+                var directory = await store.ReadResidentsAsync(gateway.Buyer.ResidentId, null, 1, default);
+                var buyerDirectory = Assert.Single(directory.Items);
+                Assert.Equal(gateway.Buyer.Name, buyerDirectory.ResidentName);
+                var saleRight = Assert.Single(buyerDirectory.Rights);
+                Assert.Equal(soldSpace.Id, saleRight.SpaceId);
+                Assert.Equal(ParkingPurchaseStatus.Sold, saleRight.Status);
+                Assert.Null(saleRight.UsageMonths);
+                Assert.Equal(purchaseInfo.SoldAt, saleRight.StartsAt);
+                Assert.Empty(saleRight.Renewals);
+
+                var workspace = new ParkingWorkspace(store, new UnusedRecognition(), clock);
+                Assert.Contains(await workspace.ListAsync(default, includeUsageHistory: true), area => area.Id == areaId);
+                var unfiltered = await workspace.ListSpaceUsageAsync(null, 1, default, areaId);
+                Assert.Equal(slots.Length, unfiltered.TotalSpaces);
+                Assert.Empty(unfiltered.Items.Single(item => item.SpaceId == slots[1].Id).Residents);
+                var soldDay = DateOnly.FromDateTime(purchaseInfo.SoldAt!.Value.ToOffset(TimeSpan.FromHours(7)).DateTime);
+                var onSoldDay = await workspace.ListSpaceUsageAsync(null, 1, default, areaId, soldDay, soldDay);
+                var soldItem = Assert.Single(onSoldDay.Items);
+                Assert.Equal(soldSpace.Id, soldItem.SpaceId);
+                Assert.Equal(ParkingPurchaseStatus.Sold, Assert.Single(Assert.Single(soldItem.Residents).Rights).Status);
+                Assert.Empty((await workspace.ListSpaceUsageAsync(null, 1, default, areaId, soldDay.AddDays(1), soldDay.AddDays(1))).Items);
             }
             await using (var statusDb = new PropertyAssetsDbContext(options))
             {
                 var workspace = new ParkingWorkspace(new EfParkingStore(statusDb), new UnusedRecognition(), clock);
                 var area = await workspace.GetAsync(areaId, default);
                 var blocked = await Assert.ThrowsAsync<ParkingFailure>(() =>
-                    workspace.ChangeSpaceAsync(areaId, slotAfterExit.Id, new(area.Version, "IN_USE", ""), manager, default));
+                    workspace.ChangeSpaceAsync(areaId, soldSpace.Id, new(area.Version, "IN_USE", ""), manager, default));
                 Assert.Equal("parking_allocated_maintenance_only", blocked.Code);
-                var updated = await workspace.ChangeSpaceAsync(areaId, slotAfterExit.Id,
+                var updated = await workspace.ChangeSpaceAsync(areaId, soldSpace.Id,
                     new(area.Version, "MAINTENANCE", "Sơn lại vạch ô đỗ"), manager, default);
-                var maintained = Assert.Single(updated.Spaces, space => space.Id == slotAfterExit.Id);
+                var maintained = Assert.Single(updated.Spaces, space => space.Id == soldSpace.Id);
                 Assert.Equal("MAINTENANCE", maintained.Status);
                 Assert.Equal(ParkingListingStatus.Sold, maintained.ListingStatus);
                 Assert.Equal(purchaseInfo, maintained.Purchase);
@@ -197,7 +210,6 @@ public sealed class ParkingPurchasePostgresTests
             }
             await using var audit = new PropertyAssetsDbContext(options);
             Assert.Equal(1, await audit.Set<ParkingAction>().CountAsync(x => x.Action == "PURCHASE_SOLD"));
-            Assert.Equal(1, await audit.Set<ParkingAction>().CountAsync(x => x.Action == "PARKING_EXIT"));
             Assert.False(audit.Database.HasPendingModelChanges());
             await using var invoicing = new BillingDbContext(billingOptions);
             var invoice = await invoicing.Invoices.AsNoTracking().SingleAsync();
@@ -553,11 +565,37 @@ public sealed class ParkingPurchasePostgresTests
             Assert.Collection(currentUsage.RenewalHistory!,
                 first => Assert.Equal(new(oldEnd, secondStart, firstConfirmedAt), first),
                 second => Assert.Equal(new(secondStart, secondEnd, secondConfirmedAt), second));
+            await using (var assets = new PropertyAssetsDbContext(assetsOptions))
+            await using (var billing = new BillingDbContext(billingOptions))
+            await using (var payments = new PaymentsDbContext(paymentOptions))
+            {
+                var progress = new ParkingInvoiceProgressSource(new InvoiceFinancialSource(billing), new ConfirmedPaymentSource(payments));
+                var directory = new EfParkingStore(assets, invoiceProgress: progress);
+                var page = await directory.ReadResidentsAsync(null, gateway.Buyer.Name.ToUpperInvariant(), 1, default);
+                Assert.Equal(1, page.TotalResidents);
+                var resident = Assert.Single(page.Items);
+                Assert.Equal(gateway.Buyer.ResidentId, resident.ResidentId);
+                var right = Assert.Single(resident.Rights);
+                Assert.Equal(requested.Id, right.Id);
+                Assert.Equal(termMonths, right.UsageMonths);
+                Assert.Equal(ParkingPurchaseStatus.ActiveUsage, right.Status);
+                Assert.Equal(active.UsageStartsAt, right.StartsAt);
+                Assert.Equal(currentUsage.RenewalHistory, right.Renewals);
+                Assert.Empty((await directory.ReadResidentsAsync(Guid.NewGuid(), null, 1, default)).Items);
 
-            await Assert.ThrowsAsync<ParkingFailure>(() => Call(flow => flow.AssignAsync(requested.Id, manager, gateway.StaffId, default)));
-            Assert.Empty(await Call(flow => flow.ListAsync("STAFF", gateway.StaffId, default)));
-            await Call(flow => flow.RegisterVehicleAsync(requested.Id, user, "43A12345", default));
-            await Assert.ThrowsAsync<ParkingFailure>(() => Call(flow => flow.OperateAsync(requested.Id, gateway.StaffId, new("HANDOVER", null), default)));
+                foreach (var term in new[] { right.SpaceLabel, right.AreaName })
+                {
+                    var usage = await directory.ReadSpaceUsageAsync(term.ToUpperInvariant(), 1, default);
+                    Assert.Equal(1, usage.TotalSpaces);
+                    var found = Assert.Single(usage.Items);
+                    Assert.Equal(slot.Id, found.SpaceId);
+                    var occupant = Assert.Single(found.Residents);
+                    Assert.Equal(gateway.Buyer.ResidentId, occupant.ResidentId);
+                    Assert.Equal(right.Renewals, Assert.Single(occupant.Rights).Renewals);
+                }
+                Assert.Empty((await directory.ReadSpaceUsageAsync(gateway.Buyer.Name, 1, default)).Items);
+            }
+
             clock.UtcNow = secondEnd.AddDays(-1);
             await Call(flow => flow.RequestRenewalAsync(requested.Id, user, default));
             await Tick();
@@ -572,6 +610,25 @@ public sealed class ParkingPurchasePostgresTests
             var next = await Call(flow => flow.RequestAsync(areaId, new(slot.Id, price, termMonths, ExpectedTerms: terms), other, default));
             Assert.Equal(ParkingPurchaseStatus.Requested, next.Status);
             Assert.NotEqual(requested.Id, next.Id);
+            await using (var assets = new PropertyAssetsDbContext(assetsOptions))
+            {
+                var store = new EfParkingStore(assets);
+                var page = await store.ReadResidentsAsync(null, null, 1, default);
+                var right = Assert.Single(Assert.Single(page.Items).Rights);
+                Assert.Equal(requested.Id, right.Id);
+                Assert.Equal(ParkingPurchaseStatus.UsageEnded, right.Status);
+                var workspace = new ParkingWorkspace(store, new UnusedRecognition(), clock);
+                var periodDay = DateOnly.FromDateTime(secondStart.AddDays(1).ToOffset(TimeSpan.FromHours(7)).DateTime);
+                var history = await workspace.ListSpaceUsageAsync(slot.Label, 1, default, areaId, periodDay, periodDay);
+                var formerRental = Assert.Single(Assert.Single(Assert.Single(history.Items).Residents).Rights);
+                Assert.Equal(requested.Id, formerRental.Id);
+                Assert.Equal(ParkingPurchaseStatus.UsageEnded, formerRental.Status);
+                Assert.Equal(secondEnd, formerRental.EndsAt);
+                Assert.Equal(2, formerRental.Renewals.Length);
+                var afterEnd = DateOnly.FromDateTime(secondEnd.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(1);
+                Assert.Empty((await workspace.ListSpaceUsageAsync(null, 1, default, areaId, afterEnd)).Items);
+                Assert.Equal(2, right.Renewals.Length);
+            }
             await Call(flow => flow.RejectAsync(next.Id, investor, "Đăng ký chưa đủ điều kiện", default));
             Assert.Equal(ParkingListingStatus.Available, Assert.Single((await Read()).Spaces).ListingStatus);
             var abandoned = await Call(flow => flow.RequestAsync(areaId, new(slot.Id, price, termMonths, deposit, terms), other, default));
@@ -621,7 +678,6 @@ public sealed class ParkingPurchasePostgresTests
     {
         public ParkingBuyer Buyer { get; } = new(Guid.NewGuid(), Guid.NewGuid(), "Cư dân thử");
         public TimeProvider Clock { get; init; } = TimeProvider.System;
-        public Guid StaffId { get; } = Guid.NewGuid();
         public ParkingSigningState? Signing { get; set; }
         public bool FailOpeningDraft { get; set; }
         public (Guid Admin, Guid Buyer, byte[] Pdf)? OpenedDraft { get; private set; }
@@ -632,7 +688,6 @@ public sealed class ParkingPurchasePostgresTests
             return Task.CompletedTask;
         }
         public Task<ParkingBuyer?> GetBuyerAsync(Guid userId, CancellationToken ct) => Task.FromResult<ParkingBuyer?>(Buyer);
-        public Task<ParkingStaffOption[]> StaffAsync(CancellationToken ct) => Task.FromResult(new[] { new ParkingStaffOption(StaffId, "Staff thử") });
         public void ValidateContract(byte[] pdf) => Assert.NotEmpty(pdf);
         public Task OpenSigningAsync(Guid id, Guid admin, Guid buyer, string label, DateTimeOffset deadline, byte[] pdf, CancellationToken ct)
         {

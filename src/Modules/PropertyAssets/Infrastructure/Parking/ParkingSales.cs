@@ -78,23 +78,17 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
             "RESIDENT" => query.Where(p => p.BuyerUserId == actor),
             "ADMIN" => query.Where(p => p.Status == ParkingPurchaseStatus.Requested || p.Status == ParkingPurchaseStatus.Approved ||
                 p.SigningAdminId == actor || p.DepositVnd != null && p.SigningAdminId == null && p.ReleasedAt != null),
-            "STAFF" => query.Where(p => p.Status == ParkingPurchaseStatus.Sold && p.StaffUserId == actor),
             "MANAGER" => query,
             _ => throw NotFound()
         };
         var recent = await query.OrderByDescending(p => p.CreatedAt)
             .Select(p => new { Purchase = p, HasDraft = db.Set<ParkingPurchaseDocument>().Any(d => d.PurchaseId == p.Id) }).ToArrayAsync(ct);
         var usageIds = recent.Where(row => row.Purchase.UsageMonths != null).Select(row => row.Purchase.Id).ToArray();
-        ParkingUsageRenewal[] renewals = scope == "STAFF" || usageIds.Length == 0 ? [] : await Renewals.AsNoTracking()
+        ParkingUsageRenewal[] renewals = usageIds.Length == 0 ? [] : await Renewals.AsNoTracking()
             .Where(renewal => usageIds.Contains(renewal.PurchaseId)).OrderByDescending(renewal => renewal.StartsAt).ToArrayAsync(ct);
         var history = renewals.ToLookup(renewal => renewal.PurchaseId);
         return recent.Select(row => scope switch
         {
-            "STAFF" => View(row.Purchase) with
-            {
-                ContractId = null, InvoiceId = null, PriceVnd = 0, DepositVnd = null, DepositInvoiceId = null,
-                DepositPaidVnd = 0, DepositRefundVnd = null, DepositRefundReference = null
-            },
             "MANAGER" => View(row.Purchase, renewals: history[row.Purchase.Id]) with
             {
                 ContractId = null, DepositInvoiceId = null, DepositRefundReference = null
@@ -152,21 +146,6 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
             await services.OpenSigningAsync(id, admin, buyer, claim.SpaceLabel, claim.ExpiresAt, source.Pdf, ct);
         return claim with { ContractId = id };
     }
-
-    public Task<ParkingPurchaseView> RegisterVehicleAsync(Guid id, Guid actor, string? plate, CancellationToken ct)
-    {
-        var normalized = (plate ?? "").Replace(" ", "").Replace("-", "").Replace(".", "").ToUpperInvariant();
-        if (normalized.Length is < 5 or > 12 || !normalized.All(char.IsAsciiLetterOrDigit) || !normalized.Any(char.IsAsciiDigit))
-            throw new ParkingFailure(400, "parking_plate_invalid", "Nhập biển số xe hợp lệ.");
-        return ChangeAsync(id, actor, "PURCHASE_VEHICLE_REGISTERED", (purchase, _, now) =>
-        {
-            if (purchase.BuyerUserId != actor) throw NotFound();
-            purchase.RegisterVehicle(normalized, now);
-            return Task.CompletedTask;
-        }, ct, note: normalized);
-    }
-
-    public Task<ParkingStaffOption[]> StaffAsync(CancellationToken ct) => services.StaffAsync(ct);
 
     // The caller enlists this module in the same local transaction as the contract renewal.
     public static async Task RenewReservationAsync(PropertyAssetsDbContext assets, Guid id, Guid admin, Guid buyer,
@@ -251,36 +230,6 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
         }
         await services.NotifyInvoiceAsync(invoice.Value, ct);
         return invoice.Value;
-    }
-
-    public async Task<ParkingPurchaseView> AssignAsync(Guid id, Guid actor, Guid staff, CancellationToken ct)
-    {
-        if (!(await StaffAsync(ct)).Any(candidate => candidate.UserId == staff))
-            throw new ParkingFailure(400, "parking_staff_invalid", "Chọn nhân viên vận hành đang hoạt động.");
-        var result = await ChangeAsync(id, actor, "PURCHASE_STAFF_ASSIGNED", (purchase, _, now) =>
-        {
-            purchase.AssignStaff(staff, now);
-            return Task.CompletedTask;
-        }, ct);
-        return result with { ContractId = null };
-    }
-
-    public Task<ParkingPurchaseView> OperateAsync(Guid id, Guid staff, ParkingOperationInput input, CancellationToken ct)
-    {
-        if (input.Kind is not ("HANDOVER" or "VERIFY_VEHICLE" or "ENTRY" or "EXIT" or "VIOLATION"))
-            throw new ParkingFailure(400, "parking_operation_invalid", "Thao tác vận hành không hợp lệ.");
-        var note = input.Kind == "VIOLATION" ? RequiredNote(input.Note) : input.Note?.Trim();
-        if (note?.Length > 400) throw new ParkingFailure(400, "parking_note_invalid", "Ghi chú tối đa 400 ký tự.");
-        return ChangeAsync(id, staff, "PARKING_" + input.Kind, (purchase, space, now) =>
-        {
-            if (purchase.StaffUserId != staff) throw NotFound();
-            if (input.Kind == "ENTRY" && space.Status != "AVAILABLE")
-                throw new ParkingFailure(409, "parking_entry_unavailable", "Ô đỗ hiện không đủ điều kiện cho xe vào.");
-            purchase.RecordOperation(input.Kind, now);
-            if (input.Kind == "ENTRY") space.Change("IN_USE");
-            if (input.Kind == "EXIT" && space.Status == "IN_USE") space.Change("AVAILABLE");
-            return Task.CompletedTask;
-        }, ct, note: note);
     }
 
     public async Task ReconcileAsync(CancellationToken ct)
@@ -438,7 +387,7 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
         }, ct);
 
     private async Task<ParkingPurchaseView> ChangeAsync(Guid id, Guid actor, string action,
-        Func<ParkingPurchase, ParkingSpace, DateTimeOffset, Task> change, CancellationToken ct, bool hasDraft = false, string? note = null)
+        Func<ParkingPurchase, ParkingSpace, DateTimeOffset, Task> change, CancellationToken ct, bool hasDraft = false)
     {
         var areaId = await Purchases.Where(p => p.Id == id).Select(p => (Guid?)p.AreaId).SingleOrDefaultAsync(ct) ?? throw NotFound();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -446,7 +395,7 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
         var purchase = await Purchases.SingleAsync(p => p.Id == id, ct);
         var space = area.PublishedSpace(purchase.SpaceId);
         await change(purchase, space, Now);
-        await SaveAsync(area, purchase, actor, action, ct, note);
+        await SaveAsync(area, purchase, actor, action, ct);
         await transaction.CommitAsync(ct);
         return View(purchase, hasDraft);
     }
@@ -489,8 +438,7 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
 
     private static ParkingPurchaseView View(ParkingPurchase purchase, bool hasDraft = false, IEnumerable<ParkingUsageRenewal>? renewals = null) => new(purchase.Id, purchase.AreaId,
         purchase.SpaceId, purchase.SpaceLabel, purchase.ApartmentId, purchase.ResidentName, purchase.PriceVnd, purchase.Status,
-        purchase.ExpiresAt, purchase.ContractReady ? purchase.Id : null, purchase.InvoiceId, purchase.Reason,
-        purchase.VehiclePlate, purchase.StaffUserId, purchase.VehicleVerified, purchase.HandedOver, purchase.VehicleInside, purchase.CanCancel, hasDraft,
+        purchase.ExpiresAt, purchase.ContractReady ? purchase.Id : null, purchase.InvoiceId, purchase.Reason, purchase.CanCancel, hasDraft,
         purchase.UsageMonths, purchase.UsageStartsAt, purchase.UsageEndsAt, purchase.PaymentDueAt,
         renewals?.Select(r => new ParkingUsageRenewalView(r.StartsAt, r.EndsAt, r.InvoiceId, r.Status)).ToArray(),
         purchase.Terms, purchase.DepositVnd, purchase.DepositInvoiceId, purchase.DepositPaidVnd, purchase.DepositClosedAt is not null,

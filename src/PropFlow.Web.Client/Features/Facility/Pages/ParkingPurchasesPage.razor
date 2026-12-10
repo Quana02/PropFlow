@@ -1,24 +1,6 @@
-@page "/operations/parking/purchases"
 @page "/admin/parking/purchases"
-@page "/staff/parking/purchases"
-@attribute [Authorize(Roles = "MANAGER,ADMIN,STAFF")]
+@attribute [Authorize(Roles = "ADMIN")]
 @layout PropFlow.Web.Client.Layout.MainLayout
-@using Microsoft.AspNetCore.Components.Authorization
 @using PropFlow.Web.Client.Features.Facility.Components
-@inject NavigationManager Navigation
 
-<AuthorizeView Roles="@Role">
-    <Authorized><ParkingPurchases @key="Role" Scope="@Scope" BackPath="@BackPath" /></Authorized>
-    <NotAuthorized><p role="alert">Bạn không có quyền truy cập màn hình này.</p></NotAuthorized>
-</AuthorizeView>
-
-@code {
-    private string Scope => Navigation.ToBaseRelativePath(Navigation.Uri).Split('/')[0] switch
-    {
-        "admin" => "admin",
-        "staff" => "staff",
-        _ => "manager"
-    };
-    private string Role => Scope.ToUpperInvariant();
-    private string BackPath => Scope switch { "admin" => "/remote-contracts", "staff" => "/staff/service-requests", _ => "/operations/parking" };
-}
+<ParkingPurchases Scope="admin" BackPath="/remote-contracts" />
