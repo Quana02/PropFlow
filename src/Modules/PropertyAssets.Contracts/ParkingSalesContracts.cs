@@ -28,14 +28,9 @@ public sealed record ParkingOfferDetails(decimal PriceVnd, string Terms, decimal
 public sealed record UpdateParkingOffer(Guid ExpectedVersion, string Terms, decimal? DepositVnd = null);
 public sealed record ParkingPurchaseDecision(string? Reason);
 public sealed record ResolveParkingDeposit(decimal RefundVnd, string Reference);
-public sealed record ParkingVehicleInput(string Plate);
-public sealed record AssignParkingStaff(Guid StaffUserId);
-public sealed record ParkingOperationInput(string Kind, string? Note);
-public sealed record ParkingStaffOption(Guid UserId, string Name);
 public sealed record ParkingPurchaseView(Guid Id, Guid AreaId, Guid SpaceId, string SpaceLabel, Guid ApartmentId,
     string ResidentName, decimal PriceVnd, string Status, DateTimeOffset ExpiresAt, Guid? ContractId, Guid? InvoiceId,
-    string? Reason, string? VehiclePlate, Guid? StaffUserId, bool VehicleVerified, bool HandedOver, bool VehicleInside,
-    bool CanCancel, bool HasContractDraft, int? UsageMonths = null, DateTimeOffset? UsageStartsAt = null,
+    string? Reason, bool CanCancel, bool HasContractDraft, int? UsageMonths = null, DateTimeOffset? UsageStartsAt = null,
     DateTimeOffset? UsageEndsAt = null, DateTimeOffset? PaymentDueAt = null, ParkingUsageRenewalView[]? Renewals = null,
     string Terms = ParkingOfferTerms.Default, decimal? DepositVnd = null, Guid? DepositInvoiceId = null, decimal DepositPaidVnd = 0,
     bool DepositClosed = false, decimal? DepositRefundVnd = null, string? DepositRefundReference = null);

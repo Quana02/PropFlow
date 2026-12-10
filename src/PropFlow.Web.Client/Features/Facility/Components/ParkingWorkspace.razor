@@ -13,9 +13,11 @@
     {
         <ManagementPageHeader Icon="local_parking" Title="Quản lý bãi đỗ xe"
                               Description="Mở sơ đồ, kiểm tra trạng thái ô đỗ và cập nhật giá niêm yết.">
-            <Actions><a class="pf-management-secondary" href="/operations/parking/purchases">
-                <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>Yêu cầu ô đỗ
-            </a></Actions>
+            <Actions>
+                <a class="pf-management-secondary" href="/operations/parking/usage">
+                    <span class="material-symbols-outlined" aria-hidden="true">search</span>Tra cứu theo bãi đỗ
+                </a>
+            </Actions>
         </ManagementPageHeader>
     }
     @if(error is not null && !confirmPublish){<div class="parking-notice is-error" role="alert">@error</div>}

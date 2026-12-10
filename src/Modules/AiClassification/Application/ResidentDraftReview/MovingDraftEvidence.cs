@@ -7,7 +7,7 @@ namespace PropFlow.Modules.AiClassification.Application.ResidentDraftReview;
 // Positive evidence only: unfamiliar items still go through the model, never a required category vocabulary.
 public static class MovingDraftEvidence
 {
-    private static string Plain(string value) => new(value.ToLowerInvariant().Replace('đ', 'd').Normalize(NormalizationForm.FormD)
+    internal static string Plain(string value) => new(value.ToLowerInvariant().Replace('đ', 'd').Normalize(NormalizationForm.FormD)
         .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
     public static bool IsMoving(string text) => Regex.IsMatch(Plain(text), @"\b(?:dang ky (?:van )?chuyen|(?:van )?chuyen (?:do|nha|hang|noi that)|don nha)\b");
     public static bool HasItems(string text)

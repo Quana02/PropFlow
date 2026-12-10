@@ -127,15 +127,37 @@ public sealed class ResidentDraftReviewTests
         Assert.Equal(0, reviewer.Calls);
     }
 
-    [Fact]
-    public async Task Unavailable_ai_is_explicit_and_does_not_claim_the_draft_is_complete()
+    [Theory]
+    [InlineData("Tôi muốn đăng ký xe", "vehicle_type", "vehicle_plate", "vehicle_color")]
+    [InlineData("Đăng ký xe máy biển số 59A1-123.45", "vehicle_color")]
+    [InlineData("Đăng ký xe máy biển số 59A1-123.45\nBổ sung: Màu đỏ.")]
+    [InlineData("Đăng ký khách đến thăm", "visitor_name")]
+    [InlineData("Đăng ký khách đến thăm\nBổ sung: Nguyễn Văn An.")]
+    [InlineData("Đăng ký khách lưu trú, họ tên Nguyễn Văn An.", "visit_duration")]
+    [InlineData("Đăng ký khách lưu trú, họ tên Nguyễn Văn An, ở lại hai đêm.")]
+    [InlineData("Đăng ký chuyển đồ từ căn hộ ra ngoài.", "moving_items")]
+    [InlineData("Đăng ký chuyển đồ, gồm quạt, PC và tủ.", "moving_direction")]
+    [InlineData("Đăng ký chuyển đồ, gồm quạt, PC và tủ.\nBổ sung: Ra.")]
+    [InlineData("Tôi muốn đăng ký dịch vụ", "service_type")]
+    [InlineData("Tôi cần sửa chữa trong phòng tắm.", "request_details")]
+    [InlineData("Vòi nước bị rỉ, nhờ Ban quản lý kiểm tra.", "location")]
+    [InlineData("Vòi nước trong nhà tắm bị rỉ ngay cả khi đã khóa nước.")]
+    [InlineData("Vòi nước bị rỉ.\nBổ sung: Trong phòng tắm, sáng ngày mai.")]
+    [InlineData("Tôi cần Ban quản lý giúp một việc.", "request_details")]
+    [InlineData("Nhờ kiểm tra hóa đơn tháng này.")]
+    public async Task Provider_503_asks_only_for_missing_details_using_local_rules(string description, params string[] codes)
     {
-        var reviewer = new Reviewer(null);
-        var result = await new ResidentServiceRequestDraftChecker(reviewer, new Residence(true), new Zone(), new Clock())
-            .CheckAsync(Guid.NewGuid(), "Tôi muốn đăng ký xe", default);
-        Assert.False(result.Review!.Available);
-        Assert.NotNull(result.Review.Notice);
+        using var transport = new GeminiResponse([]) { Status = HttpStatusCode.ServiceUnavailable };
+        var checker = new ResidentServiceRequestDraftChecker(Model(transport), new Residence(true), new Zone(), new Clock());
+
+        var result = await checker.CheckAsync(Guid.NewGuid(), description, default);
+
+        Assert.Equal(1, transport.Calls);
+        Assert.True(result.Review!.Available);
+        Assert.Contains("quy tắc dự phòng", result.Review.Notice);
+        Assert.Equal(codes, result.Review.MissingInformation.Select(item => item.Code));
         Assert.Null(result.Review.PreferredDate);
+        Assert.Null(result.Review.PreferredTimeCode);
     }
 
     [Fact]

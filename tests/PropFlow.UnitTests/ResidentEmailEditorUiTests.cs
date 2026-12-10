@@ -8,9 +8,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using PropFlow.Modules.Authentication.Contracts;
+using PropFlow.Modules.PropertyAssets.Contracts;
 using PropFlow.Web.Client.Features.Apartment.Services;
 using PropFlow.Web.Client.Features.Authentication.Pages;
 using PropFlow.Web.Client.Features.Authentication.Services;
+using PropFlow.Web.Client.Features.Facility.Services;
 using PropFlow.Web.Client.Features.Resident.Management.Pages;
 using PropFlow.Web.Client.Features.Resident.Shared.Models;
 using PropFlow.Web.Client.Features.Resident.Shared.Services;
@@ -23,6 +25,31 @@ namespace PropFlow.UnitTests;
 
 public sealed class ResidentEmailEditorUiTests
 {
+    [Theory]
+    [InlineData(ParkingPurchaseStatus.Sold, true, true)]
+    [InlineData(ParkingPurchaseStatus.UsageEnded, true, true)]
+    [InlineData(null, true, false)]
+    [InlineData(ParkingPurchaseStatus.ActiveUsage, false, false)]
+    public async Task Parking_link_appears_before_edit_only_for_a_resident_with_parking_history(string? status, bool canManageParking, bool visible)
+    {
+        using var transport = new Transport { ParkingStatus = status, CanManageParking = canManageParking };
+        await Render<ResidentDetail>(transport, (_, html) =>
+        {
+            var markup = html();
+            var link = $"/operations/parking/residents?residentId={transport.ResidentId:D}";
+            Assert.Equal(visible, markup.Contains(link, StringComparison.Ordinal));
+            if (visible)
+            {
+                var actions = markup.IndexOf("class=\"hero-actions\"", StringComparison.Ordinal);
+                var parking = markup.IndexOf(link, StringComparison.Ordinal);
+                var edit = markup.IndexOf("Chỉnh sửa</button>", StringComparison.Ordinal);
+                Assert.True(actions >= 0 && actions < parking && parking < edit);
+            }
+            Assert.Equal(canManageParking ? 1 : 0, transport.ParkingRequests);
+            return Task.CompletedTask;
+        });
+    }
+
     [Fact]
     public async Task Single_editor_explains_verification_and_blocks_save_without_identity_confirmation()
     {
@@ -93,12 +120,14 @@ public sealed class ResidentEmailEditorUiTests
         using var http = new HttpClient(transport) { BaseAddress = new("https://email-editor.test/") };
         var api = new ApiClient(http, NullLogger<ApiClient>.Instance);
         var session = new AuthSession(api);
-        session.Accept(new("test-token", DateTimeOffset.UtcNow.AddMinutes(10), new(Guid.NewGuid(), "manager", "Quản lý", "manager@example.invalid", null, "ACTIVE", true, "MANAGER", [])));
+        session.Accept(new("test-token", DateTimeOffset.UtcNow.AddMinutes(10), new(Guid.NewGuid(), "manager", "Quản lý", "manager@example.invalid", null, "ACTIVE", true, "MANAGER",
+            transport.CanManageParking ? ["MANAGE_OPERATIONS"] : [])));
         var capture = new Capture();
         await using var services = new ServiceCollection().AddLogging().AddSingleton(api).AddSingleton(session)
             .AddSingleton<PropFlow.Web.Client.Shared.Services.IDirectoryRealtimeClient, TestDirectoryRealtime>()
             .AddSingleton(new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance))
             .AddSingleton<AuthenticationService>().AddSingleton<ToastService>()
+            .AddSingleton<ParkingApi>()
             .AddSingleton<IResidentApiClient, ResidentApiClient>()
             .AddSingleton(Proxy.Make<IApartmentApiClient>((_, _) => throw new NotSupportedException()))
             .AddSingleton<IJSRuntime, NoJavaScript>().AddSingleton<NavigationManager, Navigation>()
@@ -129,11 +158,24 @@ public sealed class ResidentEmailEditorUiTests
     private sealed class Transport : HttpMessageHandler
     {
         public Guid ResidentId { get; } = Guid.NewGuid();
+        public string? ParkingStatus { get; init; }
+        public bool CanManageParking { get; init; }
+        public int ParkingRequests { get; private set; }
         public int Updates, SeparateEmailRequests;
         public UpdateResidentRequest? LastUpdate;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/v1/parking-areas/residents")
+            {
+                ParkingRequests++;
+                Assert.Contains($"residentId={ResidentId:D}", request.RequestUri.Query);
+                ParkingResidentView[] items = ParkingStatus is { } status
+                    ? [new(ResidentId, "Cư dân", [new(Guid.NewGuid(), Guid.NewGuid(), "B1", Guid.NewGuid(), "P-01", null, status,
+                        status == ParkingPurchaseStatus.Sold ? null : 1, DateTimeOffset.UtcNow.AddMonths(-2), null, [])])]
+                    : [];
+                return Json(new ParkingResidentsPage(items, 1, 1, items.Length));
+            }
             if (path == "/api/v1/auth/resident-email-change") return Json(new ResidentEmailChangePending(Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(5), "new@example.invalid"));
             if (path == "/api/v1/auth/resident-accounts") return Json(new ResidentAccountPage([
                 new(ResidentId, "CD-TEST", "Cư dân", "old@example.invalid", [], "resident", "OLD@EXAMPLE.INVALID", "ACTIVE", true, true,

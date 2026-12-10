@@ -30,7 +30,18 @@ public sealed class ParkingController(ParkingWorkspace workspace):ControllerBase
         return StatusCode(failure.Status, problem);
     }
     [HttpGet,ProducesResponseType(typeof(ParkingAreaSummary[]),200)]
-    public Task<IActionResult> List(CancellationToken ct)=>Run(()=>workspace.ListAsync(ct));
+    public Task<IActionResult> List(CancellationToken ct, [FromQuery] bool includeUsageHistory = false) =>
+        Run(() => workspace.ListAsync(ct, includeUsageHistory));
+    [HttpGet("residents"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(ParkingResidentsPage), StatusCodes.Status200OK)]
+    public Task<IActionResult> Residents([FromQuery] Guid? residentId, [FromQuery] string? search, [FromQuery] int page = 1,
+        CancellationToken ct = default) => Run(() => workspace.ListResidentsAsync(residentId, search, page, ct));
+    [HttpGet("usage"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(ParkingSpaceUsagePage), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public Task<IActionResult> SpaceUsage([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] Guid? areaId = null,
+        [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null, CancellationToken ct = default) =>
+        Run(() => workspace.ListSpaceUsageAsync(search, page, ct, areaId, from, to));
     [HttpPost,ProducesResponseType(typeof(ParkingAreaView),200)]
     public Task<IActionResult> Create(CreateParkingArea input,CancellationToken ct)=>Run(()=>workspace.CreateAsync(input,Actor,ct));
     [HttpGet("{id:guid}"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

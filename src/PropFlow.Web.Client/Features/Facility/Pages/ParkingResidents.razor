@@ -1,0 +1,484 @@
+@page "/operations/parking/residents"
+@page "/operations/parking/usage"
+@attribute [Authorize(Roles = "MANAGER", Policy = "property-assets.manage")]
+@layout PropFlow.Web.Client.Layout.MainLayout
+@using PropFlow.Modules.PropertyAssets.Contracts
+@using PropFlow.Web.Client.Features.Facility.Models
+@using PropFlow.Web.Client.Features.Facility.Services
+@using PropFlow.Web.Client.Shared.Forms
+@implements IDisposable
+@inject ParkingApi Api
+
+<PageTitle>@PageHeading — PropFlow</PageTitle>
+
+<main class="parking-residents" aria-busy="@loading">
+    <header class="parking-page-heading">
+        <a class="parking-residents-back" href="@BackPath" title="@BackLabel" aria-label="@BackLabel">
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+        </a>
+        <h1>@PageHeading</h1>
+        <button type="button" class="pf-management-secondary" disabled="@loading" @onclick="ReloadAsync">
+            <span class="material-symbols-outlined" aria-hidden="true">refresh</span>Tải lại
+        </button>
+    </header>
+
+    <div class="parking-directory @(ResidentId.HasValue ? "is-profile" : null)">
+        @if (!ResidentId.HasValue)
+        {
+            <aside class="parking-panel parking-space-index parking-lot-index" aria-labelledby="parking-lot-index-heading">
+                <header class="parking-index-title">
+                    <h2 id="parking-lot-index-heading">Bãi đỗ</h2>
+                    @if (areas is { Length: > 0 }) { <span class="parking-count">@areas.Length bãi</span> }
+                </header>
+                @if (areas is { Length: > 0 })
+                {
+                    <div class="parking-lot-picker">
+                        <PropFlowSelect Value="@(selectedAreaId?.ToString() ?? "")" ValueChanged="PickAreaAsync"
+                                        Options="@(areas.Select(area => new PropFlowSelectOption(area.Id.ToString(), area.Name)).ToArray())"
+                                        AriaLabel="Chọn bãi đỗ" Placeholder="Chọn bãi đỗ" Disabled="@loading" />
+                    </div>
+                    <ul class="parking-lot-options">
+                        @foreach (var area in areas)
+                        {
+                            <li @key="area.Id">
+                                <button type="button" class="parking-space-option"
+                                        aria-pressed="@(area.Id == selectedAreaId ? "true" : "false")"
+                                        disabled="@loading" @onclick="() => SelectAreaAsync(area.Id)">
+                                    <span>@area.Name</span>
+                                    <span class="material-symbols-outlined parking-list-chevron" aria-hidden="true">chevron_right</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+                else if (!loading && error is null)
+                {
+                    <p class="parking-index-message">Chưa có bãi đỗ.</p>
+                }
+            </aside>
+        }
+
+        <div class="parking-directory-content">
+            @if (SelectedArea is { } selectedArea)
+            {
+                <section class="parking-panel parking-space-index" aria-labelledby="parking-space-index-heading">
+                    <header class="parking-index-heading">
+                        <div class="parking-index-title">
+                            <h2 id="parking-space-index-heading">@selectedArea.Name</h2>
+                            @if (spaceResults is { } index) { <span class="parking-count">@index.TotalSpaces ô</span> }
+                        </div>
+                    </header>
+
+                    <form class="parking-usage-filters" aria-label="Lọc theo kỳ thuê hoặc ngày mua" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
+                        <label>Mã ô <input type="search" @bind="searchInput" @bind:event="oninput" maxlength="150" /></label>
+                        <label>Từ ngày <input type="date" @bind="fromInput" /></label>
+                        <label>Đến ngày <input type="date" @bind="toInput" /></label>
+                        <button type="submit" class="pf-management-primary" disabled="@loading">
+                            <span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>Lọc
+                        </button>
+                        @if (HasFilters)
+                        {
+                            <button type="button" class="pf-management-secondary" disabled="@loading" @onclick="ClearFiltersAsync">Xóa bộ lọc</button>
+                        }
+                    </form>
+                    @if (filterError is not null)
+                    {
+                        <p class="parking-index-message" role="alert">@filterError</p>
+                    }
+
+                    @if (spaceResults is { Items.Length: > 0 } slots)
+                    {
+                        <div class="parking-space-groups">
+                            <div class="parking-slot-row parking-slot-columns" aria-hidden="true">
+                                <span>Mã ô</span><span>Cư dân / căn hộ</span><span>Sử dụng</span><span>Ngày mua / hạn thuê</span>
+                            </div>
+                            <ul class="parking-slot-options" aria-label="Danh sách ô đỗ">
+                                @foreach (var space in slots.Items)
+                                {
+                                    var entry = UsageEntries(space.Residents).FirstOrDefault();
+                                    var recordCount = space.Residents.Sum(resident => resident.Rights.Length);
+                                    var isOpen = space.SpaceId == selectedSpaceId;
+                                    <li @key="space.SpaceId">
+                                        @if (entry is not null)
+                                        {
+                                            var right = entry.Right;
+                                            var state = RightState(right);
+                                            var detailsId = $"parking-slot-{space.SpaceId:D}";
+                                            <button type="button" class="parking-slot-row parking-slot-trigger"
+                                                    aria-expanded="@(isOpen ? "true" : "false")" aria-controls="@detailsId"
+                                                    disabled="@loading" @onclick="() => SelectSpace(isOpen ? null : space.SpaceId)">
+                                                <span class="parking-slot-code">@space.SpaceLabel</span>
+                                                <span class="parking-location">
+                                                    <strong>@entry.ResidentName</strong>
+                                                    @if (right.ApartmentNumber is { } unit) { <small>Căn hộ @unit</small> }
+                                                </span>
+                                                <span class="parking-right-tags">
+                                                    <span class="parking-status" data-state="@state.Tone">@state.Label</span>
+                                                    @if (right.UsageMonths.HasValue) { <small>@RightType(right.UsageMonths)</small> }
+                                                </span>
+                                                <span class="parking-slot-date">
+                                                    <small>@(right.UsageMonths.HasValue ? "Hạn thuê" : "Ngày mua")</small>
+                                                    @DisplayDate(right.UsageMonths.HasValue ? right.EndsAt : right.StartsAt)
+                                                </span>
+                                                <span class="material-symbols-outlined parking-slot-chevron" aria-hidden="true">expand_more</span>
+                                            </button>
+                                            <div id="@detailsId" class="parking-slot-detail" hidden="@(!isOpen)">
+                                                @if (isOpen)
+                                                {
+                                                    <header class="parking-slot-history-heading">
+                                                        <h3>Hồ sơ ô @space.SpaceLabel</h3>
+                                                        <span class="parking-count">@recordCount hồ sơ</span>
+                                                    </header>
+                                                    @RenderHistory()
+                                                }
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="parking-slot-row parking-slot-empty">
+                                                <span class="parking-slot-code">@space.SpaceLabel</span>
+                                                <span class="parking-slot-empty-label">Chưa có hồ sơ</span>
+                                            </div>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                            @if (slots.TotalPages > 1)
+                            {
+                                <nav class="parking-resident-paging" aria-label="Phân trang ô đỗ">
+                                    <button type="button" aria-label="Trang trước" title="Trang trước" disabled="@(loading || slots.Page <= 1)"
+                                            @onclick="() => LoadAsync(slots.Page - 1)">
+                                        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                                    </button>
+                                    <span>Trang @slots.Page / @slots.TotalPages</span>
+                                    <button type="button" aria-label="Trang sau" title="Trang sau" disabled="@(loading || slots.Page >= slots.TotalPages)"
+                                            @onclick="() => LoadAsync(slots.Page + 1)">
+                                        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                                    </button>
+                                </nav>
+                            }
+                        </div>
+                    }
+                    else if (!loading && error is null)
+                    {
+                        <p class="parking-index-message" role="status">@(HasFilters ? "Không tìm thấy ô đỗ phù hợp với bộ lọc." : "Bãi này chưa có ô đỗ trên sơ đồ hoặc trong lịch sử.")</p>
+                    }
+                </section>
+            }
+            else if (!loading && error is null && !ResidentId.HasValue && areas is { Length: > 0 })
+            {
+                <p class="parking-panel parking-directory-empty">Chọn bãi để xem các ô đỗ.</p>
+            }
+
+            @if (loading || error is not null || ResidentId.HasValue)
+            {
+                <section class="parking-panel parking-resident-detail" aria-label="Lịch sử sử dụng ô đỗ">
+                    @if (loading)
+                    {
+                        <p class="parking-directory-empty" role="status">Đang tải dữ liệu bãi đỗ…</p>
+                    }
+                    else if (error is not null)
+                    {
+                        <p class="parking-directory-empty" role="alert">@error</p>
+                    }
+                    else if (residentResult is not null)
+                    {
+                        <header class="parking-resident-heading">
+                            <h2>@residentResult.ResidentName</h2>
+                            <p>@ApartmentSummary(residentResult)</p>
+                            <span class="parking-count">@Entries.Length hồ sơ</span>
+                        </header>
+
+                        @RenderHistory()
+                    }
+                    else
+                    {
+                        <div class="parking-directory-empty" role="status">
+                            <span class="material-symbols-outlined" aria-hidden="true">search</span>
+                            <p>Cư dân này chưa có hồ sơ mua hoặc thuê ô đỗ.</p>
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+    </div>
+</main>
+
+@code {
+    [SupplyParameterFromQuery(Name = "residentId")] public Guid? ResidentId { get; set; }
+
+    private readonly CancellationTokenSource lifetime = new();
+    private ParkingAreaSummary[]? areas;
+    private ParkingSpaceUsagePage? spaceResults;
+    private ParkingResidentView? residentResult;
+    private Guid? loadedResident;
+    private Guid? selectedAreaId;
+    private Guid? selectedSpaceId;
+    private Guid? expandedRightId;
+    private bool initialized;
+    private bool loading;
+    private int requestNumber;
+    private string searchInput = "";
+    private string search = "";
+    private DateOnly? fromInput;
+    private DateOnly? toInput;
+    private DateOnly? from;
+    private DateOnly? to;
+    private TimeZoneInfo buildingZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+    private string? error;
+    private string? filterError;
+
+    private string BackPath => ResidentId is { } resident ? $"/residents/{resident:D}" : "/operations/parking";
+    private string BackLabel => ResidentId.HasValue ? "Về hồ sơ cư dân" : "Về quản lý bãi đỗ";
+    private string PageHeading => ResidentId.HasValue ? "Ô đỗ của cư dân" : "Tra cứu theo bãi đỗ";
+    private ParkingAreaSummary? SelectedArea => areas?.FirstOrDefault(item => item.Id == selectedAreaId);
+    private ParkingSpaceUsageView? SelectedSpace => spaceResults?.Items.FirstOrDefault(item => item.SpaceId == selectedSpaceId);
+    private bool HasFilters => search.Length > 0 || from.HasValue || to.HasValue;
+    private UsageEntry[] Entries { get; set; } = [];
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (initialized && loadedResident == ResidentId) return Task.CompletedTask;
+        initialized = true;
+        loadedResident = ResidentId;
+        selectedAreaId = null;
+        searchInput = search = "";
+        fromInput = toInput = from = to = null;
+        filterError = null;
+        areas = null;
+        spaceResults = null;
+        residentResult = null;
+        SelectSpace(null);
+        return LoadAsync(1);
+    }
+
+    private Task SelectAreaAsync(Guid id)
+    {
+        if (selectedAreaId == id) return Task.CompletedTask;
+        selectedAreaId = id;
+        searchInput = search = "";
+        fromInput = from;
+        toInput = to;
+        filterError = null;
+        spaceResults = null;
+        SelectSpace(null);
+        return LoadAsync(1);
+    }
+
+    private Task PickAreaAsync(string value) =>
+        Guid.TryParse(value, out var id) ? SelectAreaAsync(id) : Task.CompletedTask;
+
+    private Task ApplyFiltersAsync()
+    {
+        if (fromInput > toInput)
+        {
+            filterError = "Từ ngày phải trước hoặc bằng đến ngày.";
+            return Task.CompletedTask;
+        }
+
+        filterError = null;
+        search = searchInput.Trim();
+        from = fromInput;
+        to = toInput;
+        return LoadAsync(1);
+    }
+
+    private Task ClearFiltersAsync()
+    {
+        searchInput = "";
+        fromInput = toInput = null;
+        return ApplyFiltersAsync();
+    }
+
+    private Task ReloadAsync() => LoadAsync(spaceResults?.Page ?? 1, reloadAreas: true);
+
+    private void SelectSpace(Guid? id)
+    {
+        var changed = selectedSpaceId != id;
+        selectedSpaceId = id;
+        ParkingResidentView[] residents = residentResult is { } resident ? [resident] : SelectedSpace?.Residents ?? [];
+        Entries = UsageEntries(residents).ToArray();
+        if (changed) expandedRightId = null;
+        else if (expandedRightId.HasValue && !Entries.Any(entry => entry.Right.Id == expandedRightId)) expandedRightId = null;
+    }
+
+    private static IEnumerable<UsageEntry> UsageEntries(ParkingResidentView[] residents) =>
+        residents.SelectMany(item => item.Rights.Select(right => new UsageEntry(item.ResidentId, item.ResidentName, right)))
+            .OrderBy(entry => RightState(entry.Right).Tone == "ended")
+            .ThenByDescending(entry => entry.Right.StartsAt);
+
+    private RenderFragment RenderHistory() => @<div class="parking-right-catalog">
+        @foreach (var entry in Entries)
+        {
+            var right = entry.Right;
+            var showOnlyDetails = !ResidentId.HasValue && Entries.Length == 1;
+            var isExpanded = showOnlyDetails || expandedRightId == right.Id;
+            var state = RightState(right);
+            <article @key="right.Id" class="parking-right">
+                @if (!showOnlyDetails)
+                {
+                    <button type="button" class="parking-right-row" aria-expanded="@(isExpanded ? "true" : "false")"
+                            aria-controls="@($"parking-right-{right.Id:D}")" @onclick="() => ToggleRight(right.Id)">
+                        <span class="parking-location">
+                            <strong>@(ResidentId.HasValue ? right.SpaceLabel : entry.ResidentName)</strong>
+                            <small>@(ResidentId.HasValue ? right.AreaName : right.ApartmentNumber is { } unit ? $"Căn hộ {unit}" : "Căn hộ chưa xác định")</small>
+                        </span>
+                        <span class="parking-right-tags">
+                            <span class="parking-right-type">@RightType(right.UsageMonths)</span>
+                            <span class="parking-status" data-state="@state.Tone">@state.Label</span>
+                        </span>
+                        <span class="parking-right-date">
+                            <small>@(right.UsageMonths.HasValue ? "Hạn thuê" : "Ngày mua")</small>
+                            @DisplayDate(right.UsageMonths.HasValue ? right.EndsAt : right.StartsAt)
+                        </span>
+                        <span class="material-symbols-outlined parking-right-chevron" aria-hidden="true">expand_more</span>
+                    </button>
+                }
+
+                <div id="@($"parking-right-{right.Id:D}")" hidden="@(!isExpanded)" class="parking-right-detail">
+                    @if (isExpanded)
+                    {
+                        <div class="parking-right-detail-heading">
+                            <dl class="parking-right-dates">
+                                <div><dt>Căn hộ đăng ký</dt><dd>@(right.ApartmentNumber ?? "Chưa xác định")</dd></div>
+                                <div><dt>@(right.UsageMonths.HasValue ? "Bắt đầu thuê" : "Ngày xác nhận mua")</dt><dd>@DisplayDate(right.StartsAt)</dd></div>
+                                @if (right.UsageMonths.HasValue)
+                                {
+                                    <div><dt>Hạn thuê</dt><dd>@DisplayDate(right.EndsAt)</dd></div>
+                                }
+                            </dl>
+                            @if (state.Tone is "sold" or "active" or "soon")
+                            {
+                                <a class="parking-profile-link" href="@ParkingListingPresentation.SpacePath(right.AreaId, right.SpaceId)">
+                                    Vị trí trên sơ đồ <span class="material-symbols-outlined" aria-hidden="true">arrow_outward</span>
+                                </a>
+                            }
+                            @if (!ResidentId.HasValue)
+                            {
+                                <a class="parking-profile-link" href="@($"/residents/{entry.ResidentId:D}")">
+                                    Hồ sơ cư dân <span class="material-symbols-outlined" aria-hidden="true">arrow_outward</span>
+                                </a>
+                            }
+                        </div>
+
+                        @if (right.UsageMonths.HasValue)
+                        {
+                            <section class="parking-right-renewals" aria-label="Lịch sử gia hạn">
+                                <h3>Lịch sử gia hạn</h3>
+                                @if (right.Renewals.Length == 0)
+                                {
+                                    <p>Chưa có lần gia hạn nào.</p>
+                                }
+                                else
+                                {
+                                    <ol>
+                                        @for (var index = 0; index < right.Renewals.Length; index++)
+                                        {
+                                            var renewal = right.Renewals[index];
+                                            <li>
+                                                <strong>Lần @(index + 1)</strong>
+                                                <span>@DisplayDate(renewal.StartsAt) – @DisplayDate(renewal.EndsAt)</span>
+                                                @if (renewal.ConfirmedAt is { } confirmed)
+                                                {
+                                                    <small>Đã xác nhận thanh toán @DisplayDate(confirmed)</small>
+                                                }
+                                            </li>
+                                        }
+                                    </ol>
+                                }
+                            </section>
+                        }
+                    }
+                </div>
+            </article>
+        }
+    </div>;
+
+    private void ToggleRight(Guid id) => expandedRightId = expandedRightId == id ? null : id;
+
+    private async Task LoadAsync(int page, bool reloadAreas = false)
+    {
+        var request = ++requestNumber;
+        loading = true;
+        error = null;
+        try
+        {
+            if (ResidentId is { } residentId)
+            {
+                var result = await Api.ListResidentsAsync(residentId, "", 1, lifetime.Token);
+                if (request != requestNumber) return;
+                if (result.IsSuccess) residentResult = result.Data?.Items.FirstOrDefault();
+                else error = result.Message ?? "Chưa tải được hồ sơ ô đỗ của cư dân.";
+            }
+            else
+            {
+                if (areas is null || reloadAreas)
+                {
+                    var areaResult = await Api.ListAsync(lifetime.Token, includeUsageHistory: true);
+                    if (request != requestNumber) return;
+                    if (!areaResult.IsSuccess || areaResult.Data is null)
+                    {
+                        error = areaResult.Message ?? "Chưa tải được danh sách bãi đỗ.";
+                        return;
+                    }
+                    areas = areaResult.Data;
+                }
+                if (SelectedArea is not { } area)
+                {
+                    selectedAreaId = null;
+                    spaceResults = null;
+                    SelectSpace(null);
+                    return;
+                }
+
+                var result = await Api.ListSpaceUsageAsync(search, page, lifetime.Token, area.Id, from, to);
+                if (request != requestNumber) return;
+                if (!result.IsSuccess || result.Data is null)
+                {
+                    error = result.Message ?? "Chưa tải được danh sách ô đỗ.";
+                    return;
+                }
+                spaceResults = result.Data;
+                if (spaceResults.TimeZoneId is { } zoneId) buildingZone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+            }
+            SelectSpace(SelectedSpace?.SpaceId);
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { if (request == requestNumber) loading = false; }
+    }
+
+    private static string RightType(int? months) => months switch
+    {
+        null => "Mua",
+        ParkingOfferTerms.AnnualMonths => "Thuê năm",
+        _ => $"Thuê {months} tháng"
+    };
+
+    private static (string Tone, string Label) RightState(ResidentParkingRight right)
+    {
+        if (right.Status == ParkingPurchaseStatus.Sold) return ("sold", "Đã mua");
+        var now = DateTimeOffset.UtcNow;
+        if (right.Status != ParkingPurchaseStatus.ActiveUsage || right.EndsAt is not { } end || end <= now)
+            return ("ended", "Đã hết hạn");
+        return end <= now.AddDays(7) ? ("soon", "Sắp hết hạn") : ("active", "Đang thuê");
+    }
+
+    private static string ApartmentSummary(ParkingResidentView? resident)
+    {
+        var apartments = resident?.Rights.Select(right => right.ApartmentNumber).OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
+        if (apartments.Length == 0) return "Căn hộ chưa xác định";
+        return apartments.Length == 1 ? $"Căn hộ {apartments[0]}" : $"{apartments.Length} căn hộ";
+    }
+
+    private string DisplayDate(DateTimeOffset? value) =>
+        value is { } date ? TimeZoneInfo.ConvertTime(date, buildingZone).ToString("dd/MM/yyyy") : "Chưa xác định";
+
+    private sealed record UsageEntry(Guid ResidentId, string ResidentName, ResidentParkingRight Right);
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}
