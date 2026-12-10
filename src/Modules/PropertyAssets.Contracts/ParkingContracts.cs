@@ -31,7 +31,7 @@ public sealed record ResidentParkingRight(Guid Id, Guid AreaId, string AreaName,
     string? ApartmentNumber, string Status, int? UsageMonths, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt,
     ParkingRenewalPeriod[] Renewals);
 public sealed record ParkingResidentView(Guid ResidentId, string ResidentName, ResidentParkingRight[] Rights);
-public sealed record ParkingResidentsPage(ParkingResidentView[] Items, int Page, int TotalPages, int TotalResidents);
+public sealed record ParkingResidentsPage(ParkingResidentView[] Items, int Page, int TotalPages, int TotalResidents, string? TimeZoneId = null);
 public sealed record ParkingSpaceUsageView(Guid SpaceId, Guid AreaId, string AreaName, string SpaceLabel, ParkingResidentView[] Residents);
 public sealed record ParkingSpaceUsagePage(ParkingSpaceUsageView[] Items, int Page, int TotalPages, int TotalSpaces, string? TimeZoneId = null);
 public sealed record ParkingSpacePurchaseInfo(string BuyerName, string? ApartmentNumber, decimal AgreedPriceVnd,
