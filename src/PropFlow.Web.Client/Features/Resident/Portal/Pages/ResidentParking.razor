@@ -125,11 +125,6 @@
                             {
                                 <div><dt>@(purchase.UsageEndsAt.HasValue ? "Người sử dụng" : "Người mua")</dt><dd>@purchase.BuyerName</dd></div>
                                 <div><dt>Căn hộ</dt><dd>@(purchase.ApartmentNumber ?? "Chưa xác định")</dd></div>
-                                <div><dt>Biển số</dt><dd>@(purchase.VehiclePlate ?? "Chưa đăng ký")</dd></div>
-                                @if (purchase.SoldAt.HasValue)
-                                {
-                                    <div><dt>Bàn giao</dt><dd>@(purchase.HandedOver ? "Đã bàn giao" : "Chưa bàn giao")</dd></div>
-                                }
                                 <div class="parking-price"><dt>@(purchase.UsageEndsAt.HasValue ? "Phí mỗi kỳ" : "Giá đã mua")</dt><dd>@ParkingListingPresentation.Price(purchase.AgreedPriceVnd)</dd></div>
                                 @if (purchase.UsageEndsAt is { } end)
                                 {
