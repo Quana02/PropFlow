@@ -25,7 +25,7 @@ public sealed class PricingNoticeUiTests
     public async Task Management_notice_updates_existing_render_without_reload(bool compact, string source)
     {
         var state = new ResidentFinanceNoticeState(new FinanceCycleApi(new AuthenticatedApiClient(new HttpClient(), NullLogger<ApiClient>.Instance)));
-        var services = new ServiceCollection().AddLogging();
+        var services = new ServiceCollection().AddLogging().AddSingleton<Microsoft.JSInterop.IJSRuntime, StaticRenderJs>();
         services.AddSingleton(state); services.AddSingleton<NavigationManager, Navigation>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
@@ -38,7 +38,8 @@ public sealed class PricingNoticeUiTests
         var notice = new ResidentNotice(Guid.NewGuid(), title, message, "/resident?tab=notifications", false, DateTimeOffset.UtcNow, source);
         await renderer.Dispatcher.InvokeAsync(() => state.Receive(notice));
         var after = await renderer.Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(root.ToHtmlString()));
-        Assert.Contains(title, after); Assert.Contains(message, after); Assert.Contains("Ban quản lý", after);
+        Assert.Contains(title, after); Assert.Contains(message, after);
+        Assert.Contains(!compact && source is "ASSET_STATUS" or "MAINTENANCE" ? "Vận hành tòa nhà" : "Ban quản lý", after);
         Assert.DoesNotContain("Xem hóa đơn / phiếu thu", after);
         Assert.Equal(1, state.UnreadCount);
         await renderer.Dispatcher.InvokeAsync(() => state.Receive(notice));
@@ -57,7 +58,7 @@ public sealed class PricingNoticeUiTests
         state.Receive(new(Guid.NewGuid(), pricing ? "Thông báo đơn giá thuê căn hộ" : "Hóa đơn tháng mới",
             "Nước 12.000 đ/m³; hiệu lực 01/11/2026", pricing ? "/resident?tab=notifications" : "/resident/billing",
             false, DateTimeOffset.UtcNow, pricing ? "PRICING" : "INVOICE"));
-        var services = new ServiceCollection().AddLogging();
+        var services = new ServiceCollection().AddLogging().AddSingleton<Microsoft.JSInterop.IJSRuntime, StaticRenderJs>();
         services.AddSingleton(state); services.AddSingleton<NavigationManager, Navigation>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
@@ -84,7 +85,7 @@ public sealed class PricingNoticeUiTests
         foreach (var action in actions)
             state.Receive(new(Guid.NewGuid(), action.Source, "Nội dung thông báo", action.Path, false, DateTimeOffset.UtcNow, action.Source));
 
-        var services = new ServiceCollection().AddLogging();
+        var services = new ServiceCollection().AddLogging().AddSingleton<Microsoft.JSInterop.IJSRuntime, StaticRenderJs>();
         services.AddSingleton(state).AddSingleton<NavigationManager, Navigation>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
@@ -97,7 +98,13 @@ public sealed class PricingNoticeUiTests
 
         Assert.Equal(actions.Length, Regex.Matches(html, "<a\\b").Count);
         foreach (var action in actions)
-            Assert.Matches($"<a\\b[^>]*href=\"{Regex.Escape(action.Path)}\"[^>]*>{Regex.Escape(action.Label)}</a>", html);
+        {
+            var link = Regex.Match(html, $"<a\\b[^>]*href=\"{Regex.Escape(action.Path)}\"[^>]*>(.*?)</a>", RegexOptions.Singleline);
+            Assert.True(link.Success, $"Missing notice link: {action.Source}");
+            var text = Regex.Replace(link.Groups[1].Value, "<span\\b[^>]*aria-hidden=\"true\"[^>]*>.*?</span>", "", RegexOptions.Singleline);
+            text = Regex.Replace(text, "<span\\b[^>]*class=\"material-symbols-outlined\"[^>]*>.*?</span>", "", RegexOptions.Singleline);
+            Assert.Equal(action.Label, text.Trim());
+        }
     }
 
     [Fact]

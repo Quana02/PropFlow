@@ -28,7 +28,7 @@ public sealed partial class PaymentAuthorizationHttpTests
         var payments = scope.ServiceProvider.GetRequiredService<PaymentsDbContext>();
         var billing = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
         var notices = scope.ServiceProvider.GetRequiredService<CommunicationDbContext>();
-        return Digest(new
+        var snapshot = new
         {
             Invoices = await billing.Invoices.AsNoTracking().OrderBy(x => x.Id).Select(x => new { x.Id, x.Status, x.TotalAmount }).ToArrayAsync(),
             Recipients = await billing.InvoiceRecipients.AsNoTracking().OrderBy(x => x.Id).ToArrayAsync(),
@@ -39,7 +39,10 @@ public sealed partial class PaymentAuthorizationHttpTests
             Transfers = await payments.BankTransfers.AsNoTracking().OrderBy(x => x.Id).ToArrayAsync(),
             Notices = await notices.Notifications.AsNoTracking().OrderBy(x => x.Id).ToArrayAsync(),
             Mail = await notices.FinanceEmails.AsNoTracking().OrderBy(x => x.Id).ToArrayAsync()
-        });
+        };
+        // Keep per-table fingerprints so a preservation failure identifies its source without exposing rows.
+        return string.Join("|", snapshot.GetType().GetProperties().Select(property =>
+            property.Name + ":" + Digest(property.GetValue(snapshot)!)));
     }
 
     private async Task<RegistrationResidentSeed> LinkResident(Actor owner)

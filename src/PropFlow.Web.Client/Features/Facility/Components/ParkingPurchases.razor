@@ -141,17 +141,6 @@
                         <div class="purchase-work">
                             <h3>Phân công bàn giao</h3>
                             <div class="purchase-actions">
-                                @if (canActOnRequest && row.Status == ParkingPurchaseStatus.Requested && waitingForDeposit)
-                                {
-                                    @if (row.DepositInvoiceId is { } depositInvoice)
-                                    {
-                                        <a class="purchase-button is-primary" href="@($"/resident/billing?invoice={depositInvoice}")">Thanh toán tiền cọc</a>
-                                    }
-                                    else
-                                    {
-                                        <span role="status">Đang tạo hóa đơn cọc. Bấm Tải lại để xem hóa đơn.</span>
-                                    }
-                                }
                                 <label>Nhân viên bàn giao
                                     <PropFlowSelect Value="@draft.Staff.ToString()"
                                                     ValueChanged="value => draft.Staff = Guid.TryParse(value, out var staffId) ? staffId : Guid.Empty"
@@ -179,6 +168,17 @@
                                 </div>
                             }
                             <div class="purchase-actions">
+                                @if (row.Status == ParkingPurchaseStatus.Requested && waitingForDeposit)
+                                {
+                                    @if (row.DepositInvoiceId is { } depositInvoice)
+                                    {
+                                        <a class="purchase-button is-primary" href="@($"/resident/billing?invoice={depositInvoice}")">Thanh toán tiền cọc</a>
+                                    }
+                                    else
+                                    {
+                                        <span role="status">Đang tạo hóa đơn cọc. Bấm Tải lại để xem hóa đơn.</span>
+                                    }
+                                }
                                 @if (row.InvoiceId is { } invoice && ShowsBalanceInvoice(row))
                                 {
                                     <a class="purchase-button is-primary" href="@($"/resident/billing?invoice={invoice}")">@(row.Status == ParkingPurchaseStatus.Signing ? "Xem hóa đơn phần còn lại" : "Thanh toán hóa đơn")</a>
