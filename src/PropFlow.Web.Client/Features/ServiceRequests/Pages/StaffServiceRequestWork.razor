@@ -5,6 +5,8 @@
 @implements IDisposable
 @using PropFlow.Modules.ServiceRequests.Contracts
 @using PropFlow.Web.Client.Shared.Feedback
+@using PropFlow.Web.Client.Shared.Forms
+@using System.Globalization
 @inject PropFlow.Web.Client.Services.Api.AuthenticatedApiClient CostApi
 @inject PropFlow.Web.Client.Features.ServiceRequests.Services.IStaffServiceRequestApiClient Api
 @inject PropFlow.Web.Client.Features.ServiceRequests.Services.ServiceRequestRealtimeClient Realtime
@@ -127,11 +129,13 @@ else
                     <label for="staff-cost-amount">Chi phí phát sinh <span>(VND)</span></label>
                     <div class="pf-chat-composer cost-amount-field">
                         <span class="material-symbols-outlined" aria-hidden="true">payments</span>
-                        <input id="staff-cost-amount" type="number" inputmode="numeric" min="1" max="999999999999999999" step="1"
-                            @bind="proposalAmount" @bind:event="oninput" disabled="@costBusy" autofocus aria-describedby="staff-cost-amount-hint" />
+                        <input id="staff-cost-amount" @ref="proposalAmountInput" type="text" inputmode="numeric" maxlength="25"
+                            @bind:get="proposalAmountText" @bind:set="SetProposalAmount" @bind:event="oninput"
+                            disabled="@costBusy" autofocus aria-describedby="staff-cost-amount-hint" />
                         <span class="cost-currency" aria-hidden="true">VND</span>
                     </div>
-                    <small id="staff-cost-amount-hint">Nhập số tiền nguyên, lớn hơn 0 đồng.</small>
+                    <PropFlowMoneyBehavior Input="@(() => proposalAmountInput)" />
+                    <small id="staff-cost-amount-hint">Nhập số tiền nguyên lớn hơn 0 đồng, ví dụ 1.000.000.</small>
                 </div>
                 <div class="cost-dialog-field">
                     <label for="staff-cost-reason">Lý do / vật tư cần thực hiện</label>
@@ -293,6 +297,8 @@ else
     public void Dispose() { toastLifetime.Dispose();  disposed = true; Realtime.Changed -= HandleRealtimeChangedAsync; realtimeRefresh?.Dispose(); }
 
     private bool CostWorkBlocked => detail?.AdditionalCostConsent?.Status is "AWAITING_MANAGER" or "PENDING" or "REJECTED" || detail?.Status == "CANCELLED";
+    private ElementReference proposalAmountInput;
+    private string proposalAmountText = "";
     private decimal proposalAmount;
     private string proposalNote = "";
     private bool showCostDialog;
@@ -310,9 +316,17 @@ else
         proposalRequestId = detail.Id;
         proposalExpectedId = detail.AdditionalCostConsent?.ProposalId;
         proposalAmount = detail.AdditionalCostConsent?.Amount ?? 0;
+        proposalAmountText = proposalAmount > 0 ? PropFlowMoneyText.Format(proposalAmount) : "";
         proposalNote = detail.AdditionalCostConsent?.Note ?? "";
         costError = null;
         showCostDialog = true;
+    }
+    private void SetProposalAmount(string text)
+    {
+        var normalized = PropFlowMoneyText.NormalizeEdit(proposalAmountText, text);
+        proposalAmountText = decimal.TryParse(normalized, NumberStyles.None, CultureInfo.InvariantCulture, out proposalAmount)
+            ? PropFlowMoneyText.Format(proposalAmount)
+            : text;
     }
     private void CloseCostDialog() { if (!costBusy) showCostDialog = false; }
     private static string Money(decimal amount) => amount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")) + " đ";
@@ -326,7 +340,7 @@ else
             var result = await CostApi.SendAsync<AdditionalCostConsentView>(HttpMethod.Post, $"api/v1/staff/service-requests/{requestId}/additional-cost", new ProposeAdditionalCostRequest(proposalAmount, proposalNote.Trim(), proposalExpectedId));
             if (disposed) return;
             if (!result.IsSuccess) { costError = result.Message ?? "Chưa thể gửi đề xuất chi phí. Vui lòng thử lại."; return; }
-            showCostDialog = false; proposalAmount = 0; proposalNote = "";
+            showCostDialog = false; proposalAmount = 0; proposalAmountText = ""; proposalNote = "";
             operationFeedback.Publish(() => Toasts.Success("Đã gửi báo giá cho Manager duyệt."));
             await LoadAsync();
         } finally { costBusy = false; }

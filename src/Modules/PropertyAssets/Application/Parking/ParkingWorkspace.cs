@@ -9,7 +9,7 @@ public interface IParkingStore
     Task<ParkingAreaView?> ReadAsync(Guid id,CancellationToken ct);
     Task<ParkingResidentsPage> ReadResidentsAsync(Guid? residentId, string? search, int page, CancellationToken ct);
     Task<ParkingSpaceUsagePage> ReadSpaceUsageAsync(string? search, int page, CancellationToken ct,
-        Guid? areaId = null, DateTimeOffset? from = null, DateTimeOffset? until = null);
+        Guid? areaId = null, DateTimeOffset? from = null, DateTimeOffset? until = null, bool? isRental = null);
     Task<PublishedParkingAreaSummary[]> ListPublishedAsync(CancellationToken ct);
     Task<PublishedParkingArea?> ReadPublishedAsync(Guid id, CancellationToken ct, Guid? viewerUserId = null);
     Task CreateAsync(ParkingArea area,ParkingAction action,CancellationToken ct);
@@ -34,16 +34,23 @@ public sealed class ParkingWorkspace(IParkingStore store, IParkingPlanRecognitio
     public Task<ParkingResidentsPage> ListResidentsAsync(Guid? residentId, string? search, int page, CancellationToken ct) =>
         store.ReadResidentsAsync(residentId, search?.Trim(), page, ct);
     public async Task<ParkingSpaceUsagePage> ListSpaceUsageAsync(string? search, int page, CancellationToken ct,
-        Guid? areaId = null, DateOnly? from = null, DateOnly? to = null)
+        Guid? areaId = null, DateOnly? from = null, DateOnly? to = null, string? usageType = null)
     {
         if (from > to)
             throw new ParkingFailure(400, "parking_usage_date_range_invalid", "Từ ngày phải trước hoặc bằng đến ngày.");
 
+        bool? isRental = usageType?.Trim().ToUpperInvariant() switch
+        {
+            null or "" => null,
+            ParkingUsageType.Rent => true,
+            ParkingUsageType.Purchase => false,
+            _ => throw new ParkingFailure(400, "parking_usage_type_invalid", "Hình thức sử dụng phải là thuê hoặc mua.")
+        };
         var zoneId = buildingTimeZone is null ? "Asia/Ho_Chi_Minh" : await buildingTimeZone.GetAsync(ct);
         var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
         DateTimeOffset? start = from is { } first && first != DateOnly.MinValue ? DayStart(first, zone) : null;
         DateTimeOffset? until = to is { } last && last != DateOnly.MaxValue ? DayStart(last.AddDays(1), zone) : null;
-        var result = await store.ReadSpaceUsageAsync(search?.Trim(), page, ct, areaId, start, until);
+        var result = await store.ReadSpaceUsageAsync(search?.Trim(), page, ct, areaId, start, until, isRental);
         return result with { TimeZoneId = zoneId };
     }
 

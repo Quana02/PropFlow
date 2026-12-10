@@ -69,10 +69,15 @@
                         </div>
                     </header>
 
-                    <form class="parking-usage-filters" aria-label="Lọc theo kỳ thuê hoặc ngày mua" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
+                    <form class="parking-usage-filters" aria-label="Lọc danh sách ô đỗ" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
                         <label>Mã ô <input type="search" @bind="searchInput" @bind:event="oninput" maxlength="150" /></label>
                         <label>Từ ngày <input type="date" @bind="fromInput" /></label>
                         <label>Đến ngày <input type="date" @bind="toInput" /></label>
+                        <div class="parking-usage-type-filter">
+                            <label for="parking-usage-type">Hình thức sử dụng</label>
+                            <PropFlowSelect Id="parking-usage-type" AriaLabel="Hình thức sử dụng" Variant="Filter" @bind-Value="usageTypeInput"
+                                            Options="UsageTypeOptions" />
+                        </div>
                         <button type="submit" class="pf-management-primary" disabled="@loading">
                             <span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>Lọc
                         </button>
@@ -224,6 +229,10 @@
     private DateOnly? toInput;
     private DateOnly? from;
     private DateOnly? to;
+    private static readonly PropFlowSelectOption[] UsageTypeOptions =
+        [new("", "Tất cả"), new(ParkingUsageType.Rent, "Thuê"), new(ParkingUsageType.Purchase, "Mua")];
+    private string usageTypeInput = "";
+    private string usageType = "";
     private TimeZoneInfo buildingZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
     private string? error;
     private string? filterError;
@@ -233,7 +242,7 @@
     private string PageHeading => ResidentId.HasValue ? "Ô đỗ của cư dân" : "Tra cứu theo bãi đỗ";
     private ParkingAreaSummary? SelectedArea => areas?.FirstOrDefault(item => item.Id == selectedAreaId);
     private ParkingSpaceUsageView? SelectedSpace => spaceResults?.Items.FirstOrDefault(item => item.SpaceId == selectedSpaceId);
-    private bool HasFilters => search.Length > 0 || from.HasValue || to.HasValue;
+    private bool HasFilters => search.Length > 0 || from.HasValue || to.HasValue || usageType.Length > 0;
     private UsageEntry[] Entries { get; set; } = [];
 
     protected override Task OnParametersSetAsync()
@@ -244,6 +253,7 @@
         selectedAreaId = null;
         searchInput = search = "";
         fromInput = toInput = from = to = null;
+        usageTypeInput = usageType = "";
         filterError = null;
         areas = null;
         spaceResults = null;
@@ -259,6 +269,7 @@
         searchInput = search = "";
         fromInput = from;
         toInput = to;
+        usageTypeInput = usageType;
         filterError = null;
         spaceResults = null;
         SelectSpace(null);
@@ -280,6 +291,7 @@
         search = searchInput.Trim();
         from = fromInput;
         to = toInput;
+        usageType = usageTypeInput;
         return LoadAsync(1);
     }
 
@@ -287,6 +299,7 @@
     {
         searchInput = "";
         fromInput = toInput = null;
+        usageTypeInput = "";
         return ApplyFiltersAsync();
     }
 
@@ -431,7 +444,7 @@
                     return;
                 }
 
-                var result = await Api.ListSpaceUsageAsync(search, page, lifetime.Token, area.Id, from, to);
+                var result = await Api.ListSpaceUsageAsync(search, page, lifetime.Token, area.Id, from, to, usageType);
                 if (request != requestNumber) return;
                 if (!result.IsSuccess || result.Data is null)
                 {

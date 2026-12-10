@@ -96,7 +96,8 @@
     color: var(--app-muted);
     font-size: .8rem;
 }
-.parking-usage-filters label:first-child { flex: 1 1 8rem; max-width: 14rem; }
+.parking-usage-filters > label:first-child { flex: 1 1 8rem; max-width: 14rem; }
+.parking-usage-type-filter { display: grid; gap: .18rem; min-width: 9rem; }
 .parking-usage-filters input {
     width: 100%;
     min-height: 2.25rem;
@@ -106,8 +107,8 @@
     background: var(--app-bg);
     color: var(--app-text);
 }
-.parking-usage-filters button { min-height: 2.25rem; gap: .25rem; padding: .32rem .65rem; }
-.parking-usage-filters button .material-symbols-outlined { font-size: 1rem; }
+.parking-usage-filters > button { min-height: 2.25rem; gap: .25rem; padding: .32rem .65rem; }
+.parking-usage-filters > button .material-symbols-outlined { font-size: 1rem; }
 .parking-index-message { margin: .55rem 0 0; color: var(--app-muted); font-size: .83rem; }
 .parking-resident-paging button {
     display: inline-grid;
@@ -291,8 +292,8 @@
     .parking-directory { grid-template-columns: minmax(0, 1fr); }
     .parking-space-index { padding: .65rem; }
     .parking-directory:not(.is-profile) .parking-lot-index { border-inline-end: 0; border-bottom: 1px solid var(--app-line); }
-    .parking-usage-filters label:first-child { flex-basis: 100%; max-width: none; }
-    .parking-usage-filters label:not(:first-child) { flex: 1 1 7rem; }
+    .parking-usage-filters > label:first-child { flex-basis: 100%; max-width: none; }
+    .parking-usage-filters > label:not(:first-child), .parking-usage-type-filter { flex: 1 1 7rem; }
     .parking-usage-filters input { min-width: 0; }
     .parking-space-option { min-height: 2.6rem; }
     .parking-lot-options { display: none; }

@@ -63,6 +63,46 @@ public sealed partial class ParkingHttpTests
         Assert.Equal(2, filtered.TotalPages);
         Assert.Equal(9, filtered.TotalSpaces);
         Assert.Equal("E-18", Assert.Single(filtered.Items).SpaceLabel);
+
+        var db = scope.ServiceProvider.GetRequiredService<PropertyAssetsDbContext>();
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        void AddRight(ParkingShape space, string status, int? months, DateTimeOffset? end = null)
+        {
+            var purchase = (ParkingPurchase)Activator.CreateInstance(typeof(ParkingPurchase), nonPublic: true)!;
+            db.Entry(purchase).CurrentValues.SetValues(new
+            {
+                Id = Guid.NewGuid(), AreaId = area.Id, SpaceId = space.Id, SpaceLabel = space.Label,
+                ResidentId = Guid.NewGuid(), ResidentName = "Cư dân thử", ApartmentId = Guid.NewGuid(),
+                CreatedAt = start, Status = status, UsageMonths = months,
+                SoldAt = months is null ? start : (DateTimeOffset?)null,
+                UsageStartsAt = months is not null ? start : (DateTimeOffset?)null, UsageEndsAt = end
+            });
+            db.Add(purchase);
+        }
+
+        AddRight(spaces[0], ParkingPurchaseStatus.UsageEnded, 1, start.AddMonths(1));
+        AddRight(spaces[0], ParkingPurchaseStatus.Sold, null);
+        foreach (var space in spaces.Skip(1).Take(8))
+            AddRight(space, ParkingPurchaseStatus.ActiveUsage, 12, start.AddYears(1));
+        await db.SaveChangesAsync();
+
+        var rentals = (await client.GetFromJsonAsync<ParkingSpaceUsagePage>($"{url}&usageType=RENT"))!;
+        Assert.Equal(9, rentals.TotalSpaces);
+        Assert.Equal(2, rentals.TotalPages);
+        Assert.Equal(8, rentals.Items.Length);
+        Assert.Equal(ParkingPurchaseStatus.UsageEnded, Assert.Single(Assert.Single(rentals.Items[0].Residents).Rights).Status);
+        var lastRentals = (await client.GetFromJsonAsync<ParkingSpaceUsagePage>($"{url}&usageType=RENT&page=2"))!;
+        Assert.Equal("E-09", Assert.Single(lastRentals.Items).SpaceLabel);
+
+        var purchased = (await client.GetFromJsonAsync<ParkingSpaceUsagePage>($"{url}&usageType=PURCHASE"))!;
+        var sold = Assert.Single(purchased.Items);
+        Assert.Equal("E-01", sold.SpaceLabel);
+        Assert.Equal(ParkingPurchaseStatus.Sold, Assert.Single(Assert.Single(sold.Residents).Rights).Status);
+
+        var noRentals = (await client.GetFromJsonAsync<ParkingSpaceUsagePage>($"{url}&usageType=RENT&search=E-01&from=2026-02-02"))!;
+        Assert.Empty(noRentals.Items);
+        using var invalidType = await client.GetAsync($"{url}&usageType=UNKNOWN");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidType.StatusCode);
         await app.StopAsync();
     }
 
@@ -99,6 +139,7 @@ public sealed partial class ParkingHttpTests
             Assert.Contains($"areaId={area:D}", uri.Query);
             if (!uri.Query.Contains("&from=", StringComparison.Ordinal)) return payload;
             Assert.Contains($"from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}", uri.Query);
+            Assert.Contains("&usageType=RENT", uri.Query);
             queriedHistory = true;
             var space = payload.Items[0];
             return payload with { Items = [space with { Residents = [space.Residents[0]] }], TotalPages = 1, TotalSpaces = 1 };
@@ -137,6 +178,7 @@ public sealed partial class ParkingHttpTests
             var pagination = markup.IndexOf("aria-label=\"Phân trang ô đỗ\"", StringComparison.Ordinal);
             Assert.True(listEnd >= 0 && pagination > listEnd);
             Assert.Contains("Từ ngày", Markup());
+            Assert.Contains("Hình thức sử dụng", Markup());
             Assert.Contains("Cư dân hiện tại", Markup());
             Assert.Contains("Cư dân ô khác", Markup());
             Assert.Contains("Chưa có hồ sơ", Markup());
@@ -156,6 +198,7 @@ public sealed partial class ParkingHttpTests
 
             typeof(ParkingResidents).GetField("fromInput", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, from);
             typeof(ParkingResidents).GetField("toInput", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, to);
+            typeof(ParkingResidents).GetField("usageTypeInput", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, ParkingUsageType.Rent);
             await Click("ApplyFiltersAsync");
             Assert.True(queriedHistory);
             Assert.Contains("Cư dân hiện tại", Markup());
@@ -163,6 +206,8 @@ public sealed partial class ParkingHttpTests
             Assert.DoesNotContain("A-02", Markup());
             Assert.DoesNotContain("Phân trang ô đỗ", Markup());
             Assert.Contains(">Lịch sử gia hạn<", Markup());
+            await Click("ClearFiltersAsync");
+            Assert.Contains("A-02", Markup());
         });
     }
 
