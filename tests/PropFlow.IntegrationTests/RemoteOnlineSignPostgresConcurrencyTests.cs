@@ -313,7 +313,16 @@ public sealed class RemoteOnlineSignPostgresConcurrencyTests : IAsyncLifetime
     private static RemoteContractService CreateService(RemoteOnlineSignDbContext db, RacingStorage storage,
         IParkingReservationRenewal? renewal = null, IRemoteContractInvitationCommitter? invitations = null) =>
         new(db, storage, new FakeOtp(), new PdfSignatureStamper(), NullLogger<RemoteContractService>.Instance,
-            new ResidentAccess(), new Accounts(), new Residents(), new RemoteContractCodeGenerator(db), parkingRenewal: renewal, parkingCancellation: new TestCancellation(), invitations: invitations);
+            new ResidentAccess(), new Accounts(), new Residents(), new RemoteContractCodeGenerator(db), parkingRenewal: renewal, parkingCancellation: new TestCancellation(), invitations: invitations,
+            parkingSigningPayment: new NoDepositPaymentSource(db));
+
+    // These contract-only fixtures represent the existing direct-purchase path without a deposit.
+    // Deposit/balance settlement is exercised with real Billing/Payments in ParkingPurchasePostgresTests.
+    private sealed class NoDepositPaymentSource(RemoteOnlineSignDbContext db) : IParkingSigningPaymentSource
+    {
+        public async Task<ParkingSigningPayment> GetAsync(Guid contractId, Guid resident, CancellationToken ct) =>
+            new(await db.Contracts.AnyAsync(contract => contract.Id == contractId && contract.ParkingBuyerUserId == resident, ct));
+    }
 
     // This fixture owns only RemoteOnlineSign; reservation persistence is tested
     // with both contexts and a shared transaction in ParkingPurchasePostgresTests.

@@ -163,7 +163,7 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
   const text=()=>evaluate(`document.querySelector('${info}')?.innerText ?? ''`);
   const select=(selector,key='Enter')=>evaluate(`document.querySelector('${selector}').dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true}))`);
   const pointer=selector=>evaluate(`(()=>{const body=document.querySelector('${selector} .parking-body'),r=body.getBoundingClientRect();body.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));})()`);
-  await pointer('.listing-available');await until(`document.querySelector('${info}')?.innerText.includes('P-01')`);
+  await pointer(residentPurchase?'.listing-on-sale':'.listing-available');await until(`document.querySelector('${info}')?.innerText.includes('P-01')`);
   if(listingRole==='RESIDENT'){
   assert.match(await text(),/STT ô đỗ\s+1/);assert.match(await text(),/12[.\s]500[.\s]000/);
   if(residentPurchase){
@@ -172,7 +172,7 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
    assert.equal(await evaluate("parkingTest.purchase.priceVnd"),12500000);
    assert.equal(await evaluate("!!document.querySelector('.parking-buy')"),false);
    await evaluate("document.querySelector('a[href=\"/resident/parking/purchases\"]').click()");
-   await until("document.querySelector('.purchase-row')?.innerText.includes('Chờ chủ đầu tư xử lý')");
+   await until("document.querySelector('.purchase-row')?.innerText.includes('Chờ Chủ đầu tư xử lý')");
    console.log(JSON.stringify({passed:true,residentCanRequestParking:true,reservationVisible:true,purchaseListVisible:true}));return;
   }
   await select('.listing-processing',' ');await until(`document.querySelector('${info}')?.innerText.includes('P-02')`);

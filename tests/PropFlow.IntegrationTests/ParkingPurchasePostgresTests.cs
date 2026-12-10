@@ -188,6 +188,12 @@ public sealed class ParkingPurchasePostgresTests
                 Assert.Equal("MAINTENANCE", maintained.Status);
                 Assert.Equal(ParkingListingStatus.Sold, maintained.ListingStatus);
                 Assert.Equal(purchaseInfo, maintained.Purchase);
+                var recovered = await workspace.ChangeSpaceAsync(areaId, slotAfterExit.Id,
+                    new(updated.Version, "AVAILABLE", "Đã hoàn tất bảo trì"), manager, default);
+                var ready = Assert.Single(recovered.Spaces, space => space.Id == slotAfterExit.Id);
+                Assert.Equal("AVAILABLE", ready.Status);
+                Assert.Equal(ParkingListingStatus.Sold, ready.ListingStatus);
+                Assert.Equal(purchaseInfo, ready.Purchase);
             }
             await using var audit = new PropertyAssetsDbContext(options);
             Assert.Equal(1, await audit.Set<ParkingAction>().CountAsync(x => x.Action == "PURCHASE_SOLD"));
@@ -503,6 +509,14 @@ public sealed class ParkingPurchasePostgresTests
                         workspace.ChangeSpaceAsync(areaId, slot.Id, new(area.Version, operationalState, ""), manager, default));
                     Assert.Equal("parking_allocated_maintenance_only", blocked.Code);
                 }
+                var maintained = await workspace.ChangeSpaceAsync(areaId, slot.Id,
+                    new(area.Version, "MAINTENANCE", "Bảo trì ô đang thuê"), manager, default);
+                var recovered = await workspace.ChangeSpaceAsync(areaId, slot.Id,
+                    new(maintained.Version, "AVAILABLE", "Đã hoàn tất bảo trì"), manager, default);
+                var ready = Assert.Single(recovered.Spaces);
+                Assert.Equal("AVAILABLE", ready.Status);
+                Assert.Equal(ParkingListingStatus.AssignedUsage, ready.ListingStatus);
+                Assert.Equal(active.UsageEndsAt, ready.Purchase!.UsageEndsAt);
             }
 
             var oldEnd = active.UsageEndsAt!.Value;
