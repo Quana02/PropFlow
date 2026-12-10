@@ -460,6 +460,10 @@ namespace PropFlow.Modules.Billing.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("cancelled_by");
 
+                    b.Property<DateTimeOffset?>("CollectionClosesAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("collection_closes_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -566,7 +570,7 @@ namespace PropFlow.Modules.Billing.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ApartmentUnitId", "BillingPeriodStart", "BillingPeriodEnd", "Type")
                         .IsUnique()
-                        .HasFilter("invoice_type NOT IN ('SERVICE_REQUEST','PARKING_PURCHASE')");
+                        .HasFilter("invoice_type NOT IN ('SERVICE_REQUEST','PARKING_PURCHASE','PARKING_USAGE','PARKING_DEPOSIT')");
 
                     b.ToTable("invoices", "billing", t =>
                         {
@@ -725,46 +729,58 @@ namespace PropFlow.Modules.Billing.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid").HasColumnName("id");
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
                     b.Property<int>("Attempts")
-                        .HasColumnType("integer").HasColumnName("attempts");
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
 
                     b.Property<Guid>("CorrelationId")
-                        .HasColumnType("uuid").HasColumnName("correlation_id");
+                        .HasColumnType("uuid")
+                        .HasColumnName("correlation_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone").HasColumnName("created_at");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<DateTimeOffset?>("DeliveredAt")
-                        .HasColumnType("timestamp with time zone").HasColumnName("delivered_at");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
 
                     b.Property<string>("LastErrorType")
                         .HasMaxLength(200)
-                        .HasColumnType("character varying(200)").HasColumnName("last_error_type");
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("last_error_type");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("character varying(100)").HasColumnName("name");
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
 
                     b.Property<DateTimeOffset>("NextAttemptAt")
-                        .HasColumnType("timestamp with time zone").HasColumnName("next_attempt_at");
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
 
                     b.Property<string>("Payload")
                         .IsRequired()
-                        .HasColumnType("jsonb").HasColumnName("payload");
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
 
                     b.Property<Guid>("SourceId")
-                        .HasColumnType("uuid").HasColumnName("source_id");
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
-                        .HasColumnType("character varying(20)").HasColumnName("status");
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
 
                     b.Property<int>("Version")
-                        .HasColumnType("integer").HasColumnName("version");
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
 
                     b.HasKey("Id");
 

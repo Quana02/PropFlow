@@ -16,6 +16,8 @@ public sealed class ParkingApi(AuthenticatedApiClient api)
         api.SendAsync<ParkingPurchaseView>(HttpMethod.Post, $"api/v1/resident/parking-areas/{area}/purchases", input, ct: ct);
     public Task<ApiResult<EmptyResponse>> ConfigureSaleAsync(Guid area, Guid space, ConfigureParkingSale input, CancellationToken ct) =>
         api.SendAsync<EmptyResponse>(HttpMethod.Put, $"{Root}/{area}/spaces/{space}/sale", input, ct: ct);
+    public Task<ApiResult<EmptyResponse>> UpdateOfferAsync(Guid area, Guid space, UpdateParkingOffer input, CancellationToken ct) =>
+        api.SendAsync<EmptyResponse>(HttpMethod.Put, $"{Root}/{area}/spaces/{space}/offer", input, ct: ct);
     public Task<ApiResult<ParkingPurchaseView>> ChangePurchaseAsync(string scope, Guid id, string action,
         HttpMethod method, object? input, CancellationToken ct) =>
         api.SendAsync<ParkingPurchaseView>(method, $"{PurchaseRoot(scope)}/{id}/{action}", input, ct: ct);
@@ -30,8 +32,6 @@ public sealed class ParkingApi(AuthenticatedApiClient api)
     public Task<ApiResult<ParkingAreaView>> RemovePublishedDrawingAsync(Guid id, Guid version, CancellationToken ct) =>
         api.SendAsync<ParkingAreaView>(HttpMethod.Delete, $"{Root}/{id}/published?expectedVersion={version:D}", ct: ct);
     public Task<ApiResult<ParkingAreaView>> StateAsync(Guid id,Guid space,ChangeParkingSpace input,CancellationToken ct)=>api.SendAsync<ParkingAreaView>(HttpMethod.Put,$"{Root}/{id}/spaces/{space}",input,ct:ct);
-    public Task<ApiResult<ParkingAreaView>> UpdateListingAsync(Guid id, Guid space, UpdateParkingSpaceListing input, CancellationToken ct) =>
-        api.SendAsync<ParkingAreaView>(HttpMethod.Put, $"{Root}/{id}/spaces/{space}/listing", input, ct: ct);
     public Task<ApiResult<ParkingAreaView>> UpdatePricesAsync(Guid id, UpdateParkingAreaPrices input, CancellationToken ct) =>
         api.SendAsync<ParkingAreaView>(HttpMethod.Put, $"{Root}/{id}/spaces/prices", input, ct: ct);
     public Task<ApiResult<EmptyResponse>> ArchiveDraftAsync(Guid id, Guid version, CancellationToken ct) =>

@@ -63,6 +63,32 @@ public sealed class RemoteOnlineSignAuthorizationTests
     }
 
     [Fact]
+    public async Task Parking_contract_can_be_previewed_but_resident_signing_requires_the_confirmed_balance()
+    {
+        var payment = new ParkingPayment();
+        await using var fixture = new Fixture(parkingPayment: payment);
+        var contract = await fixture.AddContractAsync();
+        contract.ParkingBuyerUserId = fixture.Resident;
+        contract.Status = RemoteContractStatus.PENDING_RESIDENT_SIGNATURE;
+        contract.Deadline = DateTimeOffset.UtcNow.AddDays(2);
+        await fixture.AddOriginalAsync(contract);
+
+        var preview = await fixture.Service.GetAsync(fixture.Resident, false, contract.Id, default);
+        Assert.True(preview.WaitingForParkingPayment);
+        Assert.Equal(payment.InvoiceId, preview.ParkingBalanceInvoiceId);
+        var document = await fixture.Service.DownloadOriginalAsync(fixture.Resident, false, contract.Id, default);
+        await using (document.Content) Assert.True(document.Content.Length > 0);
+
+        var blocked = await Assert.ThrowsAsync<RemoteContractException>(() => fixture.Service.BeginSigningAsync(
+            fixture.Resident, false, contract.Id, new(SignatureMethod.TYPE, null, "Cư dân", "Arial"), default));
+        Assert.Equal("parking_balance_required", blocked.Code);
+
+        payment.Paid = true;
+        var ready = await fixture.Service.GetAsync(fixture.Resident, false, contract.Id, default);
+        Assert.False(ready.WaitingForParkingPayment);
+    }
+
+    [Fact]
     public async Task Different_resident_cannot_read_document_fields_or_history()
     {
         await using var fixture = new Fixture();
@@ -140,12 +166,14 @@ public sealed class RemoteOnlineSignAuthorizationTests
         public MemoryStorage Storage { get; } = new();
         public RemoteContractService Service { get; }
 
-        public Fixture(Func<Guid, bool>? residentRole = null, Func<Guid, string?>? accountStatus = null, Func<Guid, bool>? activeResident = null)
+        public Fixture(Func<Guid, bool>? residentRole = null, Func<Guid, string?>? accountStatus = null,
+            Func<Guid, bool>? activeResident = null, IParkingSigningPaymentSource? parkingPayment = null)
         {
             Db = new(new DbContextOptionsBuilder<RemoteOnlineSignDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
                 .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
             Service = new(Db, Storage, new Otp(), new PdfSignatureStamper(), NullLogger<RemoteContractService>.Instance,
-                new RemoteTestAccountAccess(residentRole), new RemoteTestAccountDirectory(accountStatus), new RemoteTestResidentScope(activeResident), new RemoteTestContractCodes());
+                new RemoteTestAccountAccess(residentRole), new RemoteTestAccountDirectory(accountStatus), new RemoteTestResidentScope(activeResident),
+                new RemoteTestContractCodes(), parkingSigningPayment: parkingPayment);
         }
         public async Task<RemoteContract> AddContractAsync()
         {
@@ -163,6 +191,15 @@ public sealed class RemoteOnlineSignAuthorizationTests
             await Db.SaveChangesAsync();
         }
         public ValueTask DisposeAsync() => Db.DisposeAsync();
+    }
+
+    private sealed class ParkingPayment : IParkingSigningPaymentSource
+    {
+        public Guid InvoiceId { get; } = Guid.NewGuid();
+        public bool Paid { get; set; }
+
+        public Task<ParkingSigningPayment> GetAsync(Guid contractId, Guid resident, CancellationToken ct) =>
+            Task.FromResult(new ParkingSigningPayment(Paid, InvoiceId));
     }
 
     private sealed class Otp : IPrivilegedActionOtp

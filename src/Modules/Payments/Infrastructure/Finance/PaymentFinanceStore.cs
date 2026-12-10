@@ -23,6 +23,7 @@ public sealed class PaymentFinanceStore(PaymentsDbContext db, IInvoiceFinancialS
             ? new(MutationOutcome.Success, await FindAsync(prior.PaymentId, ct)) : new(MutationOutcome.IdempotencyConflict);
         var invoice = await invoices.FindAsync(request.InvoiceId, ct);
         if (invoice is null || invoice.Status != "ISSUED") return new(MutationOutcome.NotFound);
+        if (invoice.CollectionClosesAt <= DateTimeOffset.UtcNow) return new(MutationOutcome.Conflict);
         if (await db.Payments.AnyAsync(x => x.InvoiceId == request.InvoiceId && x.Status == PaymentStatus.PENDING, ct)) return new(MutationOutcome.Conflict);
         var paid = await db.Payments.Where(x => x.InvoiceId == request.InvoiceId && x.Status == PaymentStatus.CONFIRMED).SumAsync(x => x.Amount, ct);
         if (request.Amount <= 0 || request.Amount != decimal.Round(request.Amount) || request.Amount > invoice.TotalAmount - paid) return new(MutationOutcome.Overpayment);
@@ -93,6 +94,7 @@ public sealed class PaymentFinanceStore(PaymentsDbContext db, IInvoiceFinancialS
         var payment = await db.Payments.FromSqlInterpolated($"SELECT * FROM payments.payments WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
         if (payment is null) return new(MutationOutcome.NotFound); if (payment.Status != PaymentStatus.PENDING) return new(MutationOutcome.Conflict);
         var invoice = await invoices.FindAsync(payment.InvoiceId, ct); if (invoice is null || invoice.Status != "ISSUED") return new(MutationOutcome.Conflict);
+        if (action == "CONFIRM" && invoice.CollectionClosesAt <= DateTimeOffset.UtcNow) return new(MutationOutcome.Conflict);
         if (action == "CONFIRM") { var paid = await db.Payments.Where(x => x.InvoiceId == payment.InvoiceId && x.Status == PaymentStatus.CONFIRMED).SumAsync(x => x.Amount, ct); if (payment.Amount > invoice.TotalAmount - paid) return new(MutationOutcome.Overpayment); payment.Confirm(actorId, invoice.TotalAmount - paid, DateTimeOffset.UtcNow); }
         else payment.Reject(actorId, reason!, DateTimeOffset.UtcNow);
         db.PaymentStatusHistory.Add(new PaymentStatusHistory(payment.Id, payment.Status, actorId, DateTimeOffset.UtcNow, PaymentStatus.PENDING, reason)); db.PaymentOperations.Add(new PaymentOperation(key, id, action, hash, DateTimeOffset.UtcNow));
@@ -116,6 +118,7 @@ public sealed class PaymentFinanceStore(PaymentsDbContext db, IInvoiceFinancialS
         var invoice = await invoices.FindAsync(request.InvoiceId, ct);
         if (invoice is null) return new(MutationOutcome.NotFound);
         if (invoice.Status != "ISSUED") return new(MutationOutcome.Conflict);
+        if (invoice.CollectionClosesAt <= DateTimeOffset.UtcNow) return new(MutationOutcome.Conflict);
         var paid = await db.Payments.Where(x => x.InvoiceId == request.InvoiceId && x.Status == PaymentStatus.CONFIRMED).SumAsync(x => x.Amount, ct);
         var amount = decimal.Round(request.Amount, 0, MidpointRounding.AwayFromZero);
         if (amount <= 0 || amount > invoice.TotalAmount - paid) return new(MutationOutcome.Overpayment);

@@ -6,6 +6,8 @@ public interface IConfirmedPaymentSource
 {
     Task<IReadOnlyDictionary<Guid, decimal>> TotalsAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken ct);
     Task<decimal> TotalAsync(Guid invoiceId, CancellationToken ct);
+    Task<IReadOnlyDictionary<Guid, DateTimeOffset>> LastConfirmationTimesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>());
 }
 
 public sealed record ResidentServiceRequestPaymentView(
