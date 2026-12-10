@@ -87,8 +87,11 @@ public sealed class AuthenticationUiTests
         {
             Assert.Contains("app-nav-scroll", html, StringComparison.Ordinal);
             Assert.Contains("app-ambient-canvas", html, StringComparison.Ordinal);
-            Assert.Contains(role is "ADMIN" or "MANAGER" or "STAFF" ? "data-purpose=\"weather-widget\"" : "app-weather", html, StringComparison.Ordinal);
+            Assert.Contains("app-shell-internal", html, StringComparison.Ordinal);
+            Assert.Contains("app-mobile-dock", html, StringComparison.Ordinal);
+            Assert.Contains("data-purpose=\"weather-widget\"", html, StringComparison.Ordinal);
             Assert.Contains("app-local-time", html, StringComparison.Ordinal);
+            Assert.Equal(role != "ACCOUNTANT", html.Contains("class=\"guide-trigger", StringComparison.Ordinal));
             Assert.Equal(role == "MANAGER", html.Contains("class=\"support-presence\"", StringComparison.Ordinal));
             Assert.Contains($"href=\"{workspaceLink}\"", html, StringComparison.Ordinal);
             Assert.DoesNotContain("public-overview", html, StringComparison.Ordinal);

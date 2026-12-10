@@ -14,7 +14,7 @@ public sealed class ResidentWeatherController(CurrentBuildingWeatherService weat
     [ProducesResponseType(401), ProducesResponseType(403)]
     public async Task<ActionResult<CurrentBuildingWeatherResponse>> Get(CancellationToken ct) => Ok(await weather.GetAsync(ct));
 
-    [HttpGet("api/v1/buildings/current/weather"), Authorize(Roles = "MANAGER,STAFF,ADMIN")]
+    [HttpGet("api/v1/buildings/current/weather"), Authorize(Roles = "MANAGER,STAFF,ADMIN,ACCOUNTANT")]
     [ProducesResponseType(typeof(CurrentBuildingWeatherResponse), 200)]
     [ProducesResponseType(401), ProducesResponseType(403)]
     public Task<ActionResult<CurrentBuildingWeatherResponse>> GetForManagement(CancellationToken ct) => Get(ct);

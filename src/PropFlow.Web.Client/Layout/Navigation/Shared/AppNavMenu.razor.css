@@ -304,7 +304,7 @@
     outline-offset: -2px;
 }
 
-.app-floating-nav ::deep :is(.operations-link, .admin-nav-link):is(.active, .is-selected, [aria-current="page"]) {
+.app-floating-nav ::deep :is(.operations-link, .admin-nav-link, .rail-link):is(.active, .is-selected, [aria-current="page"]) {
     background: var(--pf-action-bg);
     color: var(--pf-action-text);
     box-shadow: 0 3px 9px color-mix(in srgb, var(--pf-accent) 28%, transparent);
@@ -344,7 +344,7 @@
     }
 
     .app-mobile-dock .app-nav-scroll-content { width: max-content; min-width: 100%; }
-    .app-mobile-dock ::deep :is(.operations-nav, .staff-nav, .admin-nav) {
+    .app-mobile-dock ::deep :is(.operations-nav, .staff-nav, .admin-nav, .app-rail, .rail-links) {
         flex-direction: row;
         justify-content: center;
     }

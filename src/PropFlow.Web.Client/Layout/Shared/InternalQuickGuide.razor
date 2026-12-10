@@ -1,7 +1,10 @@
 @using PropFlow.Web.Client.Shared.Feedback
 @using GuideStep = PropFlow.Web.Client.Shared.Feedback.QuickGuide.GuideStep
 
-<QuickGuide Steps="@Steps" TriggerLabel="Hướng dẫn sử dụng giao diện nội bộ" />
+@if (Steps.Count > 0)
+{
+    <QuickGuide Steps="@Steps" TriggerLabel="Hướng dẫn sử dụng giao diện nội bộ" />
+}
 
 @code {
     [Parameter, EditorRequired] public string Role { get; set; } = string.Empty;

@@ -34,6 +34,12 @@ public sealed record ParkingResidentView(Guid ResidentId, string ResidentName, R
 public sealed record ParkingResidentsPage(ParkingResidentView[] Items, int Page, int TotalPages, int TotalResidents, string? TimeZoneId = null);
 public sealed record ParkingSpaceUsageView(Guid SpaceId, Guid AreaId, string AreaName, string SpaceLabel, ParkingResidentView[] Residents);
 public sealed record ParkingSpaceUsagePage(ParkingSpaceUsageView[] Items, int Page, int TotalPages, int TotalSpaces, string? TimeZoneId = null);
+
+public static class ParkingUsageType
+{
+    public const string Rent = "RENT";
+    public const string Purchase = "PURCHASE";
+}
 public sealed record ParkingSpacePurchaseInfo(string BuyerName, string? ApartmentNumber, decimal AgreedPriceVnd,
     DateTimeOffset? SoldAt, DateTimeOffset? UsageEndsAt = null,
     ParkingReservationMilestone? NextMilestone = null, DateTimeOffset? UsageStartsAt = null,

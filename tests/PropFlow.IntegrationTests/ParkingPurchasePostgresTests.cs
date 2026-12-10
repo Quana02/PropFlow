@@ -201,9 +201,9 @@ public sealed class ParkingPurchasePostgresTests
                 Assert.Equal("MAINTENANCE", maintained.Status);
                 Assert.Equal(ParkingListingStatus.Sold, maintained.ListingStatus);
                 Assert.Equal(purchaseInfo, maintained.Purchase);
-                var recovered = await workspace.ChangeSpaceAsync(areaId, soldSpace.Id,
+                var recovered = await workspace.ChangeSpaceAsync(areaId, maintained.Id,
                     new(updated.Version, "AVAILABLE", "Đã hoàn tất bảo trì"), manager, default);
-                var ready = Assert.Single(recovered.Spaces, space => space.Id == soldSpace.Id);
+                var ready = Assert.Single(recovered.Spaces, space => space.Id == maintained.Id);
                 Assert.Equal("AVAILABLE", ready.Status);
                 Assert.Equal(ParkingListingStatus.Sold, ready.ListingStatus);
                 Assert.Equal(purchaseInfo, ready.Purchase);
