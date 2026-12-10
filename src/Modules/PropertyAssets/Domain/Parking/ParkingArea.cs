@@ -68,8 +68,9 @@ public sealed class ParkingArea
     public void ChangeSpace(Guid id, string status, Guid actor, DateTimeOffset now, bool assignedUsage = false)
     {
         var space = PublishedSpace(id);
-        if (status != "MAINTENANCE" && (space.ListingStatus == ParkingListingStatus.Sold || assignedUsage))
-            throw new ParkingFailure(409, "parking_allocated_maintenance_only", "Ô đã mua hoặc đang được thuê chỉ có thể cập nhật sang Bảo trì.");
+        var completingMaintenance = space.Status == "MAINTENANCE" && status == "AVAILABLE";
+        if (status != "MAINTENANCE" && !completingMaintenance && (space.ListingStatus == ParkingListingStatus.Sold || assignedUsage))
+            throw new ParkingFailure(409, "parking_allocated_maintenance_only", "Ô đã mua hoặc đang được thuê chỉ có thể đánh dấu hoặc kết thúc bảo trì.");
         space.Change(status);
         Touch(actor,now);
     }

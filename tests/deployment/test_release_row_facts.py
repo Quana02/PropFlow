@@ -112,7 +112,7 @@ class PostgreSqlTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'query failed'):
             self.facts('SELECT missing_column v FROM payloads')
 
-    def test_runtime_can_use_new_notice_tables_after_release_grants(self):
+    def test_runtime_can_use_new_notice_and_renewal_tables_after_release_grants(self):
         role = 'propflow_notice_runtime_' + uuid.uuid4().hex
         setup = 'BEGIN; CREATE ROLE ' + release.quote(role) + ' NOLOGIN;'
         for table in release.NEW_TABLES:
@@ -120,15 +120,17 @@ class PostgreSqlTests(unittest.TestCase):
             setup += 'CREATE SCHEMA IF NOT EXISTS ' + release.quote(schema) + ';'
             setup += 'CREATE TABLE ' + release.quote(schema) + '.' + release.quote(name) + '(id int);'
         setup += release.runtime_grants(role)
-        for table in ('communication.apartment_notices', 'communication.apartment_notice_recipients'):
+        checked_tables = ('communication.apartment_notices', 'communication.apartment_notice_recipients',
+                          'property_assets.parking_usage_renewals')
+        for table in checked_tables:
             setup += "SELECT has_table_privilege('" + role + "','" + table + "','SELECT,INSERT,UPDATE,DELETE');"
         # Schema USAGE is part of the existing runtime baseline, separate from new-table grants.
-        setup += 'GRANT USAGE ON SCHEMA communication TO ' + release.quote(role) + ';SET LOCAL ROLE ' + release.quote(role) + ';'
-        for table in ('communication.apartment_notices', 'communication.apartment_notice_recipients'):
+        setup += 'GRANT USAGE ON SCHEMA communication,property_assets TO ' + release.quote(role) + ';SET LOCAL ROLE ' + release.quote(role) + ';'
+        for table in checked_tables:
             setup += 'INSERT INTO ' + table + ' VALUES(1);UPDATE ' + table + ' SET id=2;SELECT count(*) FROM ' + table + ';DELETE FROM ' + table + ';'
         setup += 'ROLLBACK;'
         # The temporary role, tables and grants all roll back in the owned database.
-        self.assertEqual(['t', 't', '1', '1'], self.execute(setup, self.name).splitlines())
+        self.assertEqual(['t', 't', 't', '1', '1', '1'], self.execute(setup, self.name).splitlines())
 
 
 if __name__ == '__main__': unittest.main()

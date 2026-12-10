@@ -162,14 +162,14 @@
                 <h2 id="parking-operation">Vận hành</h2>
                 @if (MaintenanceOnly(slot))
                 {
-                    <p class="space-hint">Ô đã mua hoặc đang được thuê. Ban quản lý chỉ có thể đánh dấu bảo trì.</p>
+                    <p class="space-hint">Ô đã mua hoặc đang được thuê. Ban quản lý có thể đánh dấu hoặc kết thúc bảo trì; quyền mua hoặc thuê được giữ nguyên.</p>
                 }
                 <form class="space-form" @onsubmit="SaveStateAsync" @onsubmit:preventDefault>
-                    @if (!MaintenanceOnly(slot))
+                    @if (!MaintenanceOnly(slot) || slot.Status == "MAINTENANCE")
                     {
                         <label for="parking-space-state">Trạng thái vận hành
                             <PropFlowSelect Id="parking-space-state" AriaLabel="Trạng thái vận hành" @bind-Value="operationalState"
-                                            Options="StateOptions" Disabled="@(saving || loading)" />
+                                            Options="@(MaintenanceOnly(slot) ? AllocatedMaintenanceOptions : StateOptions)" Disabled="@(saving || loading)" />
                         </label>
                     }
                     <label for="parking-state-note">Ghi chú
@@ -178,8 +178,8 @@
                     </label>
                     @if (stateError is not null) { <p class="space-notice is-error" role="alert">@stateError</p> }
                     <button type="submit" class="pf-management-secondary"
-                            disabled="@(loading || saving || ((MaintenanceOnly(slot) ? "MAINTENANCE" : operationalState) == slot.Status && string.IsNullOrWhiteSpace(stateNote)))">
-                        @(MaintenanceOnly(slot) ? slot.Status == "MAINTENANCE" ? "Lưu ghi chú bảo trì" : "Đánh dấu bảo trì" : "Cập nhật trạng thái")
+                            disabled="@(loading || saving || (OperationTarget(slot) == slot.Status && string.IsNullOrWhiteSpace(stateNote)))">
+                        @(MaintenanceOnly(slot) ? slot.Status == "MAINTENANCE" ? operationalState == "AVAILABLE" ? "Kết thúc bảo trì" : "Lưu ghi chú bảo trì" : "Đánh dấu bảo trì" : "Cập nhật trạng thái")
                     </button>
                 </form>
             </section>
