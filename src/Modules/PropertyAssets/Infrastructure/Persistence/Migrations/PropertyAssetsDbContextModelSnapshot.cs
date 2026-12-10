@@ -754,7 +754,7 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_parking_purchase_state", "status IN ('REQUESTED','APPROVED','SIGNING','AWAITING_PAYMENT','SOLD','ACTIVE_USAGE','USAGE_ENDED','REJECTED','CANCELLED','EXPIRED')");
 
-                            t.HasCheckConstraint("ck_parking_purchase_usage", "(usage_months IS NULL OR usage_months IN (1,12)) AND ((usage_starts_at IS NULL AND usage_ends_at IS NULL AND status NOT IN ('ACTIVE_USAGE','USAGE_ENDED')) OR (usage_months IS NOT NULL AND usage_starts_at IS NOT NULL AND usage_ends_at IS NOT NULL AND usage_ends_at > usage_starts_at AND status IN ('ACTIVE_USAGE','USAGE_ENDED') AND invoice_id IS NOT NULL))");
+                            t.HasCheckConstraint("ck_parking_purchase_usage", "(usage_months IS NULL OR usage_months BETWEEN 1 AND 12) AND ((usage_starts_at IS NULL AND usage_ends_at IS NULL AND status NOT IN ('ACTIVE_USAGE','USAGE_ENDED')) OR (usage_months IS NOT NULL AND usage_starts_at IS NOT NULL AND usage_ends_at IS NOT NULL AND usage_ends_at > usage_starts_at AND status IN ('ACTIVE_USAGE','USAGE_ENDED') AND invoice_id IS NOT NULL))");
                         });
                 });
 
@@ -928,7 +928,7 @@ namespace PropFlow.Modules.PropertyAssets.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_parking_space_status", "status IN ('AVAILABLE','IN_USE','MAINTENANCE')");
 
-                            t.HasCheckConstraint("ck_parking_space_usage_months", "usage_months IS NULL OR (is_for_sale AND usage_months IN (1,12))");
+                            t.HasCheckConstraint("ck_parking_space_usage_months", "usage_months IS NULL OR (is_for_sale AND usage_months BETWEEN 1 AND 12)");
                         });
                 });
 

@@ -8,7 +8,8 @@ using PropFlow.Modules.PropertyAssets.Infrastructure.Persistence;
 
 namespace PropFlow.Modules.PropertyAssets.Infrastructure.Parking;
 
-public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResidentRelationshipSource? apartments = null) : IParkingStore
+public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResidentRelationshipSource? apartments = null,
+    IParkingInvoiceProgressSource? invoiceProgress = null) : IParkingStore
 {
     private IQueryable<ParkingArea> ActiveAreas => db.Set<ParkingArea>().Where(area => area.ArchivedAt == null);
 
@@ -83,16 +84,66 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResiden
                     || purchase.Status == ParkingPurchaseStatus.UsageEnded));
         var records = await purchases.Select(purchase => new
         {
-            purchase.SpaceId, purchase.ResidentName, purchase.ApartmentId, purchase.PriceVnd,
-            purchase.VehiclePlate, purchase.SoldAt, purchase.HandedOver, purchase.UsageEndsAt
+            purchase.Id, purchase.SpaceId, purchase.ResidentName, purchase.ApartmentId, purchase.PriceVnd,
+            purchase.VehiclePlate, purchase.SoldAt, purchase.HandedOver, purchase.UsageStartsAt, purchase.UsageEndsAt,
+            purchase.Status, purchase.DepositVnd, purchase.DepositPaidVnd, purchase.ExpiresAt,
+            purchase.PaymentDueAt, purchase.InvoiceId, purchase.ContractReady
         }).ToArrayAsync(ct);
+        Guid[] invoiceIds = buyerUserId.HasValue ? [] : records
+            .Where(item => (item.Status is ParkingPurchaseStatus.Signing or ParkingPurchaseStatus.AwaitingPayment) && item.InvoiceId.HasValue)
+            .Select(item => item.InvoiceId!.Value).Distinct().ToArray();
+        var progress = invoiceIds.Length == 0 || invoiceProgress is null ? null : await invoiceProgress.ReadAsync(invoiceIds, ct);
+        Guid[] rentalIds = buyerUserId.HasValue ? [] : records
+            .Where(item => item.Status == ParkingPurchaseStatus.ActiveUsage).Select(item => item.Id).ToArray();
+        var renewalHistory = await ReadRenewalHistoryAsync(rentalIds, ct);
         var units = apartments is null || records.Length == 0
             ? new Dictionary<Guid, string>()
             : (await apartments.GetApartmentsAsync(records.Select(item => item.ApartmentId).Distinct().ToArray(), ct))
                 .ToDictionary(unit => unit.Id, unit => unit.UnitNumber);
         return records.ToDictionary(item => item.SpaceId, item => new ParkingSpacePurchaseInfo(
             item.ResidentName, units.GetValueOrDefault(item.ApartmentId), item.PriceVnd, item.VehiclePlate,
-            item.SoldAt, item.HandedOver, item.UsageEndsAt));
+            item.SoldAt, item.HandedOver, item.UsageEndsAt, buyerUserId.HasValue ? null : ReservationMilestone(
+                item.Status, item.ExpiresAt, item.PaymentDueAt, item.DepositVnd, item.DepositPaidVnd,
+                item.PriceVnd, item.ContractReady, item.InvoiceId.HasValue,
+                item.InvoiceId is { } invoiceId ? progress?.GetValueOrDefault(invoiceId) : null),
+            UsageStartsAt: buyerUserId.HasValue ? null : item.UsageStartsAt,
+            RenewalHistory: item.UsageEndsAt is { } end && renewalHistory.TryGetValue(item.Id, out var periods)
+                ? periods.Where(period => period.EndsAt <= end).ToArray() : null));
+    }
+
+    private async Task<Dictionary<Guid, ParkingRenewalPeriod[]>> ReadRenewalHistoryAsync(Guid[] purchaseIds, CancellationToken ct)
+    {
+        if (purchaseIds.Length == 0) return [];
+        var renewals = await db.Set<ParkingUsageRenewal>().AsNoTracking()
+            .Where(item => purchaseIds.Contains(item.PurchaseId) && item.Status == ParkingUsageRenewal.Paid)
+            .OrderBy(item => item.StartsAt)
+            .Select(item => new { item.PurchaseId, item.StartsAt, item.EndsAt, item.InvoiceId }).ToArrayAsync(ct);
+        var invoiceIds = renewals.Where(item => item.InvoiceId.HasValue).Select(item => item.InvoiceId!.Value).ToArray();
+        var confirmed = invoiceIds.Length == 0 || invoiceProgress is null
+            ? null : await invoiceProgress.ReadConfirmationTimesAsync(invoiceIds, ct);
+        return renewals.GroupBy(item => item.PurchaseId).ToDictionary(group => group.Key,
+            group => group.Select(item => new ParkingRenewalPeriod(item.StartsAt, item.EndsAt,
+                item.InvoiceId is { } invoice && confirmed is not null && confirmed.TryGetValue(invoice, out var time)
+                    ? time : null)).ToArray());
+    }
+
+    private static ParkingReservationMilestone? ReservationMilestone(string status, DateTimeOffset expiresAt,
+        DateTimeOffset? paymentDueAt, decimal? deposit, decimal depositPaid, decimal price, bool contractReady,
+        bool hasInvoice, ParkingInvoiceProgress? progress)
+    {
+        if (status == ParkingPurchaseStatus.Requested && deposit > depositPaid)
+            return new(ParkingReservationStep.Deposit, expiresAt);
+        if ((status is ParkingPurchaseStatus.Signing or ParkingPurchaseStatus.AwaitingPayment) && hasInvoice)
+        {
+            if ((progress?.ConfirmedAmount ?? 0) < price - depositPaid)
+                return new(deposit.HasValue ? ParkingReservationStep.Balance : ParkingReservationStep.Payment,
+                    paymentDueAt ?? progress?.CollectionClosesAt, progress?.DueDate);
+            if (status == ParkingPurchaseStatus.AwaitingPayment) return new(ParkingReservationStep.Settlement);
+        }
+        if (status == ParkingPurchaseStatus.Signing && contractReady)
+            return new(ParkingReservationStep.Signature, expiresAt);
+        return status is ParkingPurchaseStatus.Requested or ParkingPurchaseStatus.Approved or ParkingPurchaseStatus.Signing
+            ? new(ParkingReservationStep.Hold, expiresAt) : null;
     }
 
     private static ParkingSpaceView[] NumberSpaces(ParkingDrawing? drawing, IEnumerable<ParkingSpaceView> spaces)
@@ -111,14 +162,26 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResiden
     {db.Add(area);db.Add(action);await db.SaveChangesAsync(ct);}
     public async Task<ParkingAreaView> ChangeAsync(Guid id,Guid expectedVersion,Action<ParkingArea> change,ParkingAction action,ParkingSource? source,bool revision,CancellationToken ct)
     {
-        await CommitChangeAsync(id, expectedVersion, change, action, source, revision, ct);
+        await CommitChangeAsync(id, expectedVersion, area => { change(area); return Task.CompletedTask; }, action, source, revision, ct);
+        return await ReadAsync(id, ct) ?? throw new ParkingFailure(404, "parking_area_not_found", "Không tìm thấy bãi đỗ.");
+    }
+
+    public async Task<ParkingAreaView> ChangeSpaceAsync(Guid id, Guid space, ChangeParkingSpace input, ParkingAction action, CancellationToken ct)
+    {
+        await CommitChangeAsync(id, input.ExpectedVersion, async area =>
+        {
+            var assignedUsage = input.Status != "MAINTENANCE" && area.PublishedSpace(space).ListingStatus == ParkingListingStatus.Reserved
+                && await db.Set<ParkingPurchase>().AnyAsync(purchase => purchase.SpaceId == space && purchase.AreaId == id
+                    && purchase.ReleasedAt == null && purchase.Status == ParkingPurchaseStatus.ActiveUsage, ct);
+            area.ChangeSpace(space, input.Status, action.ActorId, action.At, assignedUsage);
+        }, action, null, false, ct);
         return await ReadAsync(id, ct) ?? throw new ParkingFailure(404, "parking_area_not_found", "Không tìm thấy bãi đỗ.");
     }
 
     public Task ArchiveDraftAsync(Guid id, Guid expectedVersion, ParkingAction action, CancellationToken ct) =>
-        CommitChangeAsync(id, expectedVersion, area => area.ArchiveDraft(action.ActorId, action.At), action, null, false, ct);
+        CommitChangeAsync(id, expectedVersion, area => { area.ArchiveDraft(action.ActorId, action.At); return Task.CompletedTask; }, action, null, false, ct);
 
-    private async Task CommitChangeAsync(Guid id, Guid expectedVersion, Action<ParkingArea> change, ParkingAction action,
+    private async Task CommitChangeAsync(Guid id, Guid expectedVersion, Func<ParkingArea, Task> change, ParkingAction action,
         ParkingSource? source, bool revision, CancellationToken ct)
     {
         await using var transaction=db.Database.IsRelational()?await db.Database.BeginTransactionAsync(ct):null;
@@ -126,7 +189,7 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResiden
         var area=await ActiveAreas.Include(x=>x.Spaces).SingleOrDefaultAsync(x=>x.Id==id,ct)
             ??throw new ParkingFailure(404,"parking_area_not_found","Không tìm thấy bãi đỗ.");
         if(area.Version!=expectedVersion) throw ParkingWorkspace.Changed();
-        change(area);if(source is not null)db.Add(source);db.Add(action);
+        await change(area);if(source is not null)db.Add(source);db.Add(action);
         if(revision)db.Add(new ParkingRevision(area,action.ActorId,action.At));
         try {await db.SaveChangesAsync(ct);if(transaction is not null)await transaction.CommitAsync(ct);}
         catch(DbUpdateConcurrencyException){throw ParkingWorkspace.Changed();}

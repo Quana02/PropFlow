@@ -25,7 +25,7 @@ public sealed class ParkingSpaceConfiguration:IEntityTypeConfiguration<ParkingSp
             table.HasCheckConstraint("ck_parking_space_status", "status IN ('AVAILABLE','IN_USE','MAINTENANCE')");
             table.HasCheckConstraint("ck_parking_space_listing_status", "listing_status IN ('AVAILABLE','PROCESSING','RESERVED','SOLD')");
             table.HasCheckConstraint("ck_parking_space_for_sale", "NOT is_for_sale OR (price_vnd IS NOT NULL AND price_vnd > 0)");
-            table.HasCheckConstraint("ck_parking_space_usage_months", "usage_months IS NULL OR (is_for_sale AND usage_months IN (1,12))");
+            table.HasCheckConstraint("ck_parking_space_usage_months", "usage_months IS NULL OR (is_for_sale AND usage_months BETWEEN 1 AND 12)");
             table.HasCheckConstraint("ck_parking_space_price", "price_vnd IS NULL OR price_vnd >= 0");
             table.HasCheckConstraint("ck_parking_space_deposit", "deposit_vnd IS NULL OR (price_vnd IS NOT NULL AND deposit_vnd > 0 AND deposit_vnd < price_vnd)");
         });

@@ -324,6 +324,7 @@ builder.Services.AddScoped<PropFlow.Modules.Complaints.Application.ComplaintUseC
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.RemoteContractService>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IParkingReservationRenewal, ParkingReservationRenewal>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IParkingReservationCancellation, ParkingReservationCancellation>();
+builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IParkingSigningPaymentSource, ParkingSigningPaymentSource>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.IRemoteContractCodeGenerator, PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.RemoteContractCodeGenerator>();
 builder.Services.AddHostedService<PropFlow.Modules.RemoteOnlineSign.Application.RemoteOnlineSignSignatureCleanupWorker>();
 builder.Services.AddScoped<PropFlow.Modules.Communication.Application.Announcements.IAnnouncementStore, EfAnnouncementStore>();
@@ -337,6 +338,7 @@ builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Contracts.IMaintenanc
 builder.Services.AddScoped<ISharedFacilityCatalog, SharedFacilityCatalog>();
 builder.Services.AddScoped<FacilityGuideService>();
 builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Application.Parking.IParkingStore, PropFlow.Modules.PropertyAssets.Infrastructure.Parking.EfParkingStore>();
+builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Application.Parking.IParkingInvoiceProgressSource, ParkingInvoiceProgressSource>();
 builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Infrastructure.Parking.ParkingSales>();
     builder.Services.AddScoped<PropFlow.Api.Composition.ParkingSaleDependencies>();
     builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Application.Parking.IParkingSaleDependencies>(

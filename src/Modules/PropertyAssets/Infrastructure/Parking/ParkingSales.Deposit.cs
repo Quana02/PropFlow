@@ -75,13 +75,31 @@ public sealed partial class ParkingSales
         }, ct);
     }
 
+    private Task<ParkingPurchaseView> IssueBalanceBeforeSigningAsync(ParkingPurchase snapshot, Guid actor, DateTimeOffset deadline, CancellationToken ct) =>
+        ChangeAsync(snapshot.Id, actor, "PARKING_BALANCE_ISSUED_BEFORE_SIGNING", async (purchase, _, now) =>
+        {
+            purchase.RequireState(ParkingPurchaseStatus.Signing);
+            if (purchase.InvoiceId is not null || deadline <= now || purchase.ExpiresAt != snapshot.ExpiresAt)
+                throw ParkingPurchase.StateChanged();
+            var (invoice, paymentDueAt) = await IssueBalanceInvoiceAsync(purchase, actor, ct, deadline);
+            if (!purchase.ContractReady) purchase.MarkContractReady(now);
+            purchase.SyncSigningDeadline(deadline, now);
+            purchase.AttachBalanceBeforeSigning(invoice, paymentDueAt ?? deadline, now);
+        }, ct);
+
     private Task<ParkingPurchaseView> CloseReleasedDepositAsync(Guid id, Guid actor, CancellationToken ct) =>
         ChangeReleasedDepositAsync(id, actor, "PARKING_DEPOSIT_CLOSED", async (purchase, now) =>
         {
             if (purchase.DepositClosedAt is not null) throw ParkingPurchase.StateChanged();
+            var balanceCollected = 0m;
+            if (purchase.InvoiceId is { } balanceInvoice)
+            {
+                await Usage.CloseUsageInvoiceIfUnpaidAsync(balanceInvoice, actor, ct, purchaseBalance: purchase.UsageMonths is null);
+                balanceCollected = await services.ConfirmedPaymentAsync(balanceInvoice, ct);
+            }
             var invoice = purchase.DepositInvoiceId ?? await Usage.FindDepositInvoiceAsync(purchase.Id, ct);
             var paid = invoice is { } invoiceId ? await Usage.CloseDepositInvoiceAsync(invoiceId, actor, ct) : 0;
-            purchase.CloseDeposit(invoice, paid, now);
+            purchase.CloseDeposit(invoice, paid, now, retainExpiredDeposit: balanceCollected == 0);
         }, ct);
 
     private async Task<ParkingPurchaseView> ChangeReleasedDepositAsync(Guid id, Guid actor, string action,

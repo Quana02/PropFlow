@@ -12,7 +12,7 @@ export function releaseUrl(url) { if (url?.startsWith('blob:')) URL.revokeObject
 const operationalStatusLabels = { AVAILABLE: 'Trống', IN_USE: 'Đang sử dụng', MAINTENANCE: 'Bảo trì' };
 const listingStatusLabels = { AVAILABLE: 'Chưa mở đăng ký', ON_SALE: 'Đang mở đăng ký', PROCESSING: 'Đang giữ chỗ', RESERVED: 'Đang giữ chỗ', SOLD: 'Đã mua', ASSIGNED_USAGE: 'Đã cấp quyền sử dụng' };
 
-export function create(root, dotnet, initial, initialSpaces, editing, showListings = false, blockSoldSpaces = false) {
+export function create(root, dotnet, initial, initialSpaces, editing, showListings = false, blockSoldSpaces = false, highlightedSpaceId = null) {
   const indexSpaces = (spaces) => new Map((spaces || []).map(space => [space.id, space]));
   let drawing = copyDrawing(initial), spaceDetails = indexSpaces(initialSpaces), editable = editing, tool = 'select', selected = null;
   let disposed = false, dragging, preview, marquee, view, snap = !initial.digitization, referenceImage = null, scaleStart = null, selection = new Set();
@@ -158,6 +158,10 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
       const listing = showListings && !editable && shape.kind === 'SPACE'
         ? (onSale ? 'ON_SALE' : details?.listingStatus || 'AVAILABLE') : null;
       const group = element('g', { 'data-id': shape.id, class: `parking-shape kind-${shape.kind.toLowerCase()} state-${state.toLowerCase()}${listing ? ' listing-' + listing.toLowerCase().replace('_', '-') : ''}${shape.needsReview ? ' needs-review' : ''}${sourceIssues.has(shape.id)?' has-source-issue':''}${selection.has(shape.id) ? ' is-selected' : ''}` });
+      if (shape.kind === 'SPACE' && shape.id === highlightedSpaceId) {
+        group.classList.add('is-highlighted');
+        group.setAttribute('aria-current', 'true');
+      }
       if (pathKinds.has(shape.kind)) group.append(element('path', { class: 'parking-hit', fill: 'none', stroke: 'transparent', 'stroke-width': 14, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'stroke' }));
       group.append(element(pathKinds.has(shape.kind) ? 'path' : ellipseKinds.has(shape.kind) ? 'ellipse' : shape.outline?.length === 4 ? 'polygon' : 'rect', { class: 'parking-body', 'fill-rule': 'evenodd' }));
       const fontSize = Math.max(9, Math.min(drawing.width / 70, shape.height * .55, shape.width / Math.max(1, labelText(shape).length) * 1.3));
@@ -411,9 +415,10 @@ export function create(root, dotnet, initial, initialSpaces, editing, showListin
     action,
 
     setReference(url) { referenceImage = typeof url === 'string' && url.startsWith('blob:') ? url : null; render(); },
-    load(next, states, edit, listings = false, resident = false) {
+    load(next, states, edit, listings = false, resident = false, highlight = null) {
       clearGuides();drawing = copyDrawing(next); spaceDetails = indexSpaces(states); editable = edit;
       showListings = listings; blockSoldSpaces = resident;
+      highlightedSpaceId = highlight;
       selection = new Set([...selection].filter(id => drawing.shapes.some(shape => shape.id === id && selectable(shape))));
       selected = selection.size === 1 ? [...selection][0] : null; undo.length = redo.length = 0; fit(); render();
     },

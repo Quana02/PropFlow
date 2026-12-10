@@ -73,16 +73,18 @@ public sealed class ParkingPurchaseBilling(BillingDbContext db, IBillingHousehol
     }
 
     public async Task<(Guid Id, DateTimeOffset? Deadline)> IssueAsync(Guid purchaseId, Guid buyer, Guid resident, Guid apartment, string residentName,
-        string label, decimal price, Guid manager, DateOnly date, DateTimeOffset now, CancellationToken ct, bool enforceDeadline = false)
+        string label, decimal price, Guid manager, DateOnly date, DateTimeOffset now, CancellationToken ct,
+        bool enforceDeadline = false, DateTimeOffset? paymentDeadline = null, DateOnly? dueDate = null)
     {
         var existing = await db.Invoices.AsNoTracking().SingleOrDefaultAsync(x => x.SourceParkingPurchaseId == purchaseId, ct);
         if (existing is not null) return (existing.Id, existing.CollectionClosesAt);
         var household = (await households.ListAsync(date, ct)).FirstOrDefault(x => x.ApartmentId == apartment);
-        var invoice = new Invoice($"BX-{purchaseId:N}", apartment, date, date, manager, now, date, date.AddDays(7),
+        var due = dueDate ?? date.AddDays(7);
+        var invoice = new Invoice($"BX-{purchaseId:N}", apartment, date, date, manager, now, date, due,
             $"Mua ô đỗ {label}", InvoiceType.PARKING_PURCHASE, sourceParkingPurchaseId: purchaseId);
-        if (enforceDeadline) invoice.SetParkingCollectionDeadline(now.AddDays(7));
+        if (enforceDeadline || paymentDeadline.HasValue) invoice.SetParkingCollectionDeadline(paymentDeadline ?? now.AddDays(7));
         invoice.AddItem("PARKING_PURCHASE", $"Mua ô đỗ {label}", "FIXED", 1, price, manager, now, unitName: "ô");
-        invoice.Issue(manager, date, now, date.AddDays(7));
+        invoice.Issue(manager, date, now, due);
         db.Invoices.Add(invoice);
         db.InvoiceRecipients.Add(new InvoiceRecipient(invoice.Id, buyer, residentName, null,
             household?.UnitNumber ?? "N/A", household?.AreaM2 ?? 0, resident, "PARKING_BUYER"));

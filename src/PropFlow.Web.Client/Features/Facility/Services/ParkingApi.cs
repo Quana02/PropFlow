@@ -32,8 +32,6 @@ public sealed class ParkingApi(AuthenticatedApiClient api)
     public Task<ApiResult<ParkingAreaView>> RemovePublishedDrawingAsync(Guid id, Guid version, CancellationToken ct) =>
         api.SendAsync<ParkingAreaView>(HttpMethod.Delete, $"{Root}/{id}/published?expectedVersion={version:D}", ct: ct);
     public Task<ApiResult<ParkingAreaView>> StateAsync(Guid id,Guid space,ChangeParkingSpace input,CancellationToken ct)=>api.SendAsync<ParkingAreaView>(HttpMethod.Put,$"{Root}/{id}/spaces/{space}",input,ct:ct);
-    public Task<ApiResult<ParkingAreaView>> UpdateListingAsync(Guid id, Guid space, UpdateParkingSpaceListing input, CancellationToken ct) =>
-        api.SendAsync<ParkingAreaView>(HttpMethod.Put, $"{Root}/{id}/spaces/{space}/listing", input, ct: ct);
     public Task<ApiResult<ParkingAreaView>> UpdatePricesAsync(Guid id, UpdateParkingAreaPrices input, CancellationToken ct) =>
         api.SendAsync<ParkingAreaView>(HttpMethod.Put, $"{Root}/{id}/spaces/prices", input, ct: ct);
     public Task<ApiResult<EmptyResponse>> ArchiveDraftAsync(Guid id, Guid version, CancellationToken ct) =>

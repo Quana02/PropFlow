@@ -24,11 +24,13 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
         var space = area.PublishedSpace(spaceId);
         var wasForSale = space.IsForSale;
         var previousTerm = space.UsageMonths;
-        space.SetSale(input.Open, input.UsageMonths);
+        space.SetSale(input.Open, input.UsageMonths, input.Details);
         var now = Now;
         area.Touch(actor, now);
-        db.Add(new ParkingAction(areaId, input.Open ? "SPACE_SALE_OPENED" : "SPACE_SALE_CLOSED", actor, now, spaceId));
-        if (input.Open && (!wasForSale || previousTerm != space.UsageMonths) && space.Status == "AVAILABLE")
+        var opened = input.Open && (!wasForSale || previousTerm != space.UsageMonths);
+        var action = !input.Open ? "SPACE_SALE_CLOSED" : opened || input.Details is null ? "SPACE_SALE_OPENED" : "SPACE_OFFER_UPDATED";
+        db.Add(new ParkingAction(areaId, action, actor, now, spaceId));
+        if (opened && space.Status == "AVAILABLE")
         {
             var label = area.Published!.Shapes.Single(shape => shape.Id == spaceId).Label;
             var payload = JsonSerializer.Serialize(new
@@ -348,8 +350,14 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
         }
         if (purchase.Status == ParkingPurchaseStatus.Signing && signing is not null)
         {
+            if (purchase.DepositVnd is not null && purchase.InvoiceId is null && signing.Status == "PENDING_RESIDENT_SIGNATURE"
+                && signing.Deadline is { } deadline && deadline > Now)
+            {
+                await IssueBalanceBeforeSigningAsync(purchase, actor, deadline, ct);
+                return;
+            }
             var contractSent = signing.ReadyForResident && !purchase.ContractReady;
-            var deadlineChanged = signing.Deadline is { } deadline && deadline != purchase.ExpiresAt;
+            var deadlineChanged = signing.Deadline is { } latestDeadline && latestDeadline != purchase.ExpiresAt;
             if (contractSent || deadlineChanged)
                 await ChangeAsync(purchase.Id, actor, contractSent ? "PURCHASE_CONTRACT_SENT" : "PURCHASE_SIGNING_DEADLINE_SYNCED", (current, _, now) =>
                 {
@@ -363,7 +371,8 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
         }
         if (signing?.FullySigned != true)
         {
-            await QueueDepositReminderAsync(purchase, actor, ct);
+            if (purchase.InvoiceId is not { } balanceInvoice || await services.ConfirmedPaymentAsync(balanceInvoice, ct) < purchase.BalanceDue)
+                await QueueDepositReminderAsync(purchase, actor, ct);
             return;
         }
 
@@ -383,11 +392,8 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
 
     private async Task<Guid> IssueSignedPurchaseAsync(ParkingPurchase purchase, Guid actor, CancellationToken ct)
     {
-        var buyer = new ParkingBuyer(purchase.ResidentId, purchase.ApartmentId, purchase.ResidentName);
-        var (invoice, deadline) = purchase.UsageMonths is null
-            ? await services.IssueInvoiceAsync(purchase.Id, buyer, purchase.BuyerUserId, purchase.SpaceLabel, actor, purchase.BalanceDue,
-                ct, enforceDeadline: purchase.DepositVnd is not null)
-            : await IssueInitialUsageInvoiceAsync(purchase, buyer, actor, ct);
+        var (invoice, deadline) = purchase.InvoiceId is { } existing
+            ? (existing, purchase.PaymentDueAt) : await IssueBalanceInvoiceAsync(purchase, actor, ct);
         try
         {
             await ChangeAsync(purchase.Id, actor, "PURCHASE_INVOICE_ISSUED", (current, _, now) =>
@@ -401,6 +407,18 @@ public sealed partial class ParkingSales(PropertyAssetsDbContext db, IParkingSal
             if (!await Purchases.AsNoTracking().AnyAsync(p => p.Id == purchase.Id && p.InvoiceId == invoice, ct)) throw;
         }
         return invoice;
+    }
+
+    private async Task<(Guid Id, DateTimeOffset? Deadline)> IssueBalanceInvoiceAsync(ParkingPurchase purchase, Guid actor,
+        CancellationToken ct, DateTimeOffset? deadline = null)
+    {
+        var buyer = new ParkingBuyer(purchase.ResidentId, purchase.ApartmentId, purchase.ResidentName);
+        if (purchase.UsageMonths is null)
+            return await services.IssueInvoiceAsync(purchase.Id, buyer, purchase.BuyerUserId, purchase.SpaceLabel, actor,
+                purchase.BalanceDue, ct, enforceDeadline: purchase.DepositVnd is not null, paymentDeadline: deadline);
+        var invoice = await Usage.IssueUsageInvoiceAsync(purchase.Id, buyer, purchase.BuyerUserId, purchase.SpaceLabel,
+            actor, purchase.BalanceDue, deadline, ct, initialBalance: true);
+        return (invoice.Id, invoice.PaymentDueAt);
     }
 
     private Task<ParkingPurchaseView> ReleaseFromWorkerAsync(ParkingPurchase snapshot, Guid actor, string status, CancellationToken ct) =>

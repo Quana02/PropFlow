@@ -12,6 +12,7 @@ public interface IParkingStore
     Task CreateAsync(ParkingArea area,ParkingAction action,CancellationToken ct);
     Task<ParkingAreaView> ChangeAsync(Guid id,Guid expectedVersion,Action<ParkingArea> change,ParkingAction action,
         ParkingSource? source,bool revision,CancellationToken ct);
+    Task<ParkingAreaView> ChangeSpaceAsync(Guid id, Guid space, ChangeParkingSpace input, ParkingAction action, CancellationToken ct);
     Task ArchiveDraftAsync(Guid id, Guid expectedVersion, ParkingAction action, CancellationToken ct);
     Task<ParkingSource?> SourceAsync(Guid area,Guid id,CancellationToken ct);
     Task<ParkingActionView[]> HistoryAsync(Guid area,int page,CancellationToken ct);
@@ -54,8 +55,10 @@ public sealed class ParkingWorkspace(IParkingStore store,IParkingPlanRecognition
     public Task<ParkingAreaView> ChangeSpaceAsync(Guid area,Guid space,ChangeParkingSpace input,Guid actor,CancellationToken ct)
     {
         if(input.Note is null||input.Note.Length>500) throw new ParkingFailure(400,"parking_note_invalid","Ghi chú tối đa 500 ký tự.");
-        return store.ChangeAsync(area,input.ExpectedVersion,x=>x.ChangeSpace(space,input.Status,actor,clock.GetUtcNow()),
-            new(area,"SPACE_"+input.Status,actor,clock.GetUtcNow(),space,input.Note.Trim().Normalize()),null,false,ct);
+        if (!ParkingDrawingRules.States.Contains(input.Status))
+            throw new ParkingFailure(400, "parking_state_invalid", "Trạng thái ô đỗ không hợp lệ.");
+        return store.ChangeSpaceAsync(area, space, input,
+            new(area, "SPACE_" + input.Status, actor, clock.GetUtcNow(), space, input.Note.Trim().Normalize()), ct);
     }
     public Task<ParkingAreaView> UpdateListingAsync(Guid areaId, Guid spaceId, UpdateParkingSpaceListing input, Guid actor, CancellationToken ct)
     {

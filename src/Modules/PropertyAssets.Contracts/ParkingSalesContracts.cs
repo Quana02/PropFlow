@@ -16,13 +16,15 @@ public static class ParkingPurchaseStatus
 
 public static class ParkingOfferTerms
 {
+    public const int AnnualMonths = 12;
     public const int MaxLength = 600;
     public const string Default = "Ô được giữ trong 48 giờ kể từ khi đăng ký. Chủ đầu tư xử lý yêu cầu và gửi hợp đồng.";
     public const string DepositPolicy = "Tiền cọc được trừ vào phí hoặc giá phải trả. Nếu giao dịch hết hạn, khoản cọc đã đóng đủ sẽ được giữ lại.";
 }
 public sealed record BuyParkingSpace(Guid SpaceId, decimal ExpectedPriceVnd, int? ExpectedUsageMonths = null,
     decimal? ExpectedDepositVnd = null, string? ExpectedTerms = null);
-public sealed record ConfigureParkingSale(Guid ExpectedVersion, bool Open, int? UsageMonths = null);
+public sealed record ConfigureParkingSale(Guid ExpectedVersion, bool Open, int? UsageMonths = null, ParkingOfferDetails? Details = null);
+public sealed record ParkingOfferDetails(decimal PriceVnd, string Terms, decimal? DepositVnd = null);
 public sealed record UpdateParkingOffer(Guid ExpectedVersion, string Terms, decimal? DepositVnd = null);
 public sealed record ParkingPurchaseDecision(string? Reason);
 public sealed record ResolveParkingDeposit(decimal RefundVnd, string Reference);

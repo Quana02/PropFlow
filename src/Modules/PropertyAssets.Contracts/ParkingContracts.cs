@@ -24,8 +24,13 @@ public static class ParkingListingStatus
     public const string AssignedUsage = "ASSIGNED_USAGE";
 }
 
+public enum ParkingReservationStep { Hold, Deposit, Payment, Balance, Signature, Settlement }
+public sealed record ParkingReservationMilestone(ParkingReservationStep Step, DateTimeOffset? Deadline = null, DateOnly? DueDate = null);
+public sealed record ParkingRenewalPeriod(DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset? ConfirmedAt);
 public sealed record ParkingSpacePurchaseInfo(string BuyerName, string? ApartmentNumber, decimal AgreedPriceVnd,
-    string? VehiclePlate, DateTimeOffset? SoldAt, bool HandedOver, DateTimeOffset? UsageEndsAt = null);
+    string? VehiclePlate, DateTimeOffset? SoldAt, bool HandedOver, DateTimeOffset? UsageEndsAt = null,
+    ParkingReservationMilestone? NextMilestone = null, DateTimeOffset? UsageStartsAt = null,
+    ParkingRenewalPeriod[]? RenewalHistory = null);
 public sealed record ParkingSpaceView(Guid Id, string Status, int Number = 0, decimal? PriceVnd = null,
     string ListingStatus = ParkingListingStatus.Available, bool IsForSale = false, ParkingSpacePurchaseInfo? Purchase = null, int? UsageMonths = null,
     string Terms = ParkingOfferTerms.Default, decimal? DepositVnd = null);
