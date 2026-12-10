@@ -5,8 +5,11 @@ namespace PropFlow.Modules.PropertyAssets.Application.Parking;
 
 public interface IParkingStore
 {
-    Task<ParkingAreaSummary[]> ListAsync(CancellationToken ct);
+    Task<ParkingAreaSummary[]> ListAsync(CancellationToken ct, bool includeUsageHistory = false);
     Task<ParkingAreaView?> ReadAsync(Guid id,CancellationToken ct);
+    Task<ParkingResidentsPage> ReadResidentsAsync(Guid? residentId, string? search, int page, CancellationToken ct);
+    Task<ParkingSpaceUsagePage> ReadSpaceUsageAsync(string? search, int page, CancellationToken ct,
+        Guid? areaId = null, DateTimeOffset? from = null, DateTimeOffset? until = null);
     Task<PublishedParkingAreaSummary[]> ListPublishedAsync(CancellationToken ct);
     Task<PublishedParkingArea?> ReadPublishedAsync(Guid id, CancellationToken ct, Guid? viewerUserId = null);
     Task CreateAsync(ParkingArea area,ParkingAction action,CancellationToken ct);
@@ -22,10 +25,36 @@ public interface IParkingPlanRecognition
 {
     Task<ParkingRecognition> ReadAsync(byte[] content,string contentType,int page,CancellationToken ct);
 }
-public sealed class ParkingWorkspace(IParkingStore store,IParkingPlanRecognition recognition,TimeProvider clock)
+public sealed class ParkingWorkspace(IParkingStore store, IParkingPlanRecognition recognition, TimeProvider clock,
+    ICurrentBuildingTimeZone? buildingTimeZone = null)
 {
     public const int MaxFileBytes=8*1024*1024;
-    public Task<ParkingAreaSummary[]> ListAsync(CancellationToken ct)=>store.ListAsync(ct);
+    public Task<ParkingAreaSummary[]> ListAsync(CancellationToken ct, bool includeUsageHistory = false) =>
+        store.ListAsync(ct, includeUsageHistory);
+    public Task<ParkingResidentsPage> ListResidentsAsync(Guid? residentId, string? search, int page, CancellationToken ct) =>
+        store.ReadResidentsAsync(residentId, search?.Trim(), page, ct);
+    public async Task<ParkingSpaceUsagePage> ListSpaceUsageAsync(string? search, int page, CancellationToken ct,
+        Guid? areaId = null, DateOnly? from = null, DateOnly? to = null)
+    {
+        if (from > to)
+            throw new ParkingFailure(400, "parking_usage_date_range_invalid", "Từ ngày phải trước hoặc bằng đến ngày.");
+
+        var zoneId = buildingTimeZone is null ? "Asia/Ho_Chi_Minh" : await buildingTimeZone.GetAsync(ct);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+        DateTimeOffset? start = from is { } first && first != DateOnly.MinValue ? DayStart(first, zone) : null;
+        DateTimeOffset? until = to is { } last && last != DateOnly.MaxValue ? DayStart(last.AddDays(1), zone) : null;
+        var result = await store.ReadSpaceUsageAsync(search?.Trim(), page, ct, areaId, start, until);
+        return result with { TimeZoneId = zoneId };
+    }
+
+    private static DateTimeOffset DayStart(DateOnly date, TimeZoneInfo zone)
+    {
+        var midnight = date.ToDateTime(TimeOnly.MinValue);
+        while (zone.IsInvalidTime(midnight)) midnight = midnight.AddMinutes(1);
+        return zone.IsAmbiguousTime(midnight)
+            ? new DateTimeOffset(midnight, zone.GetAmbiguousTimeOffsets(midnight).Max()).ToUniversalTime()
+            : new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(midnight, zone));
+    }
     public async Task<ParkingAreaView> GetAsync(Guid id,CancellationToken ct)=>await store.ReadAsync(id,ct)
         ??throw new ParkingFailure(404,"parking_area_not_found","Không tìm thấy bãi đỗ.");
     public Task<PublishedParkingAreaSummary[]> ListPublishedAsync(CancellationToken ct) => store.ListPublishedAsync(ct);
