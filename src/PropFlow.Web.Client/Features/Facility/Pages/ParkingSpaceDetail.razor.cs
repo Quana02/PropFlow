@@ -174,7 +174,7 @@ public partial class ParkingSpaceDetail
     {
         if (area is not { } current || space is not { } slot) return;
         stateError = null;
-        var target = MaintenanceOnly(slot) ? "MAINTENANCE" : operationalState;
+        var target = OperationTarget(slot);
         var result = await Api.StateAsync(current.Id, slot.Id, new(current.Version, target, stateNote.Trim()), lifetime.Token);
         if (!result.IsSuccess || result.Data is null)
         {
@@ -205,6 +205,10 @@ public partial class ParkingSpaceDetail
         CanChangeMode(slot) || slot.ListingStatus == ParkingListingStatus.Reserved && slot.IsForSale;
     private static bool MaintenanceOnly(ParkingSpaceView slot) =>
         slot.ListingStatus is ParkingListingStatus.Sold or ParkingListingStatus.AssignedUsage;
+    private string OperationTarget(ParkingSpaceView slot) =>
+        MaintenanceOnly(slot) && slot.Status != "MAINTENANCE" ? "MAINTENANCE" : operationalState;
+    private static readonly PropFlowSelectOption[] AllocatedMaintenanceOptions =
+        [new("MAINTENANCE", "Bảo trì"), new("AVAILABLE", "Kết thúc bảo trì")];
     private static string MilestoneLabel(ParkingReservationStep step) => step switch
     {
         ParkingReservationStep.Deposit => "Hạn thanh toán tiền cọc",

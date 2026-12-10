@@ -10,6 +10,7 @@ NEW_TABLES = (
     'auth.email_change_notice_outbox', 'property_assets.parking_purchases',
     'property_assets.parking_purchase_documents', 'billing.utility_reading_outbox',
     'communication.apartment_notices', 'communication.apartment_notice_recipients',
+    'property_assets.parking_usage_renewals',
 )
 def run(args,data=None):
     p=subprocess.run(args,input=data,text=True,capture_output=True)
@@ -78,7 +79,16 @@ def main():
     for m in metadata:assert baselines[m['schema']] in m.get('supportedBaselines',[m['prior'],m['current']]),'Unexpected migration baseline'
     communication_pending=baselines['communication']<'20261201095603_AddEmergencyCallAnswer'
     assert sql('SELECT count(*) FROM communication.emergency_calls WHERE "Status"<>\'ENDED\';')=='0','Wait until active emergency calls finish before deployment'
-    exclusions={'auth.privileged_action_challenges':['target_email','profile_email'],'property_assets.parking_areas':['archived_at'],'property_assets.parking_spaces':['is_for_sale'],'billing.invoices':['source_parking_purchase_id'],'remote_online_sign.contracts':['ParkingBuyerUserId'],'ai_chatbot.knowledge_revisions':['EditorState']}
+    exclusions={
+        'auth.privileged_action_challenges':['target_email','profile_email'],
+        'property_assets.parking_areas':['archived_at'],
+        'property_assets.parking_spaces':['is_for_sale','usage_months','terms','deposit_vnd'],
+        'property_assets.parking_purchases':['payment_due_at','renewal_reminded_for','usage_ends_at','usage_months','usage_starts_at',
+            'deposit_closed_at','deposit_invoice_id','deposit_paid_vnd','deposit_refund_reference','deposit_refund_vnd',
+            'deposit_reminded_for','deposit_vnd','terms'],
+        'billing.invoices':['source_parking_purchase_id','collection_closes_at'],
+        'remote_online_sign.contracts':['ParkingBuyerUserId'],
+        'ai_chatbot.knowledge_revisions':['EditorState']}
     for table,fields in list(exclusions.items()):
         schema,name=table.split('.',1)
         exclusions[table]=[field for field in fields if sql("SELECT count(*) FROM information_schema.columns WHERE table_schema='"+schema+"' AND table_name='"+name+"' AND column_name='"+field+"';")=='0']

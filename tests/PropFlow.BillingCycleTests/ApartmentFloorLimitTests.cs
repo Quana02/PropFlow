@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using PropFlow.Modules.Apartments.Domain.ApartmentUnits;
 using PropFlow.Modules.Apartments.Infrastructure.Persistence;
 using PropFlow.Modules.PropertyAssets.Domain.Buildings;
@@ -17,6 +19,17 @@ public sealed partial class BillingCyclePostgresTests
         await using var apartments=new ApartmentsDbContext(new DbContextOptionsBuilder<ApartmentsDbContext>()
             .UseNpgsql(connection,x=>x.MigrationsHistoryTable("__EFMigrationsHistory","apartments")).Options);
         await apartments.Database.MigrateAsync();
+        // Apartment writes now publish directory updates using resident/owner associations.
+        await using var accounts = new PropFlow.Modules.Authentication.Infrastructure.Persistence.AuthenticationDbContext(
+            new DbContextOptionsBuilder<PropFlow.Modules.Authentication.Infrastructure.Persistence.AuthenticationDbContext>()
+                .UseNpgsql(connection, x => x.MigrationsHistoryTable("__EFMigrationsHistory", "auth")).Options);
+        await using var residents = new PropFlow.Modules.Residents.Infrastructure.Persistence.ResidentsDbContext(
+            new DbContextOptionsBuilder<PropFlow.Modules.Residents.Infrastructure.Persistence.ResidentsDbContext>()
+                .UseNpgsql(connection, x => x.MigrationsHistoryTable("__EFMigrationsHistory", "residents")).Options);
+        await accounts.GetService<IMigrator>().MigrateAsync("20260914101250_CorrectAuthenticationEmailOtpVerification");
+        await residents.GetService<IMigrator>().MigrateAsync("20260914063807_InitialResidents");
+        await accounts.Database.MigrateAsync();
+        await residents.Database.MigrateAsync();
         var now=DateTimeOffset.UtcNow;
         if(configured){assets.Add(new Building("Test building","Test address",now,numberOfFloors:20));await assets.SaveChangesAsync();}
         var type=new ApartmentUnitType("Studio",now);apartments.Add(type);await apartments.SaveChangesAsync();

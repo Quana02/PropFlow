@@ -10,6 +10,7 @@ const listingRole=process.env.PARKING_LISTING_ROLE;
 const publishFeedback=process.env.PARKING_PUBLISH_FEEDBACK_ONLY==='1';
 const publishAiPreview=process.env.PARKING_PUBLISH_AI_PREVIEW_ONLY==='1';
 const residentPurchase=process.env.PARKING_RESIDENT_PURCHASE_ONLY==='1';
+const residentOwned=process.env.PARKING_RESIDENT_OWNED_ONLY==='1';
 const publishedWeb=process.env.PROPFLOW_TEST_WEB_PUBLISH?path.resolve(process.env.PROPFLOW_TEST_WEB_PUBLISH):null;
 const fakes=`(()=>{
  const sourceFixture=${JSON.stringify(sourceFixture)};
@@ -17,6 +18,7 @@ const fakes=`(()=>{
  const publishFeedback=${publishFeedback};
  const publishAiPreview=${publishAiPreview};
  const residentPurchase=${residentPurchase};
+ const residentOwned=${residentOwned};
  const native=fetch.bind(window),id='083485b5-2dcc-45cb-bae4-92fec9b89625',areas=[],requests=[];window.parkingTest={areas,requests,holdRecognition:${process.env.PARKING_FEEDBACK_ONLY==='1'}};
  const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII='),x=>x.charCodeAt(0));
  const shape=(kind,label,x,y,w,h)=>({id:crypto.randomUUID(),kind,label,x,y,width:w,height:h,rotation:0});
@@ -24,6 +26,7 @@ const fakes=`(()=>{
   const shapes=[shape('SPACE','P-01',100,100,100,180),shape('SPACE','P-02',240,100,100,180),shape('SPACE','P-03',380,100,100,180),shape('WALL','Tường',100,70,380,10),shape('ENTRANCE','',20,130,60,40),shape('LABEL','Tầng hầm B1',220,305,150,20)];
   const drawing={width:10000,height:9000,shapes,infiniteCanvas:false};
   const spaces=shapes.slice(0,3).map((item,i)=>({id:item.id,number:i+1,status:'AVAILABLE',listingStatus:['AVAILABLE','PROCESSING','SOLD'][i],priceVnd:[12500000,15000000,17000000][i],isForSale:residentPurchase&&i===0}));
+  if(residentOwned)spaces[2].purchase={buyerName:'Cư dân kiểm thử',apartmentNumber:'HGT-P01',agreedPriceVnd:17000000,soldAt:'2026-12-01T00:00:00Z',vehiclePlate:'TEST-12345',handedOver:true};
   areas.push({id,name:'Bãi đỗ B1',version:crypto.randomUUID(),draft:drawing,published:drawing,spaces,publishedAt:new Date().toISOString()});
   areas.push({id:crypto.randomUUID(),name:'B2 bản nháp',version:crypto.randomUUID(),draft:drawing,published:null,spaces:[]});
   if(listingRole==='RESIDENT')areas.push({id:crypto.randomUUID(),name:'Bãi đỗ B3',published:{...drawing,shapes:[shape('WALL','Tường',100,70,380,10)]},spaces:[]});
@@ -163,7 +166,16 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
   const text=()=>evaluate(`document.querySelector('${info}')?.innerText ?? ''`);
   const select=(selector,key='Enter')=>evaluate(`document.querySelector('${selector}').dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true}))`);
   const pointer=selector=>evaluate(`(()=>{const body=document.querySelector('${selector} .parking-body'),r=body.getBoundingClientRect();body.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));})()`);
-  await pointer('.listing-available');await until(`document.querySelector('${info}')?.innerText.includes('P-01')`);
+  if(residentOwned){
+   assert.equal(listingRole,'RESIDENT');
+   await pointer('.listing-sold');await until("document.querySelector('.resident-parking-info')?.innerText.includes('P-03')");
+   const ownedInfo=await text();
+   assert.match(ownedInfo,/Đã mua/);assert.match(ownedInfo,/Cư dân kiểm thử/);assert.match(ownedInfo,/HGT-P01/);
+   assert.match(ownedInfo,/Giá đã mua\s+17[.\s]000[.\s]000/);
+   assert.doesNotMatch(ownedInfo,/Biển số|Bàn giao|TEST-12345|Đã bàn giao/);
+   console.log(JSON.stringify({passed:true,residentOwnedSpaceDetails:true,vehicleAndHandoverHidden:true}));return;
+  }
+  await pointer(residentPurchase?'.listing-on-sale':'.listing-available');await until(`document.querySelector('${info}')?.innerText.includes('P-01')`);
   if(listingRole==='RESIDENT'){
   assert.match(await text(),/STT ô đỗ\s+1/);assert.match(await text(),/12[.\s]500[.\s]000/);
   if(residentPurchase){
@@ -172,7 +184,7 @@ async function stop(child){if(!child||child.exitCode!==null)return;if(process.pl
    assert.equal(await evaluate("parkingTest.purchase.priceVnd"),12500000);
    assert.equal(await evaluate("!!document.querySelector('.parking-buy')"),false);
    await evaluate("document.querySelector('a[href=\"/resident/parking/purchases\"]').click()");
-   await until("document.querySelector('.purchase-row')?.innerText.includes('Chờ chủ đầu tư xử lý')");
+   await until("document.querySelector('.purchase-row')?.innerText.includes('Chờ Chủ đầu tư xử lý')");
    console.log(JSON.stringify({passed:true,residentCanRequestParking:true,reservationVisible:true,purchaseListVisible:true}));return;
   }
   await select('.listing-processing',' ');await until(`document.querySelector('${info}')?.innerText.includes('P-02')`);
