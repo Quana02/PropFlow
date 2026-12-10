@@ -31,11 +31,28 @@ public sealed partial class PaymentAuthorizationHttpTests : IAsyncLifetime
 {
     private const string Password = "Synthetic payment test password!";
     private const string Settings = "/api/v1/payment-settings/";
-    private readonly AuthDatabaseFixture database = new();
+    private readonly AuthDatabaseFixture database = new() { ConfigureFixtureServices = DisableBackgroundWriters };
     private readonly FakeSePay provider = new();
     private readonly List<HttpClient> clients = [];
     private WebApplicationFactory<Program> host = null!;
     private AuthTestClock Clock => database.Factory.Clock;
+
+    [Fact]
+    public void Financial_snapshot_fixture_has_no_financial_background_writers_in_either_host()
+    {
+        // AuthEmailQueue is an idle in-memory SMTP queue; IAuthEmail itself is replaced by AuthTestMail.
+        static bool WritesBusinessData(IHostedService worker) => worker is BackgroundService
+            and not PropFlow.Modules.Authentication.Infrastructure.AuthEmailQueue;
+        Assert.DoesNotContain(database.Factory.Services.GetServices<IHostedService>(), WritesBusinessData);
+        Assert.DoesNotContain(host.Services.GetServices<IHostedService>(), WritesBusinessData);
+    }
+
+    private static void DisableBackgroundWriters(IServiceCollection services)
+    {
+        foreach (var worker in services.Where(service => service.ServiceType == typeof(IHostedService) &&
+            service.ImplementationType is { } type && typeof(BackgroundService).IsAssignableFrom(type)).ToArray())
+            services.Remove(worker);
+    }
 
     public async Task InitializeAsync()
     {
@@ -57,9 +74,7 @@ public sealed partial class PaymentAuthorizationHttpTests : IAsyncLifetime
             }));
             builder.ConfigureTestServices(services =>
             {
-                foreach (var worker in services.Where(service => service.ServiceType == typeof(IHostedService) &&
-                    service.ImplementationType is { } type && typeof(BackgroundService).IsAssignableFrom(type)).ToArray())
-                    services.Remove(worker);
+                DisableBackgroundWriters(services);
                 services.AddHttpClient<SePayOAuth>().ConfigurePrimaryHttpMessageHandler(() => provider);
                 services.AddHttpClient<ISePayConnectionProbe, SePayConnectionProbe>().ConfigurePrimaryHttpMessageHandler(() => provider);
                 services.AddHttpClient<SePayBankAccounts>().ConfigurePrimaryHttpMessageHandler(() => provider);

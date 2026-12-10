@@ -255,12 +255,12 @@ public sealed partial class ParkingHttpTests
         protected override void NavigateToCore(string uri, bool forceLoad) { }
     }
 
-    private sealed class ParkingPageActivator : IComponentActivator
+    private sealed class ParkingPageActivator(Guid? residentId = null) : IComponentActivator
     {
         public ParkingResidents? Page { get; private set; }
 
         public IComponent CreateInstance(Type componentType) =>
-            componentType == typeof(ParkingResidents) ? Page = new ParkingResidents() : (IComponent)Activator.CreateInstance(componentType)!;
+            componentType == typeof(ParkingResidents) ? Page = new ParkingResidents { ResidentId = residentId } : (IComponent)Activator.CreateInstance(componentType)!;
     }
 
     private sealed class StaticParkingJs : IJSRuntime
@@ -479,18 +479,23 @@ public sealed partial class ParkingHttpTests
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync($"{root}/{area.Id}/sources/{result.Area.DraftSource!.Id}")).StatusCode);
         await app.StopAsync();
     }
-    private static async Task<WebApplication> Start()
+    private static async Task<WebApplication> Start(string? timeZoneId = null)
     {
         var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Testing"});builder.WebHost.UseTestServer();
         builder.Services.AddLogging(x=>x.ClearProviders());builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions,Auth>("test",_=>{});
         builder.Services.AddAuthorization(x=>x.AddPolicy(PropertyAssetsAuthorizationPolicies.Manage,p=>p.RequireRole("MANAGER").RequireClaim("permission","MANAGE_OPERATIONS")));
         builder.Services.AddRateLimiter(x=>x.AddFixedWindowLimiter("parking-recognition",o=>{o.PermitLimit=4;o.Window=TimeSpan.FromMinutes(1);}));
         var name=Guid.NewGuid().ToString();builder.Services.AddDbContext<PropertyAssetsDbContext>(x=>x.UseInMemoryDatabase(name));
+        if (timeZoneId is not null) builder.Services.AddSingleton<ICurrentBuildingTimeZone>(new ParkingTimeZone(timeZoneId));
         builder.Services.AddScoped<IParkingStore,EfParkingStore>();builder.Services.AddScoped<ParkingWorkspace>();builder.Services.AddSingleton(TimeProvider.System);builder.Services.AddSingleton<IParkingPlanRecognition,Reader>();
         builder.Services.AddControllers().AddApplicationPart(typeof(ParkingController).Assembly);
         builder.Services.AddEndpointsApiExplorer();
         builder.Services.AddSwaggerGen(options=>options.CustomSchemaIds(type=>type.FullName?.Replace('+','.')??type.Name));
         var app=builder.Build();app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();app.UseSwagger();app.MapControllers();await app.StartAsync();return app;
+    }
+    private sealed class ParkingTimeZone(string id) : ICurrentBuildingTimeZone
+    {
+        public Task<string> GetAsync(CancellationToken ct) => Task.FromResult(id);
     }
     private sealed class Reader:IParkingPlanRecognition
     {

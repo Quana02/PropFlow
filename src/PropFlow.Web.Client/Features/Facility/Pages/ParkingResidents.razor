@@ -420,7 +420,11 @@
             {
                 var result = await Api.ListResidentsAsync(residentId, "", 1, lifetime.Token);
                 if (request != requestNumber) return;
-                if (result.IsSuccess) residentResult = result.Data?.Items.FirstOrDefault();
+                if (result.IsSuccess)
+                {
+                    residentResult = result.Data?.Items.FirstOrDefault();
+                    if (result.Data?.TimeZoneId is { } zoneId) buildingZone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+                }
                 else error = result.Message ?? "Chưa tải được hồ sơ ô đỗ của cư dân.";
             }
             else
