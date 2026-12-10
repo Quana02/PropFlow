@@ -69,7 +69,9 @@ public static class ResidentDraftFallback
 
     private static bool HasVisitorName(string text) =>
         Has(text, @"\b(?:ho(?: va)? ten|ten (?:khach|nguoi tham)|(?:khach|nguoi tham|nguoi vieng tham)(?:\s+den\s+tham)?\s+(?:ten|la)|(?:ban|nguoi than)\s+ten)\s*[:=]?\s*(?!(?:chua|khong|ban|anh ay|chi ay|nguoi|cua|toi|minh|gi)\b)[a-z]+[ \t]+(?!(?:o|den|tham|se|vao|ngay|chua|khong|tu|luc|qua|cua)\b)[a-z]+\b") ||
-        Has(text, @"\b(?:dang ky (?:khach|luu tru)(?: cho)?|bo sung:)\s+(?:anh |chi |em |ong |ba )?(?:nguyen|tran|le|pham|hoang|huynh|phan|vu|vo|dang|bui|do|ngo|duong|ly|truong|mai|ho)\s+(?!chua\b|khong\b|den\b|tham\b|se\b)[a-z]+\b");
+        Has(text, @"\b(?:dang ky (?:khach|luu tru)(?: cho)?|bo sung:)\s+(?:anh |chi |em |ong |ba )?(?:nguyen|tran|le|pham|hoang|huynh|phan|vu|vo|dang|bui|do|ngo|duong|ly|truong|mai|ho)\s+(?!chua\b|khong\b|den\b|tham\b|se\b)[a-z]+\b") ||
+        // A direct answer containing only a name must not depend on a surname/nationality list.
+        Has(text, @"(?:^|\r?\n)\s*bo sung:\s*(?:anh |chi |em |ong |ba )?(?!(?:chua|khong|ngay|hom|mai|toi|minh|khach|nguoi|luc|sang|chieu|thu|den|tham|o|se|co|ban|hen|mau|bien|loai)\b)(?!(?:mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)\s+(?:ngay|dem|tuan|thang)\b)[a-z]+(?:[ \t]+(?!(?:chua|khong|biet|ten|ngay|hom|mai|luc|o|den|tham|se|vao|qua|cua)\b)[a-z]+){1,5}[.!]?\s*(?:$|\r?\n)");
 
     private static bool Has(string text, string pattern) => Regex.IsMatch(text, pattern, RegexOptions.CultureInvariant);
 

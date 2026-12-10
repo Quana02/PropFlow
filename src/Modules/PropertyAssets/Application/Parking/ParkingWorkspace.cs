@@ -31,8 +31,12 @@ public sealed class ParkingWorkspace(IParkingStore store, IParkingPlanRecognitio
     public const int MaxFileBytes=8*1024*1024;
     public Task<ParkingAreaSummary[]> ListAsync(CancellationToken ct, bool includeUsageHistory = false) =>
         store.ListAsync(ct, includeUsageHistory);
-    public Task<ParkingResidentsPage> ListResidentsAsync(Guid? residentId, string? search, int page, CancellationToken ct) =>
-        store.ReadResidentsAsync(residentId, search?.Trim(), page, ct);
+    public async Task<ParkingResidentsPage> ListResidentsAsync(Guid? residentId, string? search, int page, CancellationToken ct)
+    {
+        var zoneId = buildingTimeZone is null ? "Asia/Ho_Chi_Minh" : await buildingTimeZone.GetAsync(ct);
+        var result = await store.ReadResidentsAsync(residentId, search?.Trim(), page, ct);
+        return result with { TimeZoneId = zoneId };
+    }
     public async Task<ParkingSpaceUsagePage> ListSpaceUsageAsync(string? search, int page, CancellationToken ct,
         Guid? areaId = null, DateOnly? from = null, DateOnly? to = null)
     {
