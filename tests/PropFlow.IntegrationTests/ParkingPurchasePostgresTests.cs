@@ -187,6 +187,11 @@ public sealed class ParkingPurchasePostgresTests
                 Assert.Equal(soldSpace.Id, soldItem.SpaceId);
                 Assert.Equal(ParkingPurchaseStatus.Sold, Assert.Single(Assert.Single(soldItem.Residents).Rights).Status);
                 Assert.Empty((await workspace.ListSpaceUsageAsync(null, 1, default, areaId, soldDay.AddDays(1), soldDay.AddDays(1))).Items);
+                var purchasesOnly = await workspace.ListSpaceUsageAsync(null, 1, default, areaId,
+                    soldDay, soldDay, ParkingUsageType.Purchase);
+                Assert.Equal(soldSpace.Id, Assert.Single(purchasesOnly.Items).SpaceId);
+                Assert.Empty((await workspace.ListSpaceUsageAsync(null, 1, default, areaId,
+                    soldDay, soldDay, ParkingUsageType.Rent)).Items);
             }
             await using (var statusDb = new PropertyAssetsDbContext(options))
             {

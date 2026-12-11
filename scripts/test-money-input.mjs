@@ -39,10 +39,38 @@ test('input is masked before the consumer reads it; listeners detach cleanly', (
     attach(input);
     input.dispatchEvent(new Event('beforeinput'));
     input.value += '0'; input.selectionStart = input.value.length;
-    input.dispatchEvent(new Event('input'));
+    const typed = new Event('input');
+    Object.defineProperty(typed, 'inputType', { value: 'insertText' });
+    input.dispatchEvent(typed);
     assert.equal(input.value, '100.000');
     detach(input);
     input.value = '1000000';
     input.dispatchEvent(new Event('input'));
     assert.equal(input.value, '1000000');
+});
+
+test('pasting decimals or malformed groups over a formatted amount preserves invalid input', () => {
+    for (const text of ['1.5', '1.00.000', '10,5', 'abc']) {
+        assert.equal(formatEdit('1.000.000', text, text.length, 'insertFromPaste').text, text);
+    }
+    assert.equal(formatEdit('1.000.000', '1250000', 7, 'insertFromPaste').text, '1.250.000');
+    assert.equal(formatEdit('1.000.000', '1.250.000', 9, 'insertFromPaste').text, '1.250.000');
+});
+
+test('paste events reach the consumer without silently changing a decimal into integer VND', () => {
+    class Input extends EventTarget {
+        value = '1.000.000'; selectionStart = 9;
+        setSelectionRange(start) { this.selectionStart = start; }
+    }
+    const input = new Input();
+    attach(input);
+    let observed;
+    input.addEventListener('input', () => { observed = input.value; });
+    input.dispatchEvent(new Event('beforeinput'));
+    input.value = '1.5'; input.selectionStart = 3;
+    const pasted = new Event('input');
+    Object.defineProperty(pasted, 'inputType', { value: 'insertFromPaste' });
+    input.dispatchEvent(pasted);
+    assert.equal(observed, '1.5');
+    detach(input);
 });
