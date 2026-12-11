@@ -29,12 +29,13 @@ public sealed class ParkingApi(AuthenticatedApiClient api)
         api.SendAsync<ParkingResidentsPage>(HttpMethod.Get,
             $"{Root}/residents?page={page}&search={Uri.EscapeDataString(search)}{(residentId is { } id ? $"&residentId={id:D}" : "")}", ct: ct);
     public Task<ApiResult<ParkingSpaceUsagePage>> ListSpaceUsageAsync(string search, int page, CancellationToken ct,
-        Guid? areaId = null, DateOnly? from = null, DateOnly? to = null)
+        Guid? areaId = null, DateOnly? from = null, DateOnly? to = null, string? usageType = null)
     {
         var path = $"{Root}/usage?page={page}&search={Uri.EscapeDataString(search)}";
         if (areaId is { } id) path += $"&areaId={id:D}";
         if (from is { } first) path += "&from=" + first.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         if (to is { } last) path += "&to=" + last.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        if (!string.IsNullOrEmpty(usageType)) path += $"&usageType={Uri.EscapeDataString(usageType)}";
         return api.SendAsync<ParkingSpaceUsagePage>(HttpMethod.Get, path, ct: ct);
     }
     public Task<ApiResult<ParkingAreaView>> CreateAsync(string name,CancellationToken ct)=>api.SendAsync<ParkingAreaView>(HttpMethod.Post,Root,new CreateParkingArea(name),ct:ct);

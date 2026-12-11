@@ -47,16 +47,18 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResiden
     }
 
     public async Task<ParkingSpaceUsagePage> ReadSpaceUsageAsync(string? search, int page, CancellationToken ct,
-        Guid? areaId = null, DateTimeOffset? from = null, DateTimeOffset? until = null)
+        Guid? areaId = null, DateTimeOffset? from = null, DateTimeOffset? until = null, bool? isRental = null)
     {
         var rights = UsageRights;
+        if (isRental is { } rental)
+            rights = rights.Where(right => (right.UsageMonths != null) == rental);
         if (from is { } first)
             rights = rights.Where(right => right.UsageMonths == null ? right.SoldAt >= first : right.UsageEndsAt > first);
         if (until is { } after)
             rights = rights.Where(right => (right.UsageMonths == null ? right.SoldAt : right.UsageStartsAt) < after);
         if (areaId is { } selectedArea)
             return await ReadAreaSpaceUsageAsync(selectedArea, rights.Where(right => right.AreaId == selectedArea), search, page,
-                from.HasValue || until.HasValue, ct);
+                from.HasValue || until.HasValue || isRental.HasValue, ct);
 
         var catalog = from right in rights
             join area in db.Set<ParkingArea>().AsNoTracking() on right.AreaId equals area.Id
@@ -93,7 +95,7 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResiden
     }
 
     private async Task<ParkingSpaceUsagePage> ReadAreaSpaceUsageAsync(Guid areaId, IQueryable<ParkingPurchase> rights,
-        string? search, int page, bool hasDateFilter, CancellationToken ct)
+        string? search, int page, bool requireMatchingUsage, CancellationToken ct)
     {
         var area = await db.Set<ParkingArea>().AsNoTracking().Where(item => item.Id == areaId)
             .Select(item => new { item.Name, PublishedJson = item.ArchivedAt == null ? item.PublishedJson : null })
@@ -114,7 +116,7 @@ public sealed class EfParkingStore(PropertyAssetsDbContext db, IApartmentResiden
         var recorded = await matchingRights.GroupBy(item => item.SpaceId)
             .Select(group => new { Id = group.Key, Label = group.Min(item => item.SpaceLabel) }).ToArrayAsync(ct);
         var slots = recorded.ToDictionary(item => item.Id, item => published.GetValueOrDefault(item.Id, item.Label));
-        if (!hasDateFilter)
+        if (!requireMatchingUsage)
             foreach (var id in matchingPublished) slots.TryAdd(id, published[id]);
 
         var total = slots.Count;
