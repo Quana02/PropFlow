@@ -321,9 +321,10 @@ else
         costError = null;
         showCostDialog = true;
     }
-    private void SetProposalAmount(string text)
+    private void SetProposalAmount(string? text)
     {
-        var normalized = PropFlowMoneyText.NormalizeEdit(proposalAmountText, text);
+        text ??= "";
+        var normalized = PropFlowMoneyText.Normalize(text);
         proposalAmountText = decimal.TryParse(normalized, NumberStyles.None, CultureInfo.InvariantCulture, out proposalAmount)
             ? PropFlowMoneyText.Format(proposalAmount)
             : text;

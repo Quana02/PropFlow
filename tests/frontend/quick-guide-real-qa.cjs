@@ -45,5 +45,25 @@ exports.verify=async function({p,newPage,login,navigate,until,evaluate,send,key,
  const accountant=await newPage('guide-accountant');await login(accountant,'ACCOUNTANT');await navigate(accountant,'/finance/dashboard');
  await until(accountant,"!!document.querySelector('.app-shell')");assert.equal(await evaluate(accountant,"document.querySelectorAll('.guide-trigger').length"),0);
  await until(accountant,"!!document.querySelector('img.app-brand-mark')?.naturalWidth");
+ await until(accountant,"!!document.querySelector('.app-shell-internal .app-mobile-dock')&&!!document.querySelector('[data-purpose=weather-widget]')");
+ for(const width of [1440,768,390])for(const theme of ['light','dark']){
+  await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600},accountant.session);
+  await evaluate(accountant,`document.documentElement.dataset.theme=${JSON.stringify(theme)};document.documentElement.classList.toggle('dark',${theme==='dark'})`);await wait(150);
+  assert.ok(await evaluate(accountant,"document.documentElement.scrollWidth<=innerWidth+1"),'Accountant shell must fit the viewport');
+  if(width===390)assert.equal(await evaluate(accountant,"getComputedStyle(document.querySelector('.app-mobile-dock .rail-links')).flexDirection"),'row');
+  await shot(accountant,`accountant-shell-${width}-${theme}`);
+ }
+ const money=await evaluate(accountant,`(async()=>{
+  const {attach,detach}=await import('/Shared/Forms/PropFlowMoneyBehavior.razor.js?v=20261211-1');
+  const input=document.createElement('input');input.type='text';input.value='1.000.000';document.body.append(input);attach(input);
+  try{
+   input.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertFromPaste',bubbles:true}));input.value='1.5';input.setSelectionRange(3,3);
+   input.dispatchEvent(new InputEvent('input',{inputType:'insertFromPaste',bubbles:true}));const pasted=input.value;
+   input.value='1.000.000';input.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',bubbles:true}));input.value+='0';input.setSelectionRange(input.value.length,input.value.length);
+   input.dispatchEvent(new InputEvent('input',{inputType:'insertText',bubbles:true}));return {pasted,typed:input.value};
+  }finally{detach(input);input.remove()}
+ })()`);
+ assert.deepEqual(money,{pasted:'1.5',typed:'10.000.000'});
+ scenarios.push('accountant-shell-weather-horizontal-mobile-dock-six-viewports-and-money-native-input-events');
  scenarios.push('quick-guide-real-five-role-logins-four-tours-all-steps-back-complete-escape-tab-reopen-skip-navigation-390-768-1440-light-dark');
 };

@@ -20,6 +20,75 @@ namespace PropFlow.UnitTests;
 public sealed class NotificationFeedbackRegressionTests
 {
     [Theory]
+    [InlineData("1000000", true, 1_000_000L)]
+    [InlineData("1.000.000", true, 1_000_000L)]
+    [InlineData("10.000.000", true, 10_000_000L)]
+    [InlineData("100.000", true, 100_000L)]
+    [InlineData("1.000.0000", false, 0L)]
+    [InlineData("999999999999999999", true, 999999999999999999L)]
+    [InlineData("", false, 0L)]
+    [InlineData(null, false, 0L)]
+    [InlineData("0", false, 0L)]
+    [InlineData("-1000", false, 0L)]
+    [InlineData("1.5", false, 0L)]
+    [InlineData("1,5", false, 0L)]
+    [InlineData("1.00.000", false, 0L)]
+    [InlineData("abc", false, 0L)]
+    [InlineData("1000000000000000000", false, 0L)]
+    [InlineData("999999999999999999999999999999999", false, 0L)]
+    public async Task Staff_cost_form_sends_exact_integer_vnd_and_does_not_reuse_a_previous_amount_after_invalid_edits(
+        string? edited, bool canSend, long expected)
+    {
+        using var transport = new CostTransport();
+        using var http = new HttpClient(transport) { BaseAddress = new("https://test.invalid/") };
+        var api = new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance);
+        var capture = new Capture();
+        await using var services = new ServiceCollection().AddLogging().AddSingleton<ToastService>().AddSingleton<IJSRuntime, StaticDialogJs>()
+            .AddSingleton<AuthenticatedApiClient>(api).AddSingleton<ApiClient>(api)
+            .AddSingleton<IConfiguration>(new ConfigurationManager()).AddSingleton<NavigationManager, Navigation>()
+            .AddSingleton<AuthSession>().AddSingleton<ServiceRequestRealtimeClient>()
+            .AddSingleton<IStaffServiceRequestApiClient, StaffServiceRequestApiClient>()
+            .AddSingleton<IComponentActivator>(capture).BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.RenderComponentAsync<IsolatedWork>();
+            var page = capture.Work!;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            void Set(string field, object value) => typeof(StaffServiceRequestWork).GetField(field, flags)!.SetValue(page, value);
+            object? Invoke(string method, params object?[] args) => typeof(StaffServiceRequestWork).GetMethod(method, flags)!.Invoke(page, args);
+            Set("showProgressDialog", false);
+            Set("currentStep", 3);
+            Invoke("OpenCostDialog");
+            Set("proposalNote", "Thay vật tư theo khảo sát.");
+            Invoke("SetProposalAmount", "1000000");
+            Invoke("SetProposalAmount", edited);
+            Assert.Equal(canSend, typeof(StaffServiceRequestWork).GetProperty("CanSendCostProposal", flags)!.GetValue(page));
+            await (Task)Invoke("SendCostProposal")!;
+            Assert.Equal(canSend ? 1 : 0, transport.Requests);
+            if (canSend)
+            {
+                Assert.Equal((decimal)expected, transport.Proposal!.Amount);
+                Assert.Equal("Thay vật tư theo khảo sát.", transport.Proposal.Note);
+            }
+        });
+    }
+
+    private sealed class CostTransport : HttpMessageHandler
+    {
+        public int Requests { get; private set; }
+        public ProposeAdditionalCostRequest? Proposal { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.EndsWith("/additional-cost", request.RequestUri!.AbsolutePath);
+            Requests++;
+            Proposal = await request.Content!.ReadFromJsonAsync<ProposeAdditionalCostRequest>(cancellationToken: ct);
+            return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { title = "Báo giá đã thay đổi, vui lòng tải lại." }) };
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Staff_progress_keeps_server_validation_at_the_input_and_toasts_server_failure(bool serverFailure)

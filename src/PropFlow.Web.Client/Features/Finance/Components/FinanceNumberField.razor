@@ -29,7 +29,7 @@
     }
     private async Task Change(string text)
     {
-        raw = DecimalPlaces == 0 ? PropFlowMoneyText.NormalizeEdit(DisplayValue, text) : text;
+        raw = DecimalPlaces == 0 ? PropFlowMoneyText.Normalize(text) : text;
         touched = true;
         FinanceInputValidation.Number(raw, Label, Min, Max, DecimalPlaces, out var parsed);
         lastValue = parsed;
