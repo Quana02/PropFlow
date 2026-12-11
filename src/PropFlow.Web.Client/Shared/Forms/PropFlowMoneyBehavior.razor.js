@@ -2,13 +2,14 @@ const states = new WeakMap();
 const grouped = /^-?(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)$/;
 
 // Work on digit strings: never round financial amounts with JavaScript numbers.
-export function formatEdit(previous, text, caret = text.length) {
+export function formatEdit(previous, text, caret = text.length, inputType = 'insertText') {
     let normalized = text;
     let prefix = 0, suffix = 0;
     while (prefix < previous.length && prefix < text.length && previous[prefix] === text[prefix]) prefix++;
     while (suffix < previous.length - prefix && suffix < text.length - prefix && previous[previous.length - suffix - 1] === text[text.length - suffix - 1]) suffix++;
     const inserted = text.slice(prefix, text.length - suffix);
-    if ((!previous || grouped.test(previous)) && /^[0-9]*$/.test(inserted)) normalized = text.replaceAll('.', '');
+    const digitEdit = inputType === 'insertText' || inputType.startsWith('delete');
+    if (digitEdit && (!previous || grouped.test(previous)) && /^[0-9]*$/.test(inserted)) normalized = text.replaceAll('.', '');
     else if (grouped.test(text)) normalized = text.replaceAll('.', '');
     if (!/^-?[0-9]+$/.test(normalized)) return { text, caret };
     const sign = normalized.startsWith('-') ? '-' : '';
@@ -29,7 +30,7 @@ export function attach(input) {
     state.before = () => { state.previous = input.value; };
     state.change = event => {
         if (event.isComposing) return;
-        const result = formatEdit(state.previous, input.value, input.selectionStart ?? input.value.length);
+        const result = formatEdit(state.previous, input.value, input.selectionStart ?? input.value.length, event.inputType ?? '');
         input.value = result.text;
         input.setSelectionRange(result.caret, result.caret);
         state.previous = result.text;

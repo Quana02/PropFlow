@@ -40,8 +40,9 @@ public sealed class ParkingController(ParkingWorkspace workspace):ControllerBase
     [ProducesResponseType(typeof(ParkingSpaceUsagePage), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public Task<IActionResult> SpaceUsage([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] Guid? areaId = null,
-        [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null, CancellationToken ct = default) =>
-        Run(() => workspace.ListSpaceUsageAsync(search, page, ct, areaId, from, to));
+        [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null, [FromQuery] string? usageType = null,
+        CancellationToken ct = default) =>
+        Run(() => workspace.ListSpaceUsageAsync(search, page, ct, areaId, from, to, usageType));
     [HttpPost,ProducesResponseType(typeof(ParkingAreaView),200)]
     public Task<IActionResult> Create(CreateParkingArea input,CancellationToken ct)=>Run(()=>workspace.CreateAsync(input,Actor,ct));
     [HttpGet("{id:guid}"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
