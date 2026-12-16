@@ -163,6 +163,8 @@
 .parking-facts > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .65rem; }
 .parking-facts dt { color: var(--pf-muted); }
 .parking-facts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.parking-facts .parking-offer-terms { display: grid; justify-content: stretch; }
+.parking-offer-terms dd { font-weight: 500; line-height: 1.5; }
 .parking-facts .parking-price {
     display: grid;
     justify-content: start;
@@ -187,7 +189,7 @@
 .parking-state::before { content: ""; flex: none; width: .42rem; height: .42rem; border-radius: 50%; background: currentColor; }
 .parking-state[data-state="AVAILABLE"] { --space-status: var(--pf-info); }
 .parking-state[data-state="ON_SALE"] { --space-status: var(--pf-success); font-weight: 700; }
-.parking-state[data-state="SOLD"] { --space-status: var(--pf-danger); }
+.parking-state:is([data-state="SOLD"], [data-state="ASSIGNED_USAGE"]) { --space-status: var(--pf-danger); }
 .parking-state:is([data-state="RESERVED"], [data-state="PROCESSING"]) { --space-status: var(--pf-warning); }
 .parking-buy { width: 100%; margin-top: .9rem; }
 

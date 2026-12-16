@@ -8,6 +8,7 @@
 @using PropFlow.Web.Client.Features.Resident.Shared.Services
 @using PropFlow.Web.Client.Features.Apartment.Models
 @using PropFlow.Web.Client.Features.Apartment.Services
+@using PropFlow.Web.Client.Features.Facility.Services
 @using PropFlow.Web.Client.Shared.Forms
 @using PropFlow.Web.Client.Shared.Feedback
 @using System.Net.Mail
@@ -17,6 +18,7 @@
 @inject AuthenticationService Auth
 @inject IResidentApiClient Residents
 @inject IApartmentApiClient Apartments
+@inject ParkingApi Parking
 @inject NavigationManager Navigation
 @inject PropFlow.Web.Client.Services.Authentication.AuthSession Session
 
@@ -32,7 +34,33 @@
  else {
   <section class="detail-hero pf-management-header pf-management-existing-header">
    <div class="detail-identity"><span class="resident-avatar">@Initials</span><div><span class="eyebrow">RESIDENT PROFILE</span><h1>@resident.FullName</h1><p>@resident.ResidentCode</p><div class="identity-badges"><span class="status-chip @resident.Status.ToLowerInvariant()">@StatusLabel(resident.Status)</span><span class="account-chip @(resident.HasAccount?"linked":"unlinked")"><span class="material-symbols-outlined">@(resident.HasAccount?"link":"link_off")</span>@(resident.HasAccount?"Đã liên kết tài khoản":"Chưa liên kết tài khoản")</span></div></div></div>
-   @if(CanManage){<div class="hero-actions"><button class="secondary-action" @onclick="OpenEdit"><span class="material-symbols-outlined">edit</span>Chỉnh sửa</button><div class="action-anchor"><button class="more-action" title="Đổi trạng thái" aria-label="Đổi trạng thái cư dân" aria-expanded="@showActions" @onclick="ToggleActions"><span class="material-symbols-outlined">more_horiz</span></button>@if(showActions){<div class="action-menu"><strong>Đổi trạng thái</strong>@foreach(var option in StatusOptions){<button class="@(option.Value==resident.Status?"selected":"")" disabled="@(option.Value==resident.Status)" @onclick="()=>SetStatus(option.Value)"><span class="material-symbols-outlined">@StatusIcon(option.Value)</span>@option.Label</button>}</div>}</div></div>}
+   @if (CanManage)
+   {
+    <div class="hero-actions">
+     @if (parkingHistoryResidentId == resident.Id)
+     {
+      <a class="secondary-action" href="@($"/operations/parking/residents?residentId={resident.Id:D}")">
+       <span class="material-symbols-outlined" aria-hidden="true">local_parking</span>Ô đỗ của cư dân
+      </a>
+     }
+     <button class="secondary-action" @onclick="OpenEdit"><span class="material-symbols-outlined">edit</span>Chỉnh sửa</button>
+     <div class="action-anchor">
+      <button class="more-action" title="Đổi trạng thái" aria-label="Đổi trạng thái cư dân" aria-expanded="@showActions" @onclick="ToggleActions"><span class="material-symbols-outlined">more_horiz</span></button>
+      @if (showActions)
+      {
+       <div class="action-menu">
+        <strong>Đổi trạng thái</strong>
+        @foreach (var option in StatusOptions)
+        {
+         <button class="@(option.Value == resident.Status ? "selected" : "")" disabled="@(option.Value == resident.Status)" @onclick="() => SetStatus(option.Value)">
+          <span class="material-symbols-outlined">@StatusIcon(option.Value)</span>@option.Label
+         </button>
+        }
+       </div>
+      }
+     </div>
+    </div>
+   }
   </section>
 
   <div class="detail-layout">
@@ -103,7 +131,68 @@
  private ResidentAccountItem? linkedAccount; private bool editEmailQueryHandled;
  [SupplyParameterFromQuery(Name="editEmail")] public bool EditEmailOnLoad { get; set; }
  private bool EmailVerificationRequired => resident?.HasAccount == true && !string.Equals(edit.Email?.Trim(), linkedAccount is null ? resident.Email?.Trim() : linkedAccount.AccountEmail?.Trim(), StringComparison.OrdinalIgnoreCase);
- protected override Task OnParametersSetAsync(){if(draftEntity!=Id){draftEntity=Id;hasEditDraft=false;residencyDraftKey=null;ownershipSearch=selectedOwnershipApartment=null;editing=ownershipDialog=residencyDialog=false;}return LoadAsync();} async Task LoadAsync(){loading=true;loadError=null;resident=null;linkedAccount=null;try{var r=await Residents.GetAsync(Id);if(r.IsSuccess&&r.Data is not null){resident=r.Data;if(CanManage&&resident.HasAccount){var accountResult=await Auth.ListResidentAccountsAsync(resident.ResidentCode,1);if(accountResult.IsSuccess)linkedAccount=accountResult.Data?.Items.FirstOrDefault(x=>x.ResidentId==Id);}if(EditEmailOnLoad&&CanManage&&!editEmailQueryHandled){editEmailQueryHandled=true;OpenEdit();}}else loadError=r.Message??"Không tìm thấy hồ sơ cư dân.";}catch{loadError="Không thể kết nối máy chủ. Vui lòng thử lại.";}finally{loading=false;}}
+ protected override Task OnParametersSetAsync(){if(draftEntity!=Id){draftEntity=Id;hasEditDraft=false;residencyDraftKey=null;ownershipSearch=selectedOwnershipApartment=null;editing=ownershipDialog=residencyDialog=false;}return LoadAsync();}
+
+ private readonly CancellationTokenSource parkingLifetime = new();
+ private Guid? parkingHistoryResidentId;
+ private int profileRequest;
+
+ private async Task LoadAsync()
+ {
+     var id = Id;
+     var request = ++profileRequest;
+     loading = true;
+     loadError = null;
+     resident = null;
+     linkedAccount = null;
+     parkingHistoryResidentId = null;
+     try
+     {
+         var result = await Residents.GetAsync(id);
+         if (request != profileRequest) return;
+         if (!result.IsSuccess || result.Data is null)
+         {
+             loadError = result.Message ?? "Không tìm thấy hồ sơ cư dân.";
+             return;
+         }
+
+         resident = result.Data;
+         if (CanManage && resident.HasAccount)
+         {
+             var accountResult = await Auth.ListResidentAccountsAsync(resident.ResidentCode, 1);
+             if (request != profileRequest) return;
+             if (accountResult.IsSuccess) linkedAccount = accountResult.Data?.Items.FirstOrDefault(item => item.ResidentId == id);
+         }
+         if (EditEmailOnLoad && CanManage && !editEmailQueryHandled)
+         {
+             editEmailQueryHandled = true;
+             OpenEdit();
+         }
+     }
+     catch
+     {
+         if (request == profileRequest) loadError = "Không thể kết nối máy chủ. Vui lòng thử lại.";
+         return;
+     }
+     finally
+     {
+         if (request == profileRequest) loading = false;
+     }
+
+     var authState = await Session.GetAuthenticationStateAsync();
+     if (request != profileRequest || !AssetPermissions.CanManage(authState.User)) return;
+
+     StateHasChanged();
+     var ct = parkingLifetime.Token;
+     try
+     {
+         var history = await Parking.ListResidentsAsync(id, "", 1, ct);
+         if (request == profileRequest && history.IsSuccess &&
+             history.Data?.Items.Any(item => item.ResidentId == id && item.Rights.Length > 0) == true)
+             parkingHistoryResidentId = id;
+     }
+     catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+ }
  async Task RefreshOwnerships(PropFlow.Web.Client.Shared.Feedback.ToastOperation operationFeedback){
 ownershipRefreshing=true;try{var r=await Residents.GetAsync(Id);if(r.IsSuccess&&r.Data is not null)resident=r.Data;else operationFeedback.Publish(() => ShowToast(r.Message??"Không thể đồng bộ quyền sở hữu.","error"));}finally{ownershipRefreshing=false;}}
  async Task OpenOwnershipDialog(){ownershipDialog=true;ownershipDialogError=null;await LoadOwnershipCandidates();}
@@ -121,7 +210,13 @@ if(pendingOwnership is null)return;var selected=pendingOwnership;savingOwnership
         var operationFeedback = Toasts.BeginOperation(toastLifetime);
 if(endingOwnership is null)return;var item=endingOwnership;savingOwnership=true;var result=await Apartments.EndOwnershipAsync(item.ApartmentUnitId,item.Id,new());savingOwnership=false;endingOwnership=null;if(!result.IsSuccess){if(string.Equals(result.Code,"OWNER_HAS_ACTIVE_OWNER_OCCUPIED_RESIDENCY",StringComparison.OrdinalIgnoreCase)){ShowBlocker("Chưa thể kết thúc quyền sở hữu",result.Message??"Không thể kết thúc quyền sở hữu khi cư dân vẫn đang có quan hệ ‘Chủ sở hữu đang cư trú’ tại căn hộ này. Hãy thay đổi hoặc kết thúc quan hệ cư trú trước.");}else operationFeedback.Publish(() => ShowToast(result.Message??"Không thể kết thúc quyền sở hữu.","error"));return;}await RefreshOwnerships(operationFeedback);operationFeedback.Publish(() => ShowToast($"Đã kết thúc quyền sở hữu căn hộ {item.UnitNumber}."));}
  static bool IsUnexpected(PropFlow.Web.Client.Services.Api.ApiResult result)=>result.StatusCode is >=500||result.Code is "network" or "timeout" or "invalid_response"; void ShowToast(string message,string severity="success") => Toasts.Notify(message,severity); void ShowBlocker(string title,string message){blockerTitle=title;blockerMessage=message;} void CloseBlocker(){blockerTitle=blockerMessage=null;}
- public void Dispose(){ toastLifetime.Dispose(); }
+ public void Dispose()
+ {
+     profileRequest++;
+     parkingLifetime.Cancel();
+     parkingLifetime.Dispose();
+     toastLifetime.Dispose();
+ }
  void Back()=>Navigation.NavigateTo("/residents"); void ToggleActions()=>showActions=!showActions; void OpenEdit(){if(resident is null)return;if(hasEditDraft){editing=true;return;}hasEditDraft=true;showActions=false;dialogError=editIdentityError=editEmailError=null;edit=new(){FullName=resident.FullName,DateOfBirth=resident.DateOfBirth,Gender=resident.Gender,Nationality=resident.Nationality,IdentityType=resident.IdentityType,IdentityNumber=resident.IdentityNumber,IdentityIssuedDate=resident.IdentityIssuedDate,IdentityExpiryDate=resident.IdentityExpiryDate,PhoneNumber=resident.PhoneNumber,Email=resident.Email,Note=resident.Note};editing=true;} void CloseEdit(){if(!saving)editing=false;}
  async Task SaveEdit(){
         var operationFeedback = Toasts.BeginOperation(toastLifetime);

@@ -55,6 +55,34 @@ public sealed class OperationalNoticeDispatcher(PropertyAssetsDbContext assets, 
                     item.Delivered(Now);
                     continue;
                 }
+                if (item.Version == 1 && item.Name == ParkingSales.UsageRenewalReminderEvent)
+                {
+                    using var reminder = JsonDocument.Parse(item.Payload);
+                    var end = reminder.RootElement.GetProperty("EndsAt").GetDateTimeOffset();
+                    var agreement = await assets.Set<ParkingPurchase>().AsNoTracking().SingleOrDefaultAsync(p =>
+                        p.Id == item.SourceId && p.Status == ParkingPurchaseStatus.ActiveUsage && p.UsageEndsAt == end, ct);
+                    if (agreement is not null && end > Now)
+                        await publisher.PublishAsync(new(item.Id, agreement.BuyerUserId, null, "Ô đỗ sắp hết hạn sử dụng",
+                            $"Ô {agreement.SpaceLabel} sắp hết hạn. Mở danh sách ô đỗ của bạn để kiểm tra thời hạn và gia hạn.",
+                            "", "PARKING_USAGE", agreement.Id, "/resident/parking/purchases"), ct);
+                    item.Delivered(Now);
+                    continue;
+                }
+                if (item.Version == 1 && item.Name == ParkingSales.DepositDeadlineReminderEvent)
+                {
+                    using var reminder = JsonDocument.Parse(item.Payload);
+                    var deadline = reminder.RootElement.GetProperty("Deadline").GetDateTimeOffset();
+                    var request = await assets.Set<ParkingPurchase>().AsNoTracking().SingleOrDefaultAsync(p =>
+                        p.Id == item.SourceId && p.DepositVnd != null && (p.PaymentDueAt ?? p.ExpiresAt) == deadline &&
+                        (p.Status == ParkingPurchaseStatus.Requested || p.Status == ParkingPurchaseStatus.Approved ||
+                            p.Status == ParkingPurchaseStatus.Signing || p.Status == ParkingPurchaseStatus.AwaitingPayment), ct);
+                    if (request is not null && deadline > Now)
+                        await publisher.PublishAsync(new(item.Id, request.BuyerUserId, null, "Lượt đặt cọc ô đỗ sắp hết hạn",
+                            $"Lượt đặt cọc ô {request.SpaceLabel} sắp hết hạn. Mở yêu cầu để kiểm tra thời hạn và hoàn tất bước đang chờ.",
+                            "", "PARKING_USAGE", request.Id, "/resident/parking/purchases"), ct);
+                    item.Delivered(Now);
+                    continue;
+                }
                 if (item.Version != 1 || item.Name is not ("AssetAvailabilityChanged" or "MaintenanceWorkStatusChanged" or ParkingSales.SaleOpenedEvent))
                     throw new InvalidOperationException("Unsupported operational notification event.");
                 using var document = JsonDocument.Parse(item.Payload);

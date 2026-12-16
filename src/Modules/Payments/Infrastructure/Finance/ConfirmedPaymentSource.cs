@@ -15,4 +15,10 @@ public sealed class ConfirmedPaymentSource(PaymentsDbContext db) : IConfirmedPay
     public Task<decimal> TotalAsync(Guid invoiceId, CancellationToken ct) => db.Payments.AsNoTracking()
         .Where(x => x.InvoiceId == invoiceId && x.Status == PaymentStatus.CONFIRMED)
         .SumAsync(x => x.Amount, ct);
+
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> LastConfirmationTimesAsync(
+        IReadOnlyCollection<Guid> invoiceIds, CancellationToken ct) => await db.Payments.AsNoTracking()
+        .Where(x => invoiceIds.Contains(x.InvoiceId) && x.Status == PaymentStatus.CONFIRMED && x.ConfirmedAt.HasValue)
+        .GroupBy(x => x.InvoiceId).Select(group => new { group.Key, ConfirmedAt = group.Max(x => x.ConfirmedAt) })
+        .ToDictionaryAsync(x => x.Key, x => x.ConfirmedAt!.Value, ct);
 }

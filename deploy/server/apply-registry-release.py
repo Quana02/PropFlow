@@ -6,6 +6,12 @@ if needed, belongs in a temporary DOCKER_CONFIG supplied by the owner, not this 
 import argparse,datetime,hashlib,json,os,re,subprocess,time
 from pathlib import Path
 
+NEW_TABLES = (
+    'auth.email_change_notice_outbox', 'property_assets.parking_purchases',
+    'property_assets.parking_purchase_documents', 'billing.utility_reading_outbox',
+    'communication.apartment_notices', 'communication.apartment_notice_recipients',
+    'property_assets.parking_usage_renewals',
+)
 def run(args,data=None):
     p=subprocess.run(args,input=data,text=True,capture_output=True)
     if p.returncode:raise RuntimeError('Release command failed; inspect server privately without sharing raw output')
@@ -17,6 +23,9 @@ def digest(p):
     return result.hexdigest()
 def image(service):return json.loads(run(['docker','inspect','propflow-hosted-'+service+'-1']))[0]
 def quote(value):return '"'+value.replace('"','""')+'"'
+
+def runtime_grants(role='propflow_runtime'):
+    return '\n'+'\n'.join('GRANT SELECT,INSERT,UPDATE,DELETE ON '+'.'.join(quote(part) for part in table.split('.'))+' TO '+quote(role)+';' for table in NEW_TABLES)
 def sql(value):return run(['docker','exec','-i','propflow-hosted-db-1','psql','-XAt','-v','ON_ERROR_STOP=1','-U','propflow_owner','-d','propflow'],value)
 
 def row_facts(select_sql, command):
@@ -70,7 +79,16 @@ def main():
     for m in metadata:assert baselines[m['schema']] in m.get('supportedBaselines',[m['prior'],m['current']]),'Unexpected migration baseline'
     communication_pending=baselines['communication']<'20261201095603_AddEmergencyCallAnswer'
     assert sql('SELECT count(*) FROM communication.emergency_calls WHERE "Status"<>\'ENDED\';')=='0','Wait until active emergency calls finish before deployment'
-    exclusions={'auth.privileged_action_challenges':['target_email','profile_email'],'property_assets.parking_areas':['archived_at'],'property_assets.parking_spaces':['is_for_sale'],'billing.invoices':['source_parking_purchase_id'],'remote_online_sign.contracts':['ParkingBuyerUserId'],'ai_chatbot.knowledge_revisions':['EditorState']}
+    exclusions={
+        'auth.privileged_action_challenges':['target_email','profile_email'],
+        'property_assets.parking_areas':['archived_at'],
+        'property_assets.parking_spaces':['is_for_sale','usage_months','terms','deposit_vnd'],
+        'property_assets.parking_purchases':['payment_due_at','renewal_reminded_for','usage_ends_at','usage_months','usage_starts_at',
+            'deposit_closed_at','deposit_invoice_id','deposit_paid_vnd','deposit_refund_reference','deposit_refund_vnd',
+            'deposit_reminded_for','deposit_vnd','terms'],
+        'billing.invoices':['source_parking_purchase_id','collection_closes_at'],
+        'remote_online_sign.contracts':['ParkingBuyerUserId'],
+        'ai_chatbot.knowledge_revisions':['EditorState']}
     for table,fields in list(exclusions.items()):
         schema,name=table.split('.',1)
         exclusions[table]=[field for field in fields if sql("SELECT count(*) FROM information_schema.columns WHERE table_schema='"+schema+"' AND table_name='"+name+"' AND column_name='"+field+"';")=='0']
@@ -111,8 +129,8 @@ def main():
             with backup.open('rb') as f:p=subprocess.run(['docker','exec','-i','propflow-hosted-db-1','pg_restore']+flags,stdin=f,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             assert p.returncode==0,'Backup archive invalid'
         before=facts(expected=True)
-        new_tables=['auth.email_change_notice_outbox','property_assets.parking_purchases','property_assets.parking_purchase_documents','billing.utility_reading_outbox']
-        grants='\n'+'\n'.join('GRANT SELECT,INSERT,UPDATE,DELETE ON '+t+' TO propflow_runtime;' for t in new_tables)
+        new_tables=NEW_TABLES
+        grants=runtime_grants()
         run(['docker','exec','-i','propflow-hosted-db-1','psql','-X','-v','ON_ERROR_STOP=1','--single-transaction','-U','propflow_owner','-d','propflow'],migration.read_text()+grants);migrated=True
         after=facts();assert all(after.get(k)==v for k,v in before.items()),'Protected rows differ from approved migration projection'
         assert set(after)-set(before)<=set(new_tables),'Unexpected new tables'

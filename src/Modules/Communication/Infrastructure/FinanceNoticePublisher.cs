@@ -21,7 +21,7 @@ public sealed class FinanceNoticePublisher(CommunicationDbContext db, IFinanceNo
             var type = n.SourceType switch
             {
                 "SERVICE_REQUEST" => NotificationType.SERVICE_REQUEST,
-                "PRICING" or "ASSET_STATUS" or "UTILITY_CONSUMPTION" or "FACILITY_WEEKEND" or "PARKING_SALE" => NotificationType.ANNOUNCEMENT,
+                "PRICING" or "ASSET_STATUS" or "UTILITY_CONSUMPTION" or "FACILITY_WEEKEND" or "PARKING_SALE" or "PARKING_USAGE" => NotificationType.ANNOUNCEMENT,
                 "MAINTENANCE" => NotificationType.MAINTENANCE,
                 "PAYMENT" => NotificationType.PAYMENT,
                 _ => NotificationType.INVOICE

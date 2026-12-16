@@ -1,0 +1,64 @@
+flowchart LR
+    subgraph C_PRIMARY["Primary Actors"]
+        direction TB
+        C_MANAGER@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Operations Manager", pos: "b", w: 44, h: 58, constraint: "on" }
+        C_RESIDENT@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Resident", pos: "b", w: 44, h: 58, constraint: "on" }
+        C_ADMIN@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Developer Representative (Administrator)", pos: "b", w: 44, h: 58, constraint: "on" }
+        C_STAFF@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Operations Staff", pos: "b", w: 44, h: 58, constraint: "on" }
+        C_ACCOUNTANT@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Accountant", pos: "b", w: 44, h: 58, constraint: "on" }
+    end
+
+    subgraph C_SYSTEM["PropFlow - Contract Signing and Parking Sales"]
+        C01["List a Parking Space for Sale"]
+        C02["Submit a Parking Purchase Request"]
+        C03["Validate and Reserve a Parking Space"]
+        C04["Prepare a Remote Contract"]
+        C05["Send the Contract to the Resident"]
+        C06["Sign the Contract Remotely"]
+        C07["Verify the Signer by OTP"]
+        C08["Renew an Expired Contract"]
+        C09["Reject a Received Contract"]
+        C10["Issue and Send the Parking Purchase Invoice"]
+        C11["Pay and Reconcile the Parking Purchase"]
+        C12["Assign Parking Handover"]
+        C13["Register a Vehicle Plate"]
+        C14["Verify the Vehicle and Record Handover"]
+    end
+
+    subgraph C_SECONDARY["Supporting Systems"]
+        direction TB
+        C_MAIL@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "OTP Email Service", pos: "b", w: 44, h: 58, constraint: "on" }
+        C_STORAGE@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Cloudinary", pos: "b", w: 44, h: 58, constraint: "on" }
+        C_SEPAY@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "SePay", pos: "b", w: 44, h: 58, constraint: "on" }
+    end
+
+    C_MANAGER --- C01
+    C_RESIDENT --- C02
+    C_ADMIN --- C04
+    C_ADMIN --- C05
+    C_ADMIN --- C06
+    C_RESIDENT --- C06
+    C_ADMIN --- C08
+    C_RESIDENT --- C09
+    C_ADMIN --- C10
+    C_RESIDENT --- C11
+    C_ACCOUNTANT --- C11
+    C_MANAGER --- C12
+    C_RESIDENT --- C13
+    C_STAFF --- C14
+    C02 -.->|"#60;#60;include#62;#62;"| C03
+    C06 -.->|"#60;#60;include#62;#62;"| C07
+    C04 --- C_STORAGE
+    C06 --- C_STORAGE
+    C07 --- C_MAIL
+    C11 --- C_SEPAY
+
+    classDef actor fill:none,stroke:#0369A1,color:#0C4A6E,stroke-width:2px
+    classDef usecase fill:#EFF6FF,stroke:#1D4ED8,color:#172554,stroke-width:2px
+    classDef related fill:#FEF3C7,stroke:#B45309,color:#78350F,stroke-width:2px
+    class C_MANAGER,C_RESIDENT,C_ADMIN,C_STAFF,C_ACCOUNTANT,C_MAIL,C_STORAGE,C_SEPAY actor
+    class C01,C02,C04,C05,C06,C08,C09,C10,C11,C12,C13,C14 usecase
+    class C03,C07 related
+    style C_SYSTEM fill:#F8FAFC,stroke:#475569,color:#0F172A,stroke-width:2px
+    style C_PRIMARY fill:none,stroke:none,color:#0F172A
+    style C_SECONDARY fill:none,stroke:none,color:#0F172A

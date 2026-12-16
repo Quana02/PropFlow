@@ -237,10 +237,9 @@ public sealed partial class PropertyOperationsAuthorizationHttpTests
         await Denied(HttpMethod.Get, managementPath, null, AssetSnapshot,
         [
             (fixture.Client(), HttpStatusCode.Unauthorized),
-            (resident.Client, HttpStatusCode.Forbidden),
-            (fixture.Actor("ACCOUNTANT").Client, HttpStatusCode.Forbidden)
+            (resident.Client, HttpStatusCode.Forbidden)
         ]);
-        foreach (var role in new[] { "MANAGER", "STAFF", "ADMIN" })
+        foreach (var role in new[] { "MANAGER", "STAFF", "ADMIN", "ACCOUNTANT" })
             Assert.Equal(response, await fixture.Actor(role).Client.GetFromJsonAsync<CurrentBuildingWeatherResponse>("/api/v1/" + managementPath));
         Assert.Equal(start + 2, fixture.WeatherCalls.Count);
         await SetWeatherBuilding("TP. Hà Nội");

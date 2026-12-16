@@ -242,7 +242,7 @@
         }
     }
 
-    private bool IsInternalRole => Session.User?.Role is "MANAGER" or "STAFF" or "ADMIN";
+    private bool IsInternalRole => Session.User?.Role is "MANAGER" or "STAFF" or "ADMIN" or "ACCOUNTANT";
 
     private string RoleLabel => Session.User?.Role switch
     {

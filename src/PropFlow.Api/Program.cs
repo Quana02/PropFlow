@@ -324,6 +324,7 @@ builder.Services.AddScoped<PropFlow.Modules.Complaints.Application.ComplaintUseC
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.RemoteContractService>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IParkingReservationRenewal, ParkingReservationRenewal>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IParkingReservationCancellation, ParkingReservationCancellation>();
+builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Application.IParkingSigningPaymentSource, ParkingSigningPaymentSource>();
 builder.Services.AddScoped<PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.IRemoteContractCodeGenerator, PropFlow.Modules.RemoteOnlineSign.Infrastructure.Persistence.RemoteContractCodeGenerator>();
 builder.Services.AddHostedService<PropFlow.Modules.RemoteOnlineSign.Application.RemoteOnlineSignSignatureCleanupWorker>();
 builder.Services.AddScoped<PropFlow.Modules.Communication.Application.Announcements.IAnnouncementStore, EfAnnouncementStore>();
@@ -337,8 +338,13 @@ builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Contracts.IMaintenanc
 builder.Services.AddScoped<ISharedFacilityCatalog, SharedFacilityCatalog>();
 builder.Services.AddScoped<FacilityGuideService>();
 builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Application.Parking.IParkingStore, PropFlow.Modules.PropertyAssets.Infrastructure.Parking.EfParkingStore>();
+builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Application.Parking.IParkingInvoiceProgressSource, ParkingInvoiceProgressSource>();
 builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Infrastructure.Parking.ParkingSales>();
-builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Application.Parking.IParkingSaleDependencies, PropFlow.Api.Composition.ParkingSaleDependencies>();
+    builder.Services.AddScoped<PropFlow.Api.Composition.ParkingSaleDependencies>();
+    builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Application.Parking.IParkingSaleDependencies>(
+        services => services.GetRequiredService<PropFlow.Api.Composition.ParkingSaleDependencies>());
+    builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Application.Parking.IParkingUsageDependencies>(
+        services => services.GetRequiredService<PropFlow.Api.Composition.ParkingSaleDependencies>());
 builder.Services.AddScoped<PropFlow.Modules.Billing.Infrastructure.Finance.ParkingPurchaseBilling>();
 builder.Services.AddHostedService<PropFlow.Api.Composition.ParkingSaleWorker>();
 builder.Services.AddScoped<PropFlow.Modules.PropertyAssets.Application.Parking.ParkingWorkspace>();
@@ -490,6 +496,13 @@ builder.Services.Configure<PropFlow.Modules.Communication.Infrastructure.Finance
 builder.Services.Configure<PropFlow.Modules.Communication.Infrastructure.FinanceMailOptions>(builder.Configuration.GetSection("FinanceEmail"));
 builder.Services.AddHostedService<BillingCycleWorker>();
 builder.Services.AddHostedService<PropFlow.Modules.Communication.Infrastructure.FinanceEmailWorker>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Application.ApartmentNotices.IApartmentNoticeStore, PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeStore>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Application.ApartmentNotices.ApartmentNoticeUseCases>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Application.ApartmentNotices.IApartmentNoticeEmailTransport, PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeSmtpTransport>();
+builder.Services.AddScoped<PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeEmailDispatcher>();
+builder.Services.AddHostedService<PropFlow.Modules.Communication.Infrastructure.ApartmentNoticeEmailWorker>();
+builder.Services.AddScoped<PropFlow.Modules.Apartments.Contracts.IApartmentNoticeSource, PropFlow.Modules.Apartments.Infrastructure.ApartmentNoticeSource>();
+builder.Services.AddScoped<PropFlow.Modules.Residents.Contracts.IResidentApartmentNoticeSource, PropFlow.Modules.Residents.Infrastructure.ResidentApartmentNoticeSource>();
 builder.Services.AddPropFlowAuthentication(builder.Configuration);
 builder.Services.AddScoped<IResidentOnboarding, ResidentOnboarding>();
 builder.Services.AddScoped<IResidentAccountScope, ResidentAccountScope>();
@@ -567,8 +580,6 @@ builder.Services.AddAuthorization(options =>
             (context.User.IsInRole(SystemRoleCodes.Staff) && context.User.HasClaim("permission", SystemPermissionCodes.PerformAssignedOperations))));
     options.AddPolicy(PropertyAssetsAuthorizationPolicies.Manage,
         policy => policy.RequireRole(SystemRoleCodes.Manager).RequireClaim("permission", SystemPermissionCodes.ManageOperations));
-    options.AddPolicy(PropertyAssetsAuthorizationPolicies.ParkingOperations,
-        policy => policy.RequireRole(SystemRoleCodes.Staff).RequireClaim("permission", SystemPermissionCodes.PerformAssignedOperations));
     options.AddPolicy(MaintenanceAuthorizationPolicies.Manage,
         policy => policy.RequireRole(SystemRoleCodes.Manager).RequireClaim("permission", SystemPermissionCodes.ManageOperations));
     options.AddPolicy(MaintenanceAuthorizationPolicies.View, policy => policy.RequireAssertion(context =>

@@ -36,9 +36,11 @@
         <PropFlow.Web.Client.Features.Resident.Portal.Components.ResidentFinanceNotifications Cards="true" />
     </section>
 </section>
+<ApartmentNoticeReader NoticeId="NoticeId" />
 
 @code {
     [SupplyParameterFromQuery(Name = "category")] public string? Category { get; set; }
+    [SupplyParameterFromQuery(Name = "notice")] public Guid? NoticeId { get; set; }
     private string? previousCategory;
     private bool personal = true;
     protected override void OnInitialized() => Notices.Changed += Refresh;

@@ -1,7 +1,7 @@
 namespace PropFlow.Modules.RemoteOnlineSign.Application;
 
 public sealed record RemoteContractInvitation(Guid EventId, Guid ContractId, Guid ResidentUserId, Guid SenderUserId,
-    string ContractName, DateTimeOffset SentAt);
+    string ContractName, DateTimeOffset SentAt, bool PreviewBeforePayment = false);
 
 public interface IRemoteContractInvitationCommitter
 {

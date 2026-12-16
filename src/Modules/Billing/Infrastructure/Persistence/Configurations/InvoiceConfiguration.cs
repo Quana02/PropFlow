@@ -26,6 +26,7 @@ public class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         builder.HasKey(invoice => invoice.Id);
         builder.Property(invoice => invoice.Type).HasColumnName("invoice_type").HasConversion<string>().HasMaxLength(30);
         builder.Property(invoice => invoice.SourceServiceRequestId).HasColumnName("source_service_request_id");
+        builder.Property(invoice => invoice.CollectionClosesAt).HasColumnName("collection_closes_at");
         builder.Property(invoice => invoice.SourceParkingPurchaseId).HasColumnName("source_parking_purchase_id");
         builder.HasIndex(invoice => invoice.SourceParkingPurchaseId).IsUnique().HasFilter("source_parking_purchase_id IS NOT NULL");
         builder.Property(invoice => invoice.SourceServiceRequestRound).HasColumnName("source_service_request_round").HasDefaultValue(0);
@@ -52,7 +53,7 @@ public class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
             .IsRequired();
 
         builder.HasIndex(invoice => new { invoice.ApartmentUnitId, invoice.BillingPeriodStart, invoice.BillingPeriodEnd, invoice.Type })
-            .IsUnique().HasFilter("invoice_type NOT IN ('SERVICE_REQUEST','PARKING_PURCHASE')");
+            .IsUnique().HasFilter("invoice_type NOT IN ('SERVICE_REQUEST','PARKING_PURCHASE','PARKING_USAGE','PARKING_DEPOSIT')");
 
         builder.Property(invoice => invoice.IssueDate)
             .HasColumnName("issue_date")

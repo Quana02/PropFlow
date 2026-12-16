@@ -31,6 +31,8 @@ public static class FinanceDocuments
             InvoiceType.MONTHLY_RENTAL => "HÓA ĐƠN TIỀN THUÊ THÁNG",
             InvoiceType.SERVICE_REQUEST => "HÓA ĐƠN YÊU CẦU DỊCH VỤ",
             InvoiceType.PARKING_PURCHASE => "HÓA ĐƠN MUA Ô ĐỖ XE",
+            InvoiceType.PARKING_USAGE => "HÓA ĐƠN PHÍ SỬ DỤNG Ô ĐỖ XE",
+            InvoiceType.PARKING_DEPOSIT => "HÓA ĐƠN TIỀN CỌC Ô ĐỖ XE",
             _ => "HÓA ĐƠN PHÍ DỊCH VỤ"
         };
         var paymentBlock = paymentInstructions is { Amount: > 0 } p

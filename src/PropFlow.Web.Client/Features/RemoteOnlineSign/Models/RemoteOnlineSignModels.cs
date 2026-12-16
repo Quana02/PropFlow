@@ -1,6 +1,6 @@
 namespace PropFlow.Web.Client.Features.RemoteOnlineSign.Models;
 
-public sealed record RemoteContractSummary(Guid Id, string ContractCode, string ContractName, Guid CreatorId, Guid? ResidentId, string? ResidentName, string? ResidentCode, string Status, string SigningMode, DateTimeOffset? Deadline, DateTimeOffset MetadataUpdatedAt, int Revision, uint Version, bool ResidentSigned, bool IsParkingPurchase = false);
+public sealed record RemoteContractSummary(Guid Id, string ContractCode, string ContractName, Guid CreatorId, Guid? ResidentId, string? ResidentName, string? ResidentCode, string Status, string SigningMode, DateTimeOffset? Deadline, DateTimeOffset MetadataUpdatedAt, int Revision, uint Version, bool ResidentSigned, bool IsParkingPurchase = false, bool WaitingForParkingPayment = false, Guid? ParkingBalanceInvoiceId = null);
 public sealed record RemoteDocumentMetadata(Guid Id, string Sha256, long Size, int PageCount, string PageMetadata, bool IsFinal);
 public sealed record RemoteSignatureField(Guid Id, string Role, int Page, decimal X, decimal Y, decimal Width, decimal Height);
 public sealed record RemoteResidentCandidate(Guid UserId, Guid ResidentId, string FullName, string ResidentCode, IReadOnlyList<string> Apartments);

@@ -98,6 +98,10 @@ public sealed partial class FacilityContinuousConversationTests
     [InlineData("Ok, gửi đi", true)]
     [InlineData("Nộp đơn này", true)]
     [InlineData("Gửi luôn", true)]
+    [InlineData("Xác nhận gửi đơn.", true)]
+    [InlineData("Tôi xác nhận gửi yêu cầu", true)]
+    [InlineData("Xác nhận", false)]
+    [InlineData("Tôi chưa xác nhận gửi đơn", false)]
     [InlineData("Ok", false)]
     [InlineData("Chưa gửi đơn này", false)]
     [InlineData("Đừng gửi, sửa lại vị trí", false)]
@@ -165,6 +169,41 @@ public sealed partial class FacilityContinuousConversationTests
         await f.Page.OnLiveSubmitRequest(f.Epoch, f.Get<Guid?>("draftId")!.Value.ToString());
         Assert.Empty(f.Transport.Submissions);
         Assert.Contains("Mở form tạo yêu cầu", WebUtility.HtmlDecode(f.Html()));
+    });
+
+    [Fact, Trait("UseCase", "FE-05.1")]
+    public Task Fallback_asks_for_details_and_sends_only_once_after_fresh_voice_confirmation() => WithPage(async f =>
+    {
+        f.Player.LiveSupported = true; await f.InitializeVoice();
+        const string pending = "Vòi nước bị rỉ, nhờ Ban quản lý kiểm tra.";
+        const string notice = "Đang kiểm tra nội dung bằng quy tắc dự phòng.";
+        f.Transport.DraftReview = new(true, [new("location", "Vị trí xảy ra sự cố")], Notice: notice);
+        await f.Page.OnLiveUserTurn(f.Epoch, 1, pending);
+        await f.Page.OnLivePrepareRequest(f.Epoch, "prepare", pending);
+        var incompleteId = f.Get<Guid?>("draftId")!.Value.ToString();
+        var html = WebUtility.HtmlDecode(f.Html());
+        Assert.Contains(notice, html);
+        Assert.Contains("Vị trí xảy ra sự cố", html);
+
+        await f.Page.OnLiveUserTurn(f.Epoch, 2, "Xác nhận gửi đơn.");
+        await f.Page.OnLiveSubmitRequest(f.Epoch, incompleteId);
+        Assert.Empty(f.Transport.Submissions);
+
+        f.Transport.DraftReview = new(true, [], Notice: notice);
+        await f.Page.OnLiveUserTurn(f.Epoch, 3, "Trong phòng tắm.");
+        await f.Page.OnLiveUpdateRequest(f.Epoch, "location", incompleteId);
+        var readyId = f.Get<Guid?>("draftId")!.Value.ToString();
+        Assert.NotEqual(incompleteId, readyId);
+        Assert.Contains("Xác nhận gửi đơn", WebUtility.HtmlDecode(f.Html()));
+        await f.Page.OnLiveSubmitRequest(f.Epoch, readyId);
+        Assert.Empty(f.Transport.Submissions);
+
+        await f.Page.OnLiveUserTurn(f.Epoch, 4, "Xác nhận gửi đơn.");
+        await f.Page.OnLiveSubmitRequest(f.Epoch, readyId);
+        await f.Page.OnLiveSubmitRequest(f.Epoch, readyId);
+        var submission = Assert.Single(f.Transport.Submissions);
+        Assert.Contains("Trong phòng tắm.", submission.Description);
+        Assert.Contains(f.Transport.Receipt.RequestNumber, f.Html());
     });
 
     [Fact, Trait("UseCase", "FE-05.1")]

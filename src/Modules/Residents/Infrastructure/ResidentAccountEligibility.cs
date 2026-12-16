@@ -20,7 +20,7 @@ public sealed class ResidentAccountEligibility(ResidentsDbContext db, IApartment
             && x.StartDate <= date && (x.EndDate == null || x.EndDate >= date))
             .OrderBy(x => x.ApartmentUnitId).Select(x => x.ApartmentUnitId).ToArrayAsync(ct);
         foreach (var apartmentId in rentedApartments)
-            if ((await apartments.GetCurrentOwnerResidentIdsAsync(apartmentId, date, ct)).Count == 0)
+            if (ResidentAccountRelationshipRule.Allows(false, (await apartments.GetCurrentOwnerResidentIdsAsync(apartmentId, date, ct)).Count > 0, true))
                 return apartmentId;
         return null;
     }

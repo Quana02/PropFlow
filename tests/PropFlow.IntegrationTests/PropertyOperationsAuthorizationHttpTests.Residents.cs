@@ -42,13 +42,15 @@ public sealed partial class PropertyOperationsAuthorizationHttpTests
         using var scope = Database.Factory.Services.CreateScope();
         var residents = scope.ServiceProvider.GetRequiredService<ResidentsDbContext>();
         var auth = scope.ServiceProvider.GetRequiredService<AuthenticationDbContext>();
-        var loginEmail = await auth.UserAccounts.Where(x => x.Id == resident.Id).Select(x => x.Email).SingleAsync();
+        var loginEmail = Assert.IsType<string>(await auth.UserAccounts.Where(x => x.Id == resident.Id).Select(x => x.Email).SingleAsync());
         var finance = await SeedFinancialHistory(seed.ApartmentId, seed.ResidentId, resident.Id, seed.Email);
         await Denied(HttpMethod.Put, route, input, ResidentSnapshot);
-        await Check(Manager.Client, HttpMethod.Put, route, input, HttpStatusCode.NoContent);
+        // A linked resident's new email requires identity confirmation and the OTP workflow.
+        await Denied(HttpMethod.Put, route, input, ResidentSnapshot, [(Manager.Client, HttpStatusCode.BadRequest)]);
+        await Check(Manager.Client, HttpMethod.Put, route, input with { email = loginEmail }, HttpStatusCode.NoContent);
         var updated = await residents.Residents.AsNoTracking().SingleAsync(x => x.Id == seed.ResidentId);
         Assert.Equal("Cư dân đã cập nhật", updated.FullName);
-        Assert.Equal(email, updated.Email);
+        Assert.Equal(loginEmail.ToLowerInvariant(), updated.Email);
         Assert.Equal(resident.Id, updated.UserId);
         Assert.Equal(ResidentStatus.ACTIVE, updated.Status);
         Assert.Equal(Manager.Id, updated.UpdatedBy);

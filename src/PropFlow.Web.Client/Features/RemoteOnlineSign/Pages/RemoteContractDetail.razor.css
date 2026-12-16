@@ -160,6 +160,18 @@
 .page-thumb { background: var(--pf-menu-surface); color: var(--pf-text); border-color: var(--pf-line); }
 .page-thumb.current { outline-color: var(--pf-info); border-color: var(--pf-info); color: var(--pf-info); }
 .workspace-actions .remote-primary, .workspace-side .remote-primary { color: var(--pf-action-text); }
+.parking-payment-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem 1.5rem;
+    padding: .875rem 1.25rem;
+    background: var(--pf-list-heading);
+    border-bottom: 1px solid var(--pf-line);
+}
+.parking-payment-banner p { margin: .25rem 0 0; }
+.parking-payment-banner a { color: var(--pf-action-text); text-decoration: none; }
 .remote-back { color: var(--pf-info); }
 .workspace-toolbar .active { background: var(--pf-list-heading); color: var(--pf-info); border-color: var(--pf-info); }
 .workspace-side input, .workspace-side select { background: var(--pf-menu-surface); color: var(--pf-text); border-color: var(--pf-line); }

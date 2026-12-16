@@ -145,8 +145,17 @@ public sealed class ServiceRequestClassificationHttpTests(AuthDatabaseFixture da
         Assert.DoesNotContain(review.MissingInformation, x => x.Code == "vehicle_plate");
         Assert.Equal(1, provider.Calls);
         provider.Status = HttpStatusCode.TooManyRequests;
-        using var unavailable = await resident.PostAsJsonAsync(path, new CheckResidentServiceRequestDraft("Tôi muốn đăng ký xe"));
-        Assert.False((await Read<ResidentServiceRequestDraftReview>(unavailable)).Available);
+        using var fallbackResponse = await resident.PostAsJsonAsync(path, new CheckResidentServiceRequestDraft("Vòi nước bị rỉ."));
+        var fallback = await Read<ResidentServiceRequestDraftReview>(fallbackResponse);
+        Assert.True(fallback.Available);
+        Assert.Contains("quy tắc dự phòng", fallback.Notice);
+        Assert.Equal("location", Assert.Single(fallback.MissingInformation).Code);
+
+        using var completeResponse = await resident.PostAsJsonAsync(path,
+            new CheckResidentServiceRequestDraft("Vòi nước bị rỉ.\nBổ sung: Trong phòng tắm."));
+        var complete = await Read<ResidentServiceRequestDraftReview>(completeResponse);
+        Assert.True(complete.Available);
+        Assert.Empty(complete.MissingInformation);
     }
 
     [Fact, Trait("Feature", "FE-05"), Trait("UseCase", "FE-05.1")]

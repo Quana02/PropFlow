@@ -136,7 +136,7 @@ public partial class ResidentFacilities
     }
     private object DraftToolResult() => submittedRequest is { } receipt ? new { submitted = true, request = receipt } : (object)new {
         draftId, description = draftDescription, review = draftReview, preferredDateLabel = DraftDateLabel, ready = DraftReady,
-        instruction = "Đây là nội dung thật đang hiển thị. Chỉ nói đã cập nhật khi mô tả này thực sự chứa lời bổ sung. Nếu còn thiếu thì chỉ hỏi phần thiếu, không bắt đổi tên món đồ sang nhóm đồ. Khi đầy đủ, mời cư dân đọc lại và xác nhận gửi trong lượt mới; không gửi ngay trong lượt tạo nháp." };
+        instruction = "Đây là nội dung thật đang hiển thị. Chỉ nói đã cập nhật khi mô tả này thực sự chứa lời bổ sung. Hỏi đúng các mục còn thiếu trong kết quả kiểm tra. Khi ready=true, mời cư dân đọc lại và nói ‘Xác nhận gửi đơn’ trong lượt mới." };
     private async Task ReviewDraft(CancellationToken ct)
     {
         var current = draftId; var text = draftDescription;

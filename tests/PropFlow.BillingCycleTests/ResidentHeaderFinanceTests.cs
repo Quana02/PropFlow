@@ -28,6 +28,7 @@ public sealed class ResidentHeaderFinanceTests
         var client = new HttpClient(transport) { BaseAddress = new("https://test.invalid") };
         var api = new AuthenticatedApiClient(client, NullLogger<ApiClient>.Instance);
         var services = new ServiceCollection().AddLogging();
+        services.AddSingleton<Microsoft.JSInterop.IJSRuntime, StaticRenderJs>();
         services.AddSingleton(api);
         services.AddSingleton(new FinanceCycleApi(api));
         services.AddSingleton(new AuthSession(api));

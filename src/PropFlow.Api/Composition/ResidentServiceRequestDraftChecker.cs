@@ -34,12 +34,11 @@ public sealed class ResidentServiceRequestDraftChecker(IResidentDraftReviewer re
         if (await residences.FindActiveAsync(actor, today, ct) is null)
             return new(null, 403, "active_residence_not_found", "Tài khoản chưa được liên kết với căn hộ đang cư trú.");
         var prediction = reviewer.Ready ? await reviewer.CheckAsync(text, today, ct) : null;
-        if (prediction is null)
-            return new(new(false, [], Notice: "AI chưa kiểm tra được nội dung lúc này. Bạn có thể tự bổ sung thông tin và gửi Ban quản lý."));
-        if (prediction.MissingFields.Any(code => !MissingMessages.ContainsKey(code)))
-            return new(new(false, [], Notice: "Kết quả kiểm tra chưa hợp lệ. Bạn vẫn có thể tự kiểm tra và gửi yêu cầu."));
-        return new(new(true, prediction.MissingFields.Distinct().Select(code => new ResidentDraftMissingInformation(code, MissingMessages[code])).ToArray(),
-            prediction.PreferredDate, prediction.PreferredTimeCode));
+        var useFallback = prediction is null || prediction.MissingFields.Any(code => !MissingMessages.ContainsKey(code));
+        var missingFields = useFallback ? ResidentDraftFallback.Check(text) : prediction!.MissingFields;
+        var missing = missingFields.Distinct().Select(code => new ResidentDraftMissingInformation(code, MissingMessages[code])).ToArray();
+        return new(new(true, missing, useFallback ? null : prediction!.PreferredDate, useFallback ? null : prediction!.PreferredTimeCode,
+            useFallback ? "Đang kiểm tra nội dung bằng quy tắc dự phòng." : null));
     }
 }
 

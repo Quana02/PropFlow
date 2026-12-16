@@ -25,7 +25,7 @@ public sealed record RejectRemoteContract(string? Reason);
 public sealed record CancelExpiredParkingContract(string? Reason, uint Version);
 public sealed record BeginSignature(SignatureMethod Method, byte[]? Image, string? Text, string? Font);
 public sealed record VerifySignature(Guid SessionId, string Code);
-public sealed record RemoteContractSummary(Guid Id, string ContractCode, string ContractName, Guid CreatorId, Guid? ResidentId, string? ResidentName, string? ResidentCode, string Status, string SigningMode, DateTimeOffset? Deadline, DateTimeOffset MetadataUpdatedAt, int Revision, uint Version, bool ResidentSigned, bool IsParkingPurchase = false);
+public sealed record RemoteContractSummary(Guid Id, string ContractCode, string ContractName, Guid CreatorId, Guid? ResidentId, string? ResidentName, string? ResidentCode, string Status, string SigningMode, DateTimeOffset? Deadline, DateTimeOffset MetadataUpdatedAt, int Revision, uint Version, bool ResidentSigned, bool IsParkingPurchase = false, bool WaitingForParkingPayment = false, Guid? ParkingBalanceInvoiceId = null);
 public sealed record RemoteDocumentMetadata(Guid Id, string Sha256, long Size, int PageCount, string PageMetadata, bool IsFinal);
 public sealed record SigningChallenge(Guid SessionId, Guid AuthChallengeId, DateTimeOffset ExpiresAt, DateTimeOffset ResendAfter, string? MaskedEmail = null);
 public sealed record RemoteAuditEvent(Guid Id, Guid? ActorId, string Type, DateTimeOffset OccurredAt, string Metadata);
@@ -44,7 +44,8 @@ public sealed partial class RemoteContractService(
     IRemoteContractStatusNotifier? statusNotifier = null,
     IParkingReservationRenewal? parkingRenewal = null,
     IParkingReservationCancellation? parkingCancellation = null,
-    IRemoteContractInvitationCommitter? invitations = null)
+    IRemoteContractInvitationCommitter? invitations = null,
+    IParkingSigningPaymentSource? parkingSigningPayment = null)
 {
     private const string OtpPurpose = "REMOTE_ONLINE_SIGN";
     private const int MaxPdfBytes = 20 * 1024 * 1024;
@@ -161,7 +162,15 @@ public sealed partial class RemoteContractService(
         var contracts = await db.Contracts.AsNoTracking().Where(x => admin ? x.CreatorId == actor : x.ResidentId == actor && (x.Status == RemoteContractStatus.PENDING_RESIDENT_SIGNATURE || x.Status == RemoteContractStatus.COMPLETED || x.Status == RemoteContractStatus.REJECTED || x.Status == RemoteContractStatus.EXPIRED)).OrderByDescending(x => x.CreatedAt).ToListAsync(ct);
         return await ToSummariesAsync(contracts, ct);
     }
-    public async Task<RemoteContractSummary> GetAsync(Guid actor, bool admin, Guid id, CancellationToken ct) => (await ToSummariesAsync([await AccessibleAsync(actor, admin, id, ct)], ct)).Single();
+    public async Task<RemoteContractSummary> GetAsync(Guid actor, bool admin, Guid id, CancellationToken ct)
+    {
+        var contract = await AccessibleAsync(actor, admin, id, ct);
+        var summary = (await ToSummariesAsync([contract], ct)).Single();
+        var payment = await GetParkingSigningPaymentAsync(contract, ct);
+        return payment is { CanSign: false }
+            ? summary with { WaitingForParkingPayment = true, ParkingBalanceInvoiceId = admin ? null : payment.InvoiceId }
+            : summary;
+    }
     public async Task<RemoteDocumentMetadata> GetDocumentMetadataAsync(Guid actor, bool admin, Guid id, CancellationToken ct)
     {
         var contract = await AccessibleAsync(actor, admin, id, ct);
@@ -229,7 +238,11 @@ public sealed partial class RemoteContractService(
         try
         {
             if (invitations is null) await db.SaveChangesAsync(ct);
-            else await invitations.SaveAsync(new(sent.Id, id, resident, actor, c.ContractName, sentAt), ct);
+            else
+            {
+                var previewBeforePayment = await GetParkingSigningPaymentAsync(c, ct) is { CanSign: false };
+                await invitations.SaveAsync(new(sent.Id, id, resident, actor, c.ContractName, sentAt, previewBeforePayment), ct);
+            }
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -267,17 +280,17 @@ public sealed partial class RemoteContractService(
     }
     public async Task<SigningChallenge> BeginSigningAsync(Guid actor, bool isAdmin, Guid id, BeginSignature input, CancellationToken ct)
     {
-        ValidateSignature(input); var snapshot = await AccessibleAsync(actor, isAdmin, id, ct); EnsureModeSelected(snapshot); EnsureSigningDeadline(snapshot); var role = RequiredRole(snapshot, isAdmin); var source = await LoadVerifiedSourceAsync(snapshot, ct); Guid sessionId; string binding; uint contractVersion; DateTimeOffset requestMarker;
+        ValidateSignature(input); var snapshot = await AccessibleAsync(actor, isAdmin, id, ct); EnsureModeSelected(snapshot); EnsureSigningDeadline(snapshot); var role = RequiredRole(snapshot, isAdmin); await RequireParkingPaymentAsync(snapshot, role, ct); var source = await LoadVerifiedSourceAsync(snapshot, ct); Guid sessionId; string binding; uint contractVersion; DateTimeOffset requestMarker;
         db.ChangeTracker.Clear();
-        await using (var transaction = await db.Database.BeginTransactionAsync(ct)) { var c = await LockAccessibleAsync(actor, isAdmin, id, ct); EnsureSigningDeadline(c); role = RequiredRole(c, isAdmin); var field = await db.SignatureFields.SingleOrDefaultAsync(x => x.ContractId == id && x.Role == role, ct) ?? throw new RemoteContractException(409, "signature_field_missing", "Thiếu vị trí ký."); var session = await db.SigningSessions.SingleOrDefaultAsync(x => x.ContractId == id && x.Role == role, ct); if (session?.FinalizedAt is not null) throw new RemoteContractException(409, "already_signed", "Bên này đã ký hợp đồng."); session ??= new ContractSigningSession { ContractId = id, Role = role }; session.SignerId = actor; session.Method = input.Method; session.SignatureImage = input.Image; session.TypedSignatureText = input.Text?.Trim(); session.TypedSignatureFont = input.Font?.Trim(); session.SignatureSha256 = SignatureHash(input); session.BindingHash = Binding(c, (source.Key, source.Sha256), field, session); session.AuthChallengeId = null; session.ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(2); session.OtpVerifiedAt = null; requestMarker = UtcNowAtMicrosecondPrecision(); session.FinalizationStartedAt = requestMarker; if (db.Entry(session).State == EntityState.Detached) db.SigningSessions.Add(session); await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); sessionId = session.Id; binding = session.BindingHash; contractVersion = c.Version; }
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct)) { var c = await LockAccessibleAsync(actor, isAdmin, id, ct); EnsureSigningDeadline(c); role = RequiredRole(c, isAdmin); await RequireParkingPaymentAsync(c, role, ct); var field = await db.SignatureFields.SingleOrDefaultAsync(x => x.ContractId == id && x.Role == role, ct) ?? throw new RemoteContractException(409, "signature_field_missing", "Thiếu vị trí ký."); var session = await db.SigningSessions.SingleOrDefaultAsync(x => x.ContractId == id && x.Role == role, ct); if (session?.FinalizedAt is not null) throw new RemoteContractException(409, "already_signed", "Bên này đã ký hợp đồng."); session ??= new ContractSigningSession { ContractId = id, Role = role }; session.SignerId = actor; session.Method = input.Method; session.SignatureImage = input.Image; session.TypedSignatureText = input.Text?.Trim(); session.TypedSignatureFont = input.Font?.Trim(); session.SignatureSha256 = SignatureHash(input); session.BindingHash = Binding(c, (source.Key, source.Sha256), field, session); session.AuthChallengeId = null; session.ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(2); session.OtpVerifiedAt = null; requestMarker = UtcNowAtMicrosecondPrecision(); session.FinalizationStartedAt = requestMarker; if (db.Entry(session).State == EntityState.Detached) db.SigningSessions.Add(session); await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); sessionId = session.Id; binding = session.BindingHash; contractVersion = c.Version; }
         var challenge = await otp.RequestAsync(actor, OtpPurpose, binding, new PrivilegedActionEmailContext(snapshot.ContractName), ct); var expiresAt = challenge.ExpiresAt.ToUniversalTime(); var resendAfter = challenge.ResendAfter.ToUniversalTime();
         db.ChangeTracker.Clear();
-        await using (var transaction = await db.Database.BeginTransactionAsync(ct)) { var c = await LockAccessibleAsync(actor, isAdmin, id, ct); EnsureSigningDeadline(c); role = RequiredRole(c, isAdmin); if (c.Version != contractVersion) throw new RemoteContractException(409, "signing_context_changed", "Thông tin hợp đồng đã thay đổi. Vui lòng yêu cầu mã OTP mới."); var session = await db.SigningSessions.SingleOrDefaultAsync(x => x.Id == sessionId && x.ContractId == id && x.SignerId == actor, ct) ?? throw new RemoteContractException(409, "signing_session_replaced", "Phiên ký đã thay đổi. Vui lòng yêu cầu OTP mới."); if (session.BindingHash != binding || session.FinalizedAt is not null || session.FinalizationStartedAt != requestMarker) throw new RemoteContractException(409, "signing_session_replaced", "Phiên ký đã thay đổi. Vui lòng yêu cầu mã OTP mới."); session.AuthChallengeId = challenge.ChallengeId; session.ExpiresAt = expiresAt; session.FinalizationStartedAt = null; await AuditAsync(id, actor, "SIGNATURE_OTP_REQUESTED"); await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct)) { var c = await LockAccessibleAsync(actor, isAdmin, id, ct); EnsureSigningDeadline(c); role = RequiredRole(c, isAdmin); await RequireParkingPaymentAsync(c, role, ct); if (c.Version != contractVersion) throw new RemoteContractException(409, "signing_context_changed", "Thông tin hợp đồng đã thay đổi. Vui lòng yêu cầu mã OTP mới."); var session = await db.SigningSessions.SingleOrDefaultAsync(x => x.Id == sessionId && x.ContractId == id && x.SignerId == actor, ct) ?? throw new RemoteContractException(409, "signing_session_replaced", "Phiên ký đã thay đổi. Vui lòng yêu cầu OTP mới."); if (session.BindingHash != binding || session.FinalizedAt is not null || session.FinalizationStartedAt != requestMarker) throw new RemoteContractException(409, "signing_session_replaced", "Phiên ký đã thay đổi. Vui lòng yêu cầu mã OTP mới."); session.AuthChallengeId = challenge.ChallengeId; session.ExpiresAt = expiresAt; session.FinalizationStartedAt = null; await AuditAsync(id, actor, "SIGNATURE_OTP_REQUESTED"); await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
         return new(sessionId, challenge.ChallengeId, expiresAt, resendAfter, challenge.MaskedEmail);
     }
     public async Task<RemoteContractSummary> VerifyAndFinalizeAsync(Guid actor, bool isAdmin, Guid id, VerifySignature input, CancellationToken ct)
     {
-        var c = await AccessibleAsync(actor, isAdmin, id, ct); EnsureSigningDeadline(c); var s = await db.SigningSessions.SingleOrDefaultAsync(x => x.Id == input.SessionId && x.ContractId == id && x.SignerId == actor, ct) ?? throw new RemoteContractException(404, "signing_session_not_found", "Không tìm thấy phiên ký."); if (s.FinalizedAt is not null) return ToSummary(c); var role = RequiredRole(c, isAdmin); if (s.Role != role) throw new RemoteContractException(404, "signing_session_not_found", "Không tìm thấy phiên ký."); if (s.AuthChallengeId is null) throw new RemoteContractException(409, "otp_not_requested", "Chưa yêu cầu mã OTP."); if (s.ExpiresAt is null || s.ExpiresAt <= DateTimeOffset.UtcNow) throw new RemoteContractException(409, "signing_session_expired", "Phiên ký đã hết hạn. Vui lòng yêu cầu mã OTP mới.");
+        var c = await AccessibleAsync(actor, isAdmin, id, ct); EnsureSigningDeadline(c); var s = await db.SigningSessions.SingleOrDefaultAsync(x => x.Id == input.SessionId && x.ContractId == id && x.SignerId == actor, ct) ?? throw new RemoteContractException(404, "signing_session_not_found", "Không tìm thấy phiên ký."); if (s.FinalizedAt is not null) return ToSummary(c); var role = RequiredRole(c, isAdmin); await RequireParkingPaymentAsync(c, role, ct); if (s.Role != role) throw new RemoteContractException(404, "signing_session_not_found", "Không tìm thấy phiên ký."); if (s.AuthChallengeId is null) throw new RemoteContractException(409, "otp_not_requested", "Chưa yêu cầu mã OTP."); if (s.ExpiresAt is null || s.ExpiresAt <= DateTimeOffset.UtcNow) throw new RemoteContractException(409, "signing_session_expired", "Phiên ký đã hết hạn. Vui lòng yêu cầu mã OTP mới.");
         var field = await db.SignatureFields.SingleAsync(x => x.ContractId == id && x.Role == role, ct);
         var verifiedSource = await LoadVerifiedSourceAsync(c, ct);
         EnsureBinding(c, verifiedSource, field, s);
@@ -408,6 +421,7 @@ public sealed partial class RemoteContractService(
             var lockedRole = RequiredRole(lockedContract, role == SignatureRole.INVESTOR);
             if (lockedRole != role) throw new RemoteContractException(409, "signing_context_changed", "Trạng thái hợp đồng đã thay đổi. Vui lòng tải lại.");
             EnsureSigningDeadline(lockedContract);
+            await RequireParkingPaymentAsync(lockedContract, lockedRole, ct);
 
             var lockedSession = await db.SigningSessions.SingleOrDefaultAsync(x => x.Id == s.Id && x.ContractId == c.Id && x.SignerId == s.SignerId, ct)
                 ?? throw new RemoteContractException(409, "signing_session_replaced", "Phiên ký đã thay đổi. Vui lòng yêu cầu mã OTP mới.");

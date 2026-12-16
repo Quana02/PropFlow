@@ -27,6 +27,8 @@ public sealed class UiFixRenderTests
         var http = new HttpClient(new Transport()) { BaseAddress = new("https://test.invalid") };
         services.AddSingleton(new ApiClient(http, NullLogger<ApiClient>.Instance));
         services.AddSingleton(new AuthenticatedApiClient(http, NullLogger<ApiClient>.Instance));
+        services.AddSingleton<PropFlow.Web.Client.Shared.Spreadsheets.DirectoryExcelApi>();
+        services.AddSingleton<PropFlow.Web.Client.Shared.Services.IDirectoryRealtimeClient, NoRealtime>();
         services.AddSingleton<AuthSession>();
         services.AddSingleton<IResidentApiClient, ResidentApiClient>();
         services.AddSingleton<NavigationManager, Navigation>();
@@ -81,6 +83,11 @@ public sealed class UiFixRenderTests
     {
         public ValueTask<T> InvokeAsync<T>(string name,object?[]? args) => ValueTask.FromResult(default(T)!);
         public ValueTask<T> InvokeAsync<T>(string name,CancellationToken ct,object?[]? args) => ValueTask.FromResult(default(T)!);
+    }
+    private sealed class NoRealtime : PropFlow.Web.Client.Shared.Services.IDirectoryRealtimeClient
+    {
+        public event Func<Task>? Changed { add { } remove { } }
+        public Task EnsureStartedAsync() => Task.CompletedTask;
     }
     private sealed class Transport : HttpMessageHandler
     {

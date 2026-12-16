@@ -1,0 +1,72 @@
+flowchart LR
+    subgraph R_PRIMARY["Primary Actors"]
+        direction TB
+        R_RESIDENT@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Resident", pos: "b", w: 44, h: 58, constraint: "on" }
+        R_MANAGER@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Operations Manager", pos: "b", w: 44, h: 58, constraint: "on" }
+        R_STAFF@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Assigned Staff", pos: "b", w: 44, h: 58, constraint: "on" }
+        R_ACCOUNTANT@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Accountant", pos: "b", w: 44, h: 58, constraint: "on" }
+    end
+
+    subgraph R_SYSTEM["PropFlow - Resident Service Request Handling"]
+        R01["Submit a Service Request"]
+        R02["Draft and Check the Request with AI"]
+        R03["View Requests Within Authorized Scope"]
+        R04["Review an Incoming Request"]
+        R05["Link the Property Context"]
+        R06["Assign or Reassign Staff"]
+        R07["Accept Work and Update Progress"]
+        R08["Handle an Additional Cost Proposal"]
+        R09["Submit Work Results and Evidence"]
+        R10["Review the Work Results"]
+        R11["Confirm Completion or Request Rework"]
+        R12["Close an Approved Request"]
+        R13["Rate the Work"]
+        R14["Review AI Classification and Priority Suggestions"]
+        R15["Pay and Reconcile Service Charges"]
+    end
+
+    subgraph R_SECONDARY["Supporting Systems"]
+        direction TB
+        R_GEMINI@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Google Gemini", pos: "b", w: 44, h: 58, constraint: "on" }
+        R_STORAGE@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Cloudinary", pos: "b", w: 44, h: 58, constraint: "on" }
+        R_SEPAY@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "SePay", pos: "b", w: 44, h: 58, constraint: "on" }
+    end
+
+    R_RESIDENT --- R01
+    R_RESIDENT --- R02
+    R_RESIDENT --- R03
+    R_MANAGER --- R03
+    R_STAFF --- R03
+    R_MANAGER --- R04
+    R_MANAGER --- R05
+    R_MANAGER --- R06
+    R_STAFF --- R07
+    R_STAFF --- R08
+    R_MANAGER --- R08
+    R_RESIDENT --- R08
+    R_STAFF --- R09
+    R_MANAGER --- R10
+    R_RESIDENT --- R11
+    R_MANAGER --- R12
+    R_RESIDENT --- R13
+    R_MANAGER --- R14
+    R_RESIDENT --- R15
+    R_ACCOUNTANT --- R15
+    R02 -.->|"#60;#60;extend#62;#62; [Resident chooses AI before submitting]"| R01
+    R08 -.->|"#60;#60;extend#62;#62; [Inspection identifies an additional cost]"| R07
+    R14 -.->|"#60;#60;extend#62;#62; [AI suggestions are available]"| R04
+    R02 --- R_GEMINI
+    R14 --- R_GEMINI
+    R09 --- R_STORAGE
+    R15 --- R_SEPAY
+    R_SYSTEM ~~~ R_SECONDARY
+
+    classDef actor fill:none,stroke:#0369A1,color:#0C4A6E,stroke-width:2px
+    classDef usecase fill:#EFF6FF,stroke:#1D4ED8,color:#172554,stroke-width:2px
+    classDef related fill:#FEF3C7,stroke:#B45309,color:#78350F,stroke-width:2px
+    class R_RESIDENT,R_MANAGER,R_STAFF,R_ACCOUNTANT,R_GEMINI,R_STORAGE,R_SEPAY actor
+    class R01,R03,R04,R05,R06,R07,R09,R10,R11,R12,R13,R15 usecase
+    class R02,R08,R14 related
+    style R_SYSTEM fill:#F8FAFC,stroke:#475569,color:#0F172A,stroke-width:2px
+    style R_PRIMARY fill:none,stroke:none,color:#0F172A
+    style R_SECONDARY fill:none,stroke:none,color:#0F172A

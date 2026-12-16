@@ -64,7 +64,7 @@
     {
         var raw = args.Value?.ToString() ?? "";
         if (raw.Any(c => !char.IsAsciiDigit(c) && c != '.')) { amountError = "Chỉ nhập số tiền VND nguyên, ví dụ 10.000."; amountText = raw; amount = 0; return; }
-        var digits = PropFlowMoneyText.NormalizeEdit(amountText, raw);
+        var digits = PropFlowMoneyText.Normalize(raw);
         if (!decimal.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out amount)) {
             amountText = raw; amountError = "Vui lòng nhập số tiền hợp lệ."; return;
         }

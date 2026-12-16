@@ -133,9 +133,6 @@
 .purchase-facts dd small { color: var(--purchase-muted); font-size: .72rem; font-weight: 500; }
 .purchase-facts .purchase-price { color: var(--purchase-accent); font-size: 1.17rem; font-weight: 760; }
 .purchase-reason,
-.purchase-vehicle { margin: .75rem 0 0; color: var(--purchase-muted); font-size: .83rem; overflow-wrap: anywhere; }
-.purchase-vehicle { display: flex; align-items: flex-start; gap: .5rem; }
-.purchase-vehicle .material-symbols-outlined { font-size: 1.1rem; color: var(--purchase-accent); }
 
 .purchase-work {
     display: grid;

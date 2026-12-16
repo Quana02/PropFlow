@@ -1,0 +1,164 @@
+@using PropFlow.Modules.Communication.Contracts
+@using PropFlow.Web.Client.Features.Communication.Services
+@inject ApartmentNoticeApi Api
+@implements IDisposable
+
+<section class="apartment-notice-panel" aria-label="Thông báo riêng cho căn hộ">
+    <div><h2>Thông báo căn hộ</h2><p>Gửi riêng cho tài khoản cư dân đủ điều kiện và lưu lịch sử từng lần gửi.</p></div>
+    <div class="panel-actions"><button type="button" @onclick="OpenHistory">Lịch sử thông báo</button><button type="button" class="primary" @onclick="OpenComposer">Gửi thông báo</button></div>
+</section>
+@if (open)
+{
+    <div class="notice-overlay"><section class="notice-dialog" role="dialog" aria-modal="true" aria-labelledby="apartment-notice-title">
+        <header><div><h2 id="apartment-notice-title">@(historyMode ? "Lịch sử thông báo căn hộ" : "Gửi thông báo căn hộ")</h2>
+            @if (context is not null) { <p>@context.UnitNumber · Tầng @context.FloorNumber</p> }</div>
+            <button type="button" disabled="@sending" @onclick="Close" aria-label="Đóng, giữ nội dung đang soạn">×</button></header>
+        <div class="notice-body">
+            @if (error is not null) { <p class="notice-error" role="alert">@error</p> }
+            @if (loading) { <p role="status">Đang tải thông tin…</p> }
+            else if (detail is not null)
+            {
+                <div class="notice-context"><strong>Căn hộ @detail.UnitNumber · Tầng @detail.FloorNumber</strong><span>@detail.Code</span><span>@detail.SenderName · @ApartmentNoticeLabels.Time(detail.PublishedAt, detail.TimeZoneId)</span></div>
+                <h3>@detail.Title</h3><p class="notice-content">@detail.Content</p>
+                <h3>Người liên quan tại thời điểm gửi</h3>
+                @if (detail.Context is { } saved)
+                {
+                    <div class="notice-context"><strong>Chủ sở hữu tại thời điểm gửi</strong>
+                        @if (saved.Owners.Count == 0) { <span>Chưa có chủ sở hữu hiện hành.</span> }
+                        @foreach (var owner in saved.Owners) { <span>@owner.FullName · Từ @owner.StartDate.ToString("dd/MM/yyyy")</span> }
+                        <strong>Đại diện hộ cư trú tại thời điểm gửi</strong>
+                        @if (!saved.Households.Any(x => x.HouseholdRole == "HOUSEHOLD_HEAD")) { <span>Chưa có chủ hộ đang cư trú.</span> }
+                        @foreach (var head in saved.Households.Where(x => x.HouseholdRole == "HOUSEHOLD_HEAD"))
+                        { <span>@(saved.People.FirstOrDefault(x => x.ResidentId == head.ResidentId)?.FullName ?? "Hồ sơ không còn khả dụng") · Từ @head.StartDate.ToString("dd/MM/yyyy")</span> }
+                    </div>
+                }
+                @foreach (var person in detail.Recipients)
+                {
+                    <article class="notice-person"><strong>@person.FullName</strong><span>@string.Join(" · ", person.Relationships.Select(ApartmentNoticeLabels.Relationship))</span>
+                        <span>In-app: @(person.NotificationId is null ? "Không tạo — không đủ điều kiện" : person.IsRead ? "Đã đọc" : "Đã tạo, chưa đọc")</span>
+                        <span>Email: @ApartmentNoticeLabels.Email(person.EmailStatus) @person.MaskedEmail</span>
+                        @if (!string.IsNullOrEmpty(person.EmailReason)) { <small>@ApartmentNoticeLabels.Reason(person.EmailReason)</small> }
+                        @if (person.AcceptedAt is { } accepted) { <small>SMTP chấp nhận lúc @ApartmentNoticeLabels.Time(accepted, detail.TimeZoneId)</small> }
+                        <small>Số lần thử: @person.Attempts</small>
+                        @if (person.DeliveryId is Guid deliveryId && person.EmailStatus is "FAILED" or "RETRY")
+                        { <button type="button" disabled="@sending" @onclick="() => Retry(deliveryId)">Thử lại email</button> }
+                    </article>
+                }
+                <p class="notice-help">SMTP chấp nhận không có nghĩa email đã vào hộp thư hoặc đã được đọc.</p>
+            }
+            else if (historyMode && history is not null)
+            {
+                @if (history.Items.Count == 0) { <p>Chưa có lần gửi thông báo nào cho căn hộ này.</p> }
+                @foreach (var item in history.Items)
+                {
+                    <button type="button" class="notice-history-item" @onclick="() => ReadDetail(item.Id)"><strong>@item.Title</strong><span>@item.Code · @item.SenderName</span>
+                        <small>@ApartmentNoticeLabels.Time(item.PublishedAt, item.TimeZoneId)</small><small>In-app: @item.InAppCount · SMTP chấp nhận: @item.EmailAcceptedCount · Chờ: @item.EmailPendingCount · Cần kiểm tra: @item.EmailBlockedCount</small></button>
+                }
+                <div class="notice-pages"><button disabled="@(page <= 1)" @onclick="Previous">Trước</button><span>Trang @(page)</span><button disabled="@(page * 10 >= history.Total)" @onclick="Next">Sau</button></div>
+            }
+            else if (context is not null)
+            {
+                <div class="notice-context"><strong>Căn hộ @context.UnitNumber · Tầng @context.FloorNumber</strong><span>Người nhận được xác định sẵn theo điều kiện tài khoản của căn hộ.</span></div>
+                <label><span>Tiêu đề <em>*</em></span><input maxlength="200" @bind="title" @bind:event="oninput" disabled="@sending" /></label>
+                <label><span>Nội dung <em>*</em></span><textarea maxlength="10000" rows="6" @bind="content" @bind:event="oninput" disabled="@sending"></textarea></label>
+                <h3>Người nhận và thông tin sở hữu/cư trú</h3>
+                @if (context.People.Count == 0) { <p>Căn hộ chưa có chủ sở hữu hoặc cư dân đang cư trú.</p> }
+                @foreach (var person in context.People)
+                {
+                    <article class="notice-person"><strong>@person.FullName <small>@person.ResidentCode</small></strong><span>@string.Join(" · ", person.Relationships.Select(ApartmentNoticeLabels.Relationship))</span>
+                        <span>In-app: @(person.ReceivesInApp ? "Sẽ tạo thông báo" : "Không đủ điều kiện")</span>
+                        <span>Email: @ApartmentNoticeLabels.Email(person.EmailStatus) @person.MaskedEmail</span>
+                        @if (person.ExclusionReason is not null) { <small>@person.ExclusionReason</small> }
+                    </article>
+                }
+                @if (!context.People.Any(x => x.ReceivesInApp)) { <p class="notice-error">Chưa có tài khoản cư dân đủ điều kiện nhận.</p> }
+                @if (context.People.Any(x => x.ReceivesInApp && x.EmailStatus != "READY"))
+                { <p class="notice-help">Những email chưa đủ điều kiện sẽ được ghi rõ là bị chặn. Thông báo in-app vẫn được lưu cho người đủ điều kiện.</p> }
+            }
+            else { <button type="button" @onclick="ReloadContext">Thử tải lại</button> }
+        </div>
+        <footer>
+            @if (detail is not null)
+            { <button type="button" disabled="@sending" @onclick="RefreshDetail">Cập nhật kết quả</button><button type="button" @onclick="BackToHistory">Lịch sử</button><button type="button" @onclick="Close">Đóng</button> }
+            else if (historyMode) { <button type="button" @onclick="Close">Đóng</button> }
+            else
+            { <button type="button" disabled="@sending" @onclick="Discard">Hủy bỏ</button><button type="button" class="primary" disabled="@(!CanSend)" @onclick="Send">@(sending ? "Đang lưu và xếp hàng gửi…" : "Gửi thông báo")</button> }
+        </footer>
+    </section></div>
+}
+
+@code {
+    [Parameter] public Guid ApartmentId { get; set; }
+    private readonly CancellationTokenSource lifetime = new();
+    private Guid currentApartment, requestId = Guid.NewGuid();
+    private ApartmentNoticeContext? context;
+    private ApartmentNoticeHistory? history;
+    private ApartmentNoticeDetail? detail;
+    private string title = "", content = "";
+    private string? error;
+    private bool open, loading, sending, historyMode;
+    private int page = 1;
+    private bool CanSend => !loading && !sending && context is { ApartmentStatus: "ACTIVE" }
+        && context.People.Any(x => x.ReceivesInApp) && !string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(content);
+    protected override void OnParametersSet()
+    {
+        if (currentApartment == ApartmentId) return;
+        currentApartment = ApartmentId; context = null; title = content = ""; open = false; requestId = Guid.NewGuid();
+    }
+    private void Close() { if (!sending) { open = false; error = null; } }
+    private void Discard() { if (sending) return; title = content = ""; requestId = Guid.NewGuid(); Close(); }
+    private async Task OpenComposer() { open = true; historyMode = false; detail = null; await ReloadContext(); }
+    private async Task ReloadContext()
+    {
+        loading = true; error = null; context = null;
+        try { var result = await Api.ContextAsync(ApartmentId, lifetime.Token); if (result.IsSuccess) context = result.Data; else error = result.Message ?? "Không tải được người nhận."; }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { loading = false; }
+    }
+    private async Task Send()
+    {
+        if (!CanSend || context is null) return;
+        sending = true; error = null;
+        try
+        {
+            var result = await Api.SendAsync(ApartmentId, new(requestId, title, content, context.Revision), lifetime.Token);
+            if (result.IsSuccess) { detail = result.Data; historyMode = true; title = content = ""; requestId = Guid.NewGuid(); }
+            else
+            {
+                var message = result.Message ?? "Chưa xác nhận được kết quả gửi. Nội dung vẫn được giữ; bấm gửi lại sẽ không tạo trùng.";
+                if (result.Code == "notice_context_changed") await ReloadContext();
+                error = message;
+            }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { sending = false; }
+    }
+    private async Task OpenHistory() { open = true; historyMode = true; detail = null; page = 1; await LoadHistory(); }
+    private async Task LoadHistory()
+    {
+        loading = true; error = null;
+        try { var result = await Api.HistoryAsync(ApartmentId, page, lifetime.Token); if (result.IsSuccess) history = result.Data; else error = result.Message ?? "Không tải được lịch sử."; }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { loading = false; }
+    }
+    private async Task ReadDetail(Guid id)
+    {
+        loading = true; error = null;
+        try { var result = await Api.DetailAsync(id, lifetime.Token); if (result.IsSuccess) detail = result.Data; else error = result.Message ?? "Không tải được thông báo."; }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { loading = false; }
+    }
+    private async Task Retry(Guid id)
+    {
+        if (detail is null || sending) return;
+        sending = true;
+        try { var result = await Api.RetryAsync(detail.Id, id, lifetime.Token); if (result.IsSuccess) await ReadDetail(detail.Id); else error = result.Message ?? "Không thể thử lại email."; }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { sending = false; }
+    }
+    private Task RefreshDetail() => detail is null ? Task.CompletedTask : ReadDetail(detail.Id);
+    private async Task BackToHistory() { detail = null; historyMode = true; await LoadHistory(); }
+    private async Task Previous() { page--; await LoadHistory(); }
+    private async Task Next() { page++; await LoadHistory(); }
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+}

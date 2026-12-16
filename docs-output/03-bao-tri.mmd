@@ -1,0 +1,56 @@
+flowchart LR
+    subgraph M_PRIMARY["Primary Actors"]
+        direction TB
+        M_MANAGER@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Operations Manager", pos: "b", w: 44, h: 58, constraint: "on" }
+        M_STAFF@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Assigned Maintenance Staff", pos: "b", w: 44, h: 58, constraint: "on" }
+    end
+
+    subgraph M_SYSTEM["PropFlow - Maintenance Management"]
+        M01["Create and Manage Maintenance Schedules"]
+        M02["Create a Maintenance Task"]
+        M03["Associate an Asset with a Task"]
+        M04["Link a Resident Service Request"]
+        M05["Assign or Change the Maintenance Team"]
+        M06["Monitor Maintenance Work"]
+        M07["Start Work and Update Progress"]
+        M08["Submit Maintenance Results"]
+        M09["Store Maintenance Evidence Photos"]
+        M10["Review Maintenance Results"]
+        M11["Request a Result Revision"]
+        M12["View Maintenance History"]
+        M13["Cancel a Maintenance Task"]
+    end
+
+    subgraph M_SECONDARY["Supporting Systems"]
+        direction TB
+        M_STORAGE@{ img: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2064%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%230369a1%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2210%22%20r%3D%227%22%2F%3E%3Cpath%20d%3D%22M24%2017v24m-17-15h34M24%2041%2011%2060m13-19%2013%2019%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E", label: "Cloudinary", pos: "b", w: 44, h: 58, constraint: "on" }
+    end
+
+    M_MANAGER --- M01
+    M_MANAGER --- M02
+    M_MANAGER --- M03
+    M_MANAGER --- M04
+    M_MANAGER --- M05
+    M_MANAGER --- M06
+    M_STAFF --- M06
+    M_STAFF --- M07
+    M_STAFF --- M08
+    M_MANAGER --- M10
+    M_MANAGER --- M11
+    M_MANAGER --- M12
+    M_STAFF --- M12
+    M_MANAGER --- M13
+    M04 -.->|"#60;#60;extend#62;#62; [Task originates from a service request]"| M02
+    M08 -.->|"#60;#60;include#62;#62;"| M09
+    M11 -.->|"#60;#60;extend#62;#62; [Results need revision]"| M10
+    M09 --- M_STORAGE
+
+    classDef actor fill:none,stroke:#0369A1,color:#0C4A6E,stroke-width:2px
+    classDef usecase fill:#EFF6FF,stroke:#1D4ED8,color:#172554,stroke-width:2px
+    classDef related fill:#FEF3C7,stroke:#B45309,color:#78350F,stroke-width:2px
+    class M_MANAGER,M_STAFF,M_STORAGE actor
+    class M01,M02,M03,M05,M06,M07,M08,M10,M12,M13 usecase
+    class M04,M09,M11 related
+    style M_SYSTEM fill:#F8FAFC,stroke:#475569,color:#0F172A,stroke-width:2px
+    style M_PRIMARY fill:none,stroke:none,color:#0F172A
+    style M_SECONDARY fill:none,stroke:none,color:#0F172A
